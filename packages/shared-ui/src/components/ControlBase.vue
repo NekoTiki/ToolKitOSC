@@ -34,7 +34,7 @@ const badges = inject(
 
 <template>
   <div
-    class="relative flex h-full w-full cursor-pointer flex-col gap-2 overflow-hidden rounded-panel border p-(--tile-pad) backdrop-blur-(--aurora-blur) transition-[background-color,border-color,box-shadow] duration-200 select-none"
+    class="relative flex h-full w-full cursor-pointer flex-col gap-2 overflow-hidden rounded-panel border p-(--tile-pad) transition-[background-color,border-color,box-shadow] duration-200 select-none"
     :class="
       active
         ? 'border-primary/55 bg-linear-to-b from-primary/20 to-(--aurora-glass) shadow-[inset_0_0_22px_color-mix(in_oklab,var(--ui-primary)_16%,transparent)]'
