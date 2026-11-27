@@ -135,11 +135,11 @@ defineExpose({
       </p>
     </section>
 
-    <div class="grid min-w-0 flex-[999_1_32rem] grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] items-start gap-3">
+    <div class="min-w-0 flex-[999_1_32rem] columns-2xs gap-3">
       <section
         v-for="group in groups"
         :key="group.title"
-        class="flex flex-col rounded-panel glass px-4 pt-3.5 pb-2.5"
+        class="mb-3 flex break-inside-avoid flex-col rounded-panel glass px-4 pt-3.5 pb-2.5"
       >
         <header class="flex items-baseline gap-2 pb-1.5">
           <h2 class="flex-1 text-[17px] font-semibold text-highlighted">
