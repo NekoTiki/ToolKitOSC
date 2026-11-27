@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FaceTrackingView from '@renderer/components/parameters/FaceTrackingView.vue'
 import ParameterValue from '@renderer/components/parameters/ParameterValue.vue'
 import PhysBoneGrid from '@renderer/components/parameters/PhysBoneGrid.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
@@ -10,6 +11,7 @@ import { usePresets } from '@renderer/composables/usePresets'
 import { api } from '@renderer/lib/tauri-bridge'
 import { isNoisyAddress } from '@renderer/utils/addressFilter'
 import type { ControlType } from '@toolkitosc/shared-ui'
+import { useLocalStorage } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -18,12 +20,13 @@ import { useRoute, useRouter } from 'vue-router'
 // parameters modal. `?filter=physbones` swaps the table for one live card per PhysBone. The
 // table's filters (used by controls, excluded from presets, received) are toggles in the header;
 // `?filter=excluded` opens with the excluded one on (Presets links there).
-type Filter = 'all' | 'physbones'
+type Filter = 'all' | 'physbones' | 'face'
 type Received = 'any' | 'received' | 'missing'
 
 const FILTERS: { value: Filter; label: string; icon: string }[] = [
   { value: 'all', label: 'All parameters', icon: 'i-lucide-list-tree' },
-  { value: 'physbones', label: 'PhysBones', icon: 'i-lucide-bone' }
+  { value: 'physbones', label: 'PhysBones', icon: 'i-lucide-bone' },
+  { value: 'face', label: 'Face tracking', icon: 'i-lucide-scan-face' }
 ]
 
 const route = useRoute()
@@ -55,6 +58,14 @@ const TOGGLES = [
   { label: 'Excluded from presets', icon: 'i-lucide-eye-off', ref: excludedOnly }
 ]
 const physBoneGrid = ref<InstanceType<typeof PhysBoneGrid> | null>(null)
+const faceView = ref<InstanceType<typeof FaceTrackingView> | null>(null)
+const faceFrozen = ref(false)
+const showFace = useLocalStorage('faceTrackingDrawing', true)
+
+const FACE_TOGGLES = [
+  { label: 'Face drawing', icon: 'i-lucide-scan-face', ref: showFace },
+  { label: 'Freeze', icon: 'i-lucide-pause', ref: faceFrozen }
+]
 const showNoisy = ref(false)
 const sortDesc = ref(false)
 const pulling = ref(false)
@@ -222,7 +233,7 @@ const COLUMNS = 'grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_minmax(0,12rem)_7.5rem] 
             />
           </span>
           <b class="truncate text-[14.5px] font-semibold text-highlighted">{{ item.label }}</b>
-          <small class="col-start-2 text-xs text-muted">{{ item.value === 'physbones' ? 'Grabbed, posed, stretched…' : `${counts.all} parameters` }}</small>
+          <small class="col-start-2 text-xs text-muted">{{ item.value === 'physbones' ? 'Grabbed, posed, stretched…' : item.value === 'face' ? 'VRCFaceTracking, live' : `${counts.all} parameters` }}</small>
         </button>
 
         <RouterLink
@@ -282,6 +293,32 @@ const COLUMNS = 'grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_minmax(0,12rem)_7.5rem] 
         :meta="avatarDetails ? `${physBoneGrid?.total ?? 0} PhysBones · ${physBoneGrid?.grabbed ?? 0} grabbed · live` : undefined"
       />
       <PageHeader
+        v-else-if="filter === 'face'"
+        title="Face tracking"
+        :meta="avatarDetails ? `${faceView?.received ?? 0} of ${faceView?.total ?? 0} received · ${faceFrozen ? 'frozen' : 'live'}` : undefined"
+      >
+        <template
+          v-if="avatarDetails"
+          #actions
+        >
+          <button
+            v-for="toggle in FACE_TOGGLES"
+            :key="toggle.label"
+            type="button"
+            class="flex h-12 shrink-0 cursor-pointer items-center gap-1.5 rounded-[calc(var(--ui-radius)*4)] glass px-4 text-sm font-medium transition-colors"
+            :class="toggle.ref.value ? 'text-primary ring-1 ring-primary/50' : 'text-muted hover:text-default'"
+            :aria-pressed="toggle.ref.value"
+            @click="toggle.ref.value = !toggle.ref.value"
+          >
+            <UIcon
+              :name="toggle.icon"
+              class="size-4"
+            />
+            {{ toggle.label }}
+          </button>
+        </template>
+      </PageHeader>
+      <PageHeader
         v-else
         title="Parameters"
         :meta="avatarDetails ? `${receivedCount} of ${counts.all} received · live` : undefined"
@@ -325,6 +362,14 @@ const COLUMNS = 'grid-cols-[minmax(0,1fr)_4.5rem_7.5rem_minmax(0,12rem)_7.5rem] 
       v-else-if="filter === 'physbones'"
       ref="physBoneGrid"
       :search="search"
+    />
+
+    <FaceTrackingView
+      v-else-if="filter === 'face'"
+      ref="faceView"
+      :search="search"
+      :frozen="faceFrozen"
+      :show-face="showFace"
     />
 
     <div
