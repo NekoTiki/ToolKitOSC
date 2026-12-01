@@ -78,7 +78,9 @@ pub struct View {
     pub outputs: Vec<OutputLevel>,
     /// Avatar contacts are moving but no toy follows them here: OscGoesBrrr may still be running,
     /// and once a toy is set up both apps would drive it.
-    pub ogb_hint: bool
+    pub ogb_hint: bool,
+    pub avatar_haptics_off: bool,
+    pub avatar_outdated: bool
 }
 
 fn avatar_id(app: &AppHandle) -> Option<String> {
@@ -90,8 +92,46 @@ pub fn view(app: &AppHandle) -> View {
         avatar_id: avatar_id(app),
         zones: haptics(app).engine.lock().unwrap().zones(),
         outputs: haptics(app).levels.lock().unwrap().clone(),
-        ogb_hint: ogb_hint(app)
+        ogb_hint: ogb_hint(app),
+        avatar_haptics_off: avatar_haptics_off(app),
+        avatar_outdated: avatar_outdated(app)
     }
+}
+
+fn avatar_haptics_off(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let messages = state.messages.lock().unwrap();
+    match messages.get("/avatar/parameters/OGB/HapticsDisabled").and_then(|message| message.args.first()) {
+        Some(OscArg::Bool(on)) => *on,
+        Some(OscArg::Number(value)) => *value != 0.0,
+        _ => false
+    }
+}
+
+fn avatar_outdated(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let details = state.avatar_details.lock().unwrap();
+    let names = details.iter().flat_map(|details| &details.parameters).map(|parameter| parameter.name.as_str());
+    outdated(names)
+}
+
+fn outdated<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut has_zones = false;
+    for name in names {
+        let version = name.rsplit_once("/Version/").and_then(|(dir, number)| Some((dir, number.parse::<u32>().ok()?)));
+        let up_to_date = match version {
+            Some(("OGB", number)) => number >= 11,
+            Some(("VFH", number)) => number >= 9,
+            Some((dir, number)) if dir.starts_with("OGB/Pen/") => number >= 8,
+            Some((dir, number)) if dir.starts_with("OGB/Orf/") => number >= 9,
+            _ => false
+        };
+        if up_to_date {
+            return false;
+        }
+        has_zones |= zones::parse(name).is_some();
+    }
+    has_zones
 }
 
 fn ogb_hint(app: &AppHandle) -> bool {
@@ -450,5 +490,22 @@ impl crate::addons::Addon for Addon {
 
     fn was_in_use(&self, _app: &AppHandle) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod outdated_tests {
+    use super::outdated;
+
+    #[test]
+    fn flags_avatars_without_a_recent_version() {
+        assert!(!outdated([]));
+        assert!(!outdated(["TKOSC/Panic"]));
+        assert!(outdated(["OGB/Orf/Vagina/PenOthers", "OGB/Orf/Vagina/Version/7"]));
+        assert!(outdated(["TPS_Internal/Orf/Mouth/Depth_In"]));
+        assert!(!outdated(["OGB/Socket/Vagina/DepthOthers", "OGB/Version/11"]));
+        assert!(!outdated(["VFH/Zone/Touch/Head/Others", "VFH/Version/12"]));
+        assert!(!outdated(["OGB/Orf/Vagina/PenOthers", "OGB/Orf/Vagina/Version/9"]));
+        assert!(!outdated(["OGB/Pen/Penis/Version/8", "OGB/Pen/Penis/PenOthers"]));
     }
 }
