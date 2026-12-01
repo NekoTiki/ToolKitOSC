@@ -78,7 +78,7 @@ impl Engine {
                 family: id.family,
                 kind: id.kind,
                 name: id.name.clone(),
-                level: zone.strongest(id.family, id.kind)
+                level: zone.strongest(id)
             })
             .collect()
     }
@@ -105,7 +105,7 @@ impl Engine {
                                 continue;
                             }
                             for contact in contacts {
-                                let raw = zone.read(id.family, id.kind, contact);
+                                let raw = zone.read(id, contact);
                                 let key = (output_at, source_at, id.clone(), contact);
                                 let previous = self.previous.get(&key).copied();
                                 seen.insert(key, raw);

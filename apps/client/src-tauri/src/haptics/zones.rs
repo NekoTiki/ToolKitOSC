@@ -30,7 +30,8 @@ pub enum ZoneKind {
 pub struct ZoneId {
     pub family: Family,
     pub kind: ZoneKind,
-    pub name: String
+    pub name: String,
+    pub sps3: bool
 }
 
 /// Splits an avatar parameter name (without `/avatar/parameters/`) into its zone and key, or
@@ -56,16 +57,18 @@ pub fn parse(name: &str) -> Option<(ZoneId, String)> {
         }
         _ => return None
     };
-    let kind = match (family, kind) {
-        (_, "Orf") => ZoneKind::Socket,
-        (_, "Pen") => ZoneKind::Plug,
-        (Family::Ogb | Family::Vfh, "Touch") => ZoneKind::Touch,
+    let (kind, sps3) = match (family, kind) {
+        (_, "Orf") => (ZoneKind::Socket, false),
+        (_, "Pen") => (ZoneKind::Plug, false),
+        (Family::Ogb | Family::Vfh, "Socket") => (ZoneKind::Socket, true),
+        (Family::Ogb | Family::Vfh, "Plug") => (ZoneKind::Plug, true),
+        (Family::Ogb | Family::Vfh, "Touch") => (ZoneKind::Touch, false),
         _ => return None
     };
     if zone.is_empty() || key.is_empty() {
         return None;
     }
-    Some((ZoneId { family, kind, name: zone.to_owned() }, key))
+    Some((ZoneId { family, kind, name: zone.to_owned(), sps3 }, key))
 }
 
 /// A parameter's value. Contact proximities are floats and "close" flags are bools; a float key
@@ -94,8 +97,12 @@ pub enum Contact {
 pub struct Zone {
     values: HashMap<String, Value>,
     own_plug: PlugLength,
-    other_plug: PlugLength
+    other_plug: PlugLength,
+    estimated: [Option<f64>; 2]
 }
+
+const WHO: [&str; 2] = ["Self", "Others"];
+const MAX_ESTIMATE: f64 = 3.0;
 
 impl Zone {
     pub fn set(&mut self, key: &str, value: Value) {
@@ -106,6 +113,61 @@ impl Zone {
                 let tip = number(&self.values, &format!("Pen{own}NewTip"));
                 plug.update(root, tip);
             }
+        }
+        for (at, who) in WHO.iter().enumerate() {
+            let contact = format!("Depth{who}");
+            if key == "DepthRadius"
+                || key == contact
+                || key == format!("{contact}_PointSeparation")
+                || key.starts_with(&format!("{contact}_CollisionTag_"))
+            {
+                self.estimated[at] = self.estimate(at);
+            }
+        }
+    }
+
+    fn estimate(&self, at: usize) -> Option<f64> {
+        let contact = format!("Depth{}", WHO[at]);
+        let proximity = self.number(&contact).filter(|value| *value > 0.0)?;
+        let separation = self.number(&format!("{contact}_PointSeparation")).filter(|value| *value >= 0.0)?;
+        if self.sps3_plug(&contact) {
+            return None;
+        }
+        let cached = self.estimated[at];
+        if proximity >= 1.0 && cached.is_some() {
+            return cached;
+        }
+        let Some(radius) = self.number("DepthRadius").filter(|value| *value > 0.0) else {
+            return cached;
+        };
+        Some(separation - radius * (1.0 - proximity)).filter(|length| *length > 0.0 && *length <= MAX_ESTIMATE)
+    }
+
+    fn sps3_plug(&self, contact: &str) -> bool {
+        let prefix = format!("{contact}_CollisionTag_SPS/Plug/");
+        self.values.iter().any(|(key, value)| {
+            key.starts_with(&prefix) && (matches!(value, Value::Bool(true)) || matches!(value, Value::Number(n) if *n > 0.0))
+        })
+    }
+
+    fn sps3_depth(&self, kind: ZoneKind, own: bool) -> f64 {
+        let at = usize::from(!own);
+        let contact = format!("Depth{}", WHO[at]);
+        let proximity = self.number(&contact).unwrap_or(0.0);
+        let Some(separation) = self.number(&format!("{contact}_PointSeparation")).filter(|value| *value >= 0.0) else {
+            return 0.0;
+        };
+        if proximity <= 0.0 {
+            return 0.0;
+        }
+        let length = match kind {
+            ZoneKind::Plug => Some(self.number("LengthMult1").unwrap_or(0.0) * self.number("LengthMult2").unwrap_or(0.0)),
+            _ if self.sps3_plug(&contact) => self.number(&format!("{contact}_SenderLossyScaleZ")),
+            _ => self.estimated[at]
+        };
+        match length {
+            Some(length) if length.is_finite() && length > 0.0 => (1.0 - separation / length).clamp(0.0, 1.0),
+            _ => 0.0
         }
     }
 
@@ -122,9 +184,9 @@ impl Zone {
         }
     }
 
-    fn hands(&self, own: bool) -> f64 {
+    fn hands(&self, own: bool, sps3: bool) -> f64 {
         let who = if own { "Self" } else { "Others" };
-        if self.close(&format!("Touch{who}Close")) { self.number(&format!("Touch{who}")).unwrap_or(0.0) } else { 0.0 }
+        if sps3 || self.close(&format!("Touch{who}Close")) { self.number(&format!("Touch{who}")).unwrap_or(0.0) } else { 0.0 }
     }
 
     /// The depth of a new SPS plug in this socket, if one is near.
@@ -134,14 +196,18 @@ impl Zone {
     }
 
     /// What this zone reads for `contact`, before any shaping.
-    pub fn read(&self, family: Family, kind: ZoneKind, contact: Contact) -> f64 {
+    pub fn read(&self, id: &ZoneId, contact: Contact) -> f64 {
+        let (family, kind, sps3) = (id.family, id.kind, id.sps3);
         let value = match (family, kind, contact) {
             (Family::Tps, ZoneKind::Socket, Contact::Others) => self.number("Depth_In"),
             (Family::Tps, ZoneKind::Plug, Contact::Others) => self.number("RootRoot"),
             (Family::Tps, _, _) => None,
 
-            (_, ZoneKind::Socket | ZoneKind::Plug, Contact::OwnHands) => Some(self.hands(true)),
-            (_, ZoneKind::Socket | ZoneKind::Plug, Contact::OtherHands) => Some(self.hands(false)),
+            (_, ZoneKind::Socket | ZoneKind::Plug, Contact::OwnHands) => Some(self.hands(true, sps3)),
+            (_, ZoneKind::Socket | ZoneKind::Plug, Contact::OtherHands) => Some(self.hands(false, sps3)),
+            (_, ZoneKind::Socket | ZoneKind::Plug, Contact::Mine) if sps3 => Some(self.sps3_depth(kind, true)),
+            (_, ZoneKind::Socket | ZoneKind::Plug, Contact::Others) if sps3 => Some(self.sps3_depth(kind, false)),
+            (_, ZoneKind::Plug, Contact::Rubbing) if sps3 => self.number("FrotOthers"),
 
             (_, ZoneKind::Socket, Contact::Mine) => self.new_plug(true).or_else(|| self.number("PenSelf")),
             (_, ZoneKind::Socket, Contact::Others) => self.new_plug(false).or_else(|| {
@@ -164,10 +230,10 @@ impl Zone {
 
     /// The strongest contact right now, whatever the sources listen to: what the page shows on
     /// the zone's chip.
-    pub fn strongest(&self, family: Family, kind: ZoneKind) -> f64 {
+    pub fn strongest(&self, id: &ZoneId) -> f64 {
         [Contact::OwnHands, Contact::OtherHands, Contact::Mine, Contact::Others, Contact::Rubbing]
             .into_iter()
-            .map(|contact| self.read(family, kind, contact))
+            .map(|contact| self.read(id, contact))
             .fold(0.0, f64::max)
             .clamp(0.0, 1.0)
     }
@@ -185,7 +251,7 @@ mod tests {
     use super::*;
 
     fn id(family: Family, kind: ZoneKind, name: &str) -> ZoneId {
-        ZoneId { family, kind, name: name.into() }
+        ZoneId { family, kind, name: name.into(), sps3: false }
     }
 
     #[test]
@@ -217,62 +283,126 @@ mod tests {
     #[test]
     fn hands_need_their_close_flag() {
         let open = zone(&[("TouchOthers", Number(0.4))]);
-        assert_eq!(open.read(Family::Ogb, ZoneKind::Socket, Contact::OtherHands), 0.0);
+        assert_eq!(open.read(&id(Family::Ogb, ZoneKind::Socket, ""), Contact::OtherHands), 0.0);
         let close = zone(&[("TouchOthers", Number(0.4)), ("TouchOthersClose", Bool(true)), ("TouchSelf", Number(0.3))]);
-        assert_eq!(close.read(Family::Ogb, ZoneKind::Socket, Contact::OtherHands), 0.4);
-        assert_eq!(close.read(Family::Ogb, ZoneKind::Plug, Contact::OtherHands), 0.4);
-        assert_eq!(close.read(Family::Ogb, ZoneKind::Socket, Contact::OwnHands), 0.0);
+        assert_eq!(close.read(&id(Family::Ogb, ZoneKind::Socket, ""), Contact::OtherHands), 0.4);
+        assert_eq!(close.read(&id(Family::Ogb, ZoneKind::Plug, ""), Contact::OtherHands), 0.4);
+        assert_eq!(close.read(&id(Family::Ogb, ZoneKind::Socket, ""), Contact::OwnHands), 0.0);
     }
 
     #[test]
     fn socket_reads_new_plugs_then_the_old_value() {
         let old = zone(&[("PenOthers", Number(0.6))]);
-        assert_eq!(old.read(Family::Ogb, ZoneKind::Socket, Contact::Others), 0.6);
+        assert_eq!(old.read(&id(Family::Ogb, ZoneKind::Socket, ""), Contact::Others), 0.6);
         let old_far = zone(&[("PenOthers", Number(0.6)), ("PenOthersClose", Bool(false))]);
-        assert_eq!(old_far.read(Family::Ogb, ZoneKind::Socket, Contact::Others), 0.0);
+        assert_eq!(old_far.read(&id(Family::Ogb, ZoneKind::Socket, ""), Contact::Others), 0.0);
 
         let mut new = zone(&[("PenOthers", Number(0.6))]);
         for _ in 0..3 {
             new.set("PenOthersNewRoot", Number(0.5));
             new.set("PenOthersNewTip", Number(0.7));
         }
-        assert_eq!(new.read(Family::Ogb, ZoneKind::Socket, Contact::Others), 0.0, "near, not in");
+        assert_eq!(new.read(&id(Family::Ogb, ZoneKind::Socket, ""), Contact::Others), 0.0, "near, not in");
         new.set("PenOthersNewTip", Number(1.0));
         new.set("PenOthersNewRoot", Number(0.9));
-        let depth = new.read(Family::Ogb, ZoneKind::Socket, Contact::Others);
+        let depth = new.read(&id(Family::Ogb, ZoneKind::Socket, ""), Contact::Others);
         assert!((depth - 0.5).abs() < 1e-9, "{depth}");
-        assert_eq!(new.read(Family::Ogb, ZoneKind::Socket, Contact::Mine), 0.0);
+        assert_eq!(new.read(&id(Family::Ogb, ZoneKind::Socket, ""), Contact::Mine), 0.0);
     }
 
     #[test]
     fn rubbing_differs_between_sockets_and_plugs() {
         let rub = zone(&[("FrotOthers", Number(0.5))]);
-        assert_eq!(rub.read(Family::Ogb, ZoneKind::Socket, Contact::Rubbing), 0.5);
-        assert_eq!(rub.read(Family::Ogb, ZoneKind::Plug, Contact::Rubbing), 0.0);
+        assert_eq!(rub.read(&id(Family::Ogb, ZoneKind::Socket, ""), Contact::Rubbing), 0.5);
+        assert_eq!(rub.read(&id(Family::Ogb, ZoneKind::Plug, ""), Contact::Rubbing), 0.0);
         let close = zone(&[("FrotOthers", Number(0.5)), ("FrotOthersClose", Bool(true))]);
-        assert_eq!(close.read(Family::Ogb, ZoneKind::Plug, Contact::Rubbing), 0.5);
+        assert_eq!(close.read(&id(Family::Ogb, ZoneKind::Plug, ""), Contact::Rubbing), 0.5);
     }
 
     #[test]
     fn plugs_touch_zones_and_tps() {
         let plug = zone(&[("PenOthers", Number(0.7)), ("PenSelf", Number(0.2))]);
-        assert_eq!(plug.read(Family::Ogb, ZoneKind::Plug, Contact::Others), 0.7);
-        assert_eq!(plug.read(Family::Ogb, ZoneKind::Plug, Contact::Mine), 0.2);
+        assert_eq!(plug.read(&id(Family::Ogb, ZoneKind::Plug, ""), Contact::Others), 0.7);
+        assert_eq!(plug.read(&id(Family::Ogb, ZoneKind::Plug, ""), Contact::Mine), 0.2);
 
         let touch = zone(&[("Others", Number(0.4)), ("Self", Number(0.1))]);
-        assert_eq!(touch.read(Family::Vfh, ZoneKind::Touch, Contact::OtherHands), 0.4);
-        assert_eq!(touch.read(Family::Vfh, ZoneKind::Touch, Contact::OwnHands), 0.1);
-        assert_eq!(touch.strongest(Family::Vfh, ZoneKind::Touch), 0.4);
+        assert_eq!(touch.read(&id(Family::Vfh, ZoneKind::Touch, ""), Contact::OtherHands), 0.4);
+        assert_eq!(touch.read(&id(Family::Vfh, ZoneKind::Touch, ""), Contact::OwnHands), 0.1);
+        assert_eq!(touch.strongest(&id(Family::Vfh, ZoneKind::Touch, "")), 0.4);
 
         let tps = zone(&[("Depth_In", Number(0.3)), ("RootRoot", Number(0.8))]);
-        assert_eq!(tps.read(Family::Tps, ZoneKind::Socket, Contact::Others), 0.3);
-        assert_eq!(tps.read(Family::Tps, ZoneKind::Plug, Contact::Others), 0.8);
-        assert_eq!(tps.read(Family::Tps, ZoneKind::Socket, Contact::OtherHands), 0.0);
+        assert_eq!(tps.read(&id(Family::Tps, ZoneKind::Socket, ""), Contact::Others), 0.3);
+        assert_eq!(tps.read(&id(Family::Tps, ZoneKind::Plug, ""), Contact::Others), 0.8);
+        assert_eq!(tps.read(&id(Family::Tps, ZoneKind::Socket, ""), Contact::OtherHands), 0.0);
     }
 
     #[test]
     fn a_bool_isnt_a_level() {
         let zone = zone(&[("Others", Bool(true))]);
-        assert_eq!(zone.read(Family::Ogb, ZoneKind::Touch, Contact::OtherHands), 0.0);
+        assert_eq!(zone.read(&id(Family::Ogb, ZoneKind::Touch, ""), Contact::OtherHands), 0.0);
+    }
+
+    fn sps3(kind: ZoneKind) -> ZoneId {
+        ZoneId { family: Family::Ogb, kind, name: "Z".into(), sps3: true }
+    }
+
+    fn near(actual: f64, expected: f64) {
+        assert!((actual - expected).abs() < 1e-9, "{actual} != {expected}");
+    }
+
+    #[test]
+    fn parses_sps3_zones_apart_from_legacy_ones() {
+        let (socket, key) = parse("OGB/Socket/Vagina/DepthOthers_CollisionTag_SPS/Plug/custom").unwrap();
+        assert_eq!(socket, ZoneId { sps3: true, ..id(Family::Ogb, ZoneKind::Socket, "Vagina") });
+        assert_eq!(key, "DepthOthers_CollisionTag_SPS/Plug/custom");
+        assert_eq!(parse("VFH/Zone/Plug/Penis/DepthSelf").unwrap().0, ZoneId { sps3: true, ..id(Family::Vfh, ZoneKind::Plug, "Penis") });
+        assert_ne!(parse("OGB/Orf/Vagina/PenOthers").unwrap().0, socket);
+        assert_eq!(parse("TPS_Internal/Socket/Mouth/Depth_In"), None);
+        assert_eq!(parse("OGB/HapticsDisabled"), None);
+    }
+
+    #[test]
+    fn sps3_plug_depth_uses_its_own_length() {
+        let plug = zone(&[("LengthMult1", Number(0.01)), ("LengthMult2", Number(40.0)), ("DepthOthers", Number(1.0)), ("DepthOthers_PointSeparation", Number(0.1))]);
+        near(plug.read(&sps3(ZoneKind::Plug), Contact::Others), 0.75);
+        near(plug.read(&sps3(ZoneKind::Plug), Contact::Mine), 0.0);
+        let far = zone(&[("LengthMult1", Number(0.01)), ("LengthMult2", Number(40.0)), ("DepthOthers", Number(0.0)), ("DepthOthers_PointSeparation", Number(0.0))]);
+        near(far.read(&sps3(ZoneKind::Plug), Contact::Others), 0.0);
+    }
+
+    #[test]
+    fn sps3_socket_uses_the_plug_length_it_sends() {
+        let mut socket = zone(&[
+            ("DepthRadius", Number(0.1)),
+            ("DepthOthers", Number(0.5)),
+            ("DepthOthers_PointSeparation", Number(0.1)),
+            ("DepthOthers_SenderLossyScaleZ", Number(0.4)),
+            ("DepthOthers_CollisionTag_SPS/Plug/custom", Number(1.0))
+        ]);
+        near(socket.read(&sps3(ZoneKind::Socket), Contact::Others), 0.75);
+        socket.set("DepthOthers_CollisionTag_SPS/Plug/custom", Number(0.0));
+        near(socket.read(&sps3(ZoneKind::Socket), Contact::Others), 0.0);
+    }
+
+    #[test]
+    fn sps3_socket_estimates_an_older_plug_and_keeps_it_while_deep() {
+        let mut socket = zone(&[("DepthRadius", Number(0.2)), ("DepthOthers", Number(0.5)), ("DepthOthers_PointSeparation", Number(0.5))]);
+        near(socket.read(&sps3(ZoneKind::Socket), Contact::Others), 0.0);
+        socket.set("DepthOthers", Number(1.0));
+        socket.set("DepthOthers_PointSeparation", Number(0.2));
+        near(socket.read(&sps3(ZoneKind::Socket), Contact::Others), 0.5);
+        socket.set("DepthOthers", Number(0.0));
+        near(socket.read(&sps3(ZoneKind::Socket), Contact::Others), 0.0);
+    }
+
+    #[test]
+    fn sps3_touch_and_rubbing_need_no_close_flag() {
+        let zone = zone(&[("TouchOthers", Number(0.4)), ("TouchSelf", Number(0.3)), ("FrotOthers", Number(0.6))]);
+        for kind in [ZoneKind::Socket, ZoneKind::Plug] {
+            near(zone.read(&sps3(kind), Contact::OtherHands), 0.4);
+            near(zone.read(&sps3(kind), Contact::OwnHands), 0.3);
+            near(zone.read(&sps3(kind), Contact::Rubbing), 0.6);
+        }
+        near(zone.read(&id(Family::Ogb, ZoneKind::Plug, ""), Contact::Rubbing), 0.0);
     }
 }
