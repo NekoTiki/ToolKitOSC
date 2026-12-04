@@ -64,17 +64,15 @@
   background-attachment: fixed;
 }
 
-/* A frosted panel. Use on anything that sits directly on the background glows. */
+/* A glass panel. Use on anything that sits directly on the background glows. */
 @utility glass {
   background-color: var(--aurora-glass);
   border: 1px solid var(--ui-border);
-  backdrop-filter: blur(var(--aurora-blur));
 }
 
 @utility glass-strong {
   background-color: var(--aurora-glass-strong);
   border: 1px solid var(--ui-border-accented);
-  backdrop-filter: blur(var(--aurora-blur));
 }
 
 /* A recessed area inside a panel: switch tracks, slider tracks, option wells. */
