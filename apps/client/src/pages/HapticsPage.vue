@@ -346,6 +346,26 @@ const setAvatarEnabled = (enabled: boolean): void =>
       class="mb-3.5 max-w-3xl"
     />
 
+    <UAlert
+      v-if="settings && state.avatarHapticsOff"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-triangle-alert"
+      title="Haptics are turned off on this avatar"
+      description="Its sockets and plugs don't send any contacts, so no toy can follow them. Turn haptics back on in the avatar's menu."
+      class="mb-3.5 max-w-3xl"
+    />
+
+    <UAlert
+      v-if="settings && state.avatarOutdated && !state.avatarHapticsOff"
+      color="info"
+      variant="subtle"
+      icon="i-lucide-info"
+      title="This avatar's haptics are out of date"
+      description="Update VRCFury in the avatar's project and upload it again for more accurate depth and touch."
+      class="mb-3.5 max-w-3xl"
+    />
+
     <EmptyState
       v-if="!settings"
       icon="i-lucide-loader-circle"

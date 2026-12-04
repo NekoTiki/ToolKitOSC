@@ -26,7 +26,7 @@ import { computed, ref, toRaw, watch } from 'vue'
 
 // Module-scope singletons, shared by the Haptics page and its source editor.
 const settings = ref<HapticsSettings | null>(null)
-const state = ref<HapticsState>({ avatarId: null, zones: [], outputs: [], ogbHint: false })
+const state = ref<HapticsState>({ avatarId: null, zones: [], outputs: [], ogbHint: false, avatarHapticsOff: false, avatarOutdated: false })
 // Which setup the page edits: the one for every avatar, or the worn avatar's own.
 const scope = ref<'global' | 'avatar'>('global')
 

@@ -196,7 +196,7 @@ fn depth(id: &ZoneId, zone: &zones::Zone, mouth: &model::Mouth) -> f64 {
     contacts
         .into_iter()
         .filter(|(on, _)| *on)
-        .map(|(_, contact)| zone.read(id.family, id.kind, contact))
+        .map(|(_, contact)| zone.read(id, contact))
         .fold(0.0, f64::max)
         .clamp(0.0, 1.0)
 }

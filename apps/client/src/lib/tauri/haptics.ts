@@ -127,6 +127,8 @@ export interface HapticsState {
   outputs: HapticsOutputLevel[]
   // Avatar contacts are moving but no toy follows them here: OscGoesBrrr may still be running.
   ogbHint: boolean
+  avatarHapticsOff: boolean
+  avatarOutdated: boolean
 }
 
 export const hapticsApi = {

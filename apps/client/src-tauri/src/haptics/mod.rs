@@ -20,7 +20,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::time::{interval, MissedTickBehavior};
 
 use crate::state::AppState;
-use crate::types::{OscArg, OscCommand, OscMessage};
+use crate::types::{AvatarDetails, OscArg, OscCommand, OscMessage};
 use engine::{Engine, OutputLevel, ZoneView};
 use model::HapticsSettings;
 
@@ -36,8 +36,9 @@ const CONTACTS_RECENT: Duration = Duration::from_secs(10);
 const LEVEL_EVERY: Duration = Duration::from_millis(100);
 
 /// SPS sockets and plugs only turn their contacts on while a haptics app says it's there, every
-/// few seconds (touch zones always send). OscGoesBrrr's parameter, which SPS listens for.
-const APP_PARAMETER: &str = "OGB_ENABLED";
+/// few seconds (touch zones always send). OscGoesBrrr's parameters: older SPS listens for the first,
+/// SPS3 for the second.
+const APP_PARAMETERS: [&str; 2] = ["OGB_ENABLED", "OGB/Enabled"];
 const APP_EVERY: Duration = Duration::from_secs(5);
 const SWITCH_PARAMETER: &str = "TKOSC/Haptics";
 const LEVEL_PARAMETER: &str = "TKOSC/HapticsLevel";
@@ -59,7 +60,7 @@ pub struct Haptics {
     last_contact: Mutex<Option<Instant>>,
     /// The last `TKOSC/HapticsLevel` sent, and when.
     level_sent: Mutex<Option<(Instant, f64)>>,
-    /// The last `OGB_ENABLED` sent, and when. `None` sends it on the next tick.
+    /// The last `OGB_ENABLED` / `OGB/Enabled` sent, and when. `None` sends it on the next tick.
     app_sent: Mutex<Option<(Instant, bool)>>,
     /// The last `TKOSC/Haptics` sent. `None` sends it once the worn avatar has it.
     switch_sent: Mutex<Option<bool>>
@@ -78,7 +79,9 @@ pub struct View {
     pub outputs: Vec<OutputLevel>,
     /// Avatar contacts are moving but no toy follows them here: OscGoesBrrr may still be running,
     /// and once a toy is set up both apps would drive it.
-    pub ogb_hint: bool
+    pub ogb_hint: bool,
+    pub avatar_haptics_off: bool,
+    pub avatar_outdated: bool
 }
 
 fn avatar_id(app: &AppHandle) -> Option<String> {
@@ -90,8 +93,46 @@ pub fn view(app: &AppHandle) -> View {
         avatar_id: avatar_id(app),
         zones: haptics(app).engine.lock().unwrap().zones(),
         outputs: haptics(app).levels.lock().unwrap().clone(),
-        ogb_hint: ogb_hint(app)
+        ogb_hint: ogb_hint(app),
+        avatar_haptics_off: avatar_haptics_off(app),
+        avatar_outdated: avatar_outdated(app)
     }
+}
+
+fn avatar_haptics_off(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let messages = state.messages.lock().unwrap();
+    match messages.get("/avatar/parameters/OGB/HapticsDisabled").and_then(|message| message.args.first()) {
+        Some(OscArg::Bool(on)) => *on,
+        Some(OscArg::Number(value)) => *value != 0.0,
+        _ => false
+    }
+}
+
+fn avatar_outdated(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let details = state.avatar_details.lock().unwrap();
+    let names = details.iter().flat_map(|details| &details.parameters).map(|parameter| parameter.name.as_str());
+    outdated(names)
+}
+
+fn outdated<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut has_zones = false;
+    for name in names {
+        let version = name.rsplit_once("/Version/").and_then(|(dir, number)| Some((dir, number.parse::<u32>().ok()?)));
+        let up_to_date = match version {
+            Some(("OGB", number)) => number >= 11,
+            Some(("VFH", number)) => number >= 9,
+            Some((dir, number)) if dir.starts_with("OGB/Pen/") => number >= 8,
+            Some((dir, number)) if dir.starts_with("OGB/Orf/") => number >= 9,
+            _ => false
+        };
+        if up_to_date {
+            return false;
+        }
+        has_zones |= zones::parse(name).is_some();
+    }
+    has_zones
 }
 
 fn ogb_hint(app: &AppHandle) -> bool {
@@ -141,6 +182,18 @@ pub fn on_parameter(app: &AppHandle, message: &OscMessage) {
     }
 }
 
+pub fn on_avatar_setting(app: &AppHandle, message: &OscMessage) {
+    let Some(name) = message.address.strip_prefix("/avatar/parameters/") else {
+        return;
+    };
+    if !zones::parse(name).is_some_and(|(_, key)| zones::SETTINGS.contains(&key.as_str())) {
+        return;
+    }
+    if let Some(OscArg::Number(value)) = message.args.first() {
+        haptics(app).engine.lock().unwrap().on_parameter(name, zones::Value::Number(*value));
+    }
+}
+
 /// Intiface's toys changed: a toy seen for the first time gets the default sources.
 pub fn devices_changed(app: &AppHandle) {
     if haptics(app).task.lock().unwrap().is_none() {
@@ -164,9 +217,19 @@ pub fn devices_changed(app: &AppHandle) {
     store::with(app, |settings| ((), settings.add_missing(actuators)));
 }
 
-/// Another avatar: its zones start from nothing.
-pub fn avatar_changed(app: &AppHandle) {
-    haptics(app).engine.lock().unwrap().clear();
+fn live_names(details: &AvatarDetails) -> impl Iterator<Item = &str> {
+    details.parameters.iter().map(|parameter| {
+        parameter
+            .output
+            .as_ref()
+            .and_then(|output| output.address.strip_prefix("/avatar/parameters/"))
+            .unwrap_or(&parameter.name)
+    })
+}
+
+/// Another avatar: its zones start at rest.
+pub fn avatar_changed(app: &AppHandle, details: &AvatarDetails) {
+    haptics(app).engine.lock().unwrap().reset(live_names(details));
     // The new avatar's sockets and plugs hear we're here right away.
     *haptics(app).app_sent.lock().unwrap() = None;
     // Its menu shows the switch as it is here, not as the avatar saved it.
@@ -188,9 +251,11 @@ fn send_app_enabled(app: &AppHandle, enabled: bool) {
         *sent = Some((Instant::now(), enabled));
     }
     let state = app.state::<AppState>();
-    let command = OscCommand { address: format!("/avatar/parameters/{APP_PARAMETER}"), args: vec![OscArg::Bool(enabled)] };
-    if let Err(err) = crate::osc::send(&state, &command) {
-        tracing::debug!("Couldn't send {APP_PARAMETER}: {err}");
+    for parameter in APP_PARAMETERS {
+        let command = OscCommand { address: format!("/avatar/parameters/{parameter}"), args: vec![OscArg::Bool(enabled)] };
+        if let Err(err) = crate::osc::send(&state, &command) {
+            tracing::debug!("Couldn't send {parameter}: {err}");
+        }
     }
 }
 
@@ -450,5 +515,22 @@ impl crate::addons::Addon for Addon {
 
     fn was_in_use(&self, _app: &AppHandle) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod outdated_tests {
+    use super::outdated;
+
+    #[test]
+    fn flags_avatars_without_a_recent_version() {
+        assert!(!outdated([]));
+        assert!(!outdated(["TKOSC/Panic"]));
+        assert!(outdated(["OGB/Orf/Vagina/PenOthers", "OGB/Orf/Vagina/Version/7"]));
+        assert!(outdated(["TPS_Internal/Orf/Mouth/Depth_In"]));
+        assert!(!outdated(["OGB/Socket/Vagina/DepthOthers", "OGB/Version/11"]));
+        assert!(!outdated(["VFH/Zone/Touch/Head/Others", "VFH/Version/12"]));
+        assert!(!outdated(["OGB/Orf/Vagina/PenOthers", "OGB/Orf/Vagina/Version/9"]));
+        assert!(!outdated(["OGB/Pen/Penis/Version/8", "OGB/Pen/Penis/PenOthers"]));
     }
 }
