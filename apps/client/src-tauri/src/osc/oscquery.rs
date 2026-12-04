@@ -269,13 +269,13 @@ pub async fn pull_on_avatar_load(app: AppHandle, avatar_id: String) {
     }
 
     let state = app.state::<AppState>();
+    let decoded: Vec<OscMessage> = values.iter().map(codec::decode_message).collect();
+    for message in &decoded {
+        crate::haptics::on_avatar_setting(&app, message);
+    }
     let (changed, snapshot) = {
         let mut messages = state.messages.lock().unwrap();
-        let changed: Vec<OscMessage> = values
-            .iter()
-            .map(codec::decode_message)
-            .filter(|message| messages.get(&message.address) != Some(message))
-            .collect();
+        let changed: Vec<OscMessage> = decoded.into_iter().filter(|message| messages.get(&message.address) != Some(message)).collect();
 
         for message in &changed {
             messages.insert(message.address.clone(), message.clone());

@@ -60,9 +60,14 @@ impl Engine {
         true
     }
 
-    /// Forgets every zone: another avatar, or VRChat went away.
+    pub fn reset<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
+        self.zones = names.into_iter().filter_map(zones::parse).map(|(id, _)| (id, Zone::default())).collect();
+        self.previous.clear();
+    }
+
+    /// Every zone back at rest: VRChat went away, or haptics turned off.
     pub fn clear(&mut self) {
-        self.zones.clear();
+        self.zones.values_mut().for_each(Zone::rest);
         self.previous.clear();
     }
 
@@ -182,6 +187,24 @@ mod tests {
     use crate::haptics::model::{Actuator, PlugSource, SocketSource, TouchSource, ZoneFilter};
     use Value::{Bool, Number};
 
+    #[test]
+    fn zones_are_listed_from_the_avatar_and_kept_at_rest() {
+        let mut engine = Engine::default();
+        engine.reset(["OGB/Socket/Blowjob/DepthOthers", "OGB/Socket/Blowjob/DepthRadius", "OGB/Plug/Lollipop/LengthMult1", "OGB/Version/11"]);
+        assert_eq!(engine.zones().iter().map(|zone| (zone.name.as_str(), zone.level)).collect::<Vec<_>>(), [("Blowjob", 0.0), ("Lollipop", 0.0)]);
+        engine.on_parameter("OGB/Socket/Pussy/TouchOthers", Number(0.5));
+        engine.on_parameter("OGB/Socket/Pussy/DepthRadius", Number(0.2));
+        engine.clear();
+        assert_eq!(engine.zones().len(), 3);
+        assert!(engine.zones().iter().all(|zone| zone.level == 0.0));
+        engine.on_parameter("OGB/Socket/Pussy/DepthOthers", Number(0.5));
+        engine.on_parameter("OGB/Socket/Pussy/DepthOthers_PointSeparation", Number(0.5));
+        engine.on_parameter("OGB/Socket/Pussy/DepthOthers", Number(1.0));
+        engine.on_parameter("OGB/Socket/Pussy/DepthOthers_PointSeparation", Number(0.2));
+        let pussy = engine.zones().into_iter().find(|zone| zone.name == "Pussy").unwrap();
+        assert!((pussy.level - 0.5).abs() < 1e-9, "DepthRadius survives a clear: {}", pussy.level);
+    }
+
     fn output(sources: Vec<HapticsSource>, max: f64) -> HapticsOutput {
         HapticsOutput { actuator: Actuator { device_index: 3, actuator_index: 1, ..Default::default() }, sources, max_strength: max }
     }
@@ -282,12 +305,12 @@ mod tests {
     }
 
     #[test]
-    fn clear_forgets_the_zones() {
+    fn clear_puts_the_zones_at_rest() {
         let mut engine = Engine::default();
         assert!(engine.on_parameter("OGB/Touch/Head/Others", Number(0.5)));
         assert!(!engine.on_parameter("Grounded", Bool(true)));
         engine.clear();
-        assert!(engine.zones().is_empty());
+        assert_eq!(engine.zones()[0].level, 0.0);
         assert_eq!(engine.tick(Instant::now(), &[output(vec![touch(Shape::default())], 1.0)])[0].level, 0.0);
     }
 }

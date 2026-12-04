@@ -77,6 +77,8 @@ pub(super) fn handle_message(app: &AppHandle, raw: rosc::OscMessage, origin: Ori
         (previous.as_ref() == Some(&osc_msg), previous)
     };
 
+    crate::haptics::on_avatar_setting(app, &osc_msg);
+
     // Load-bearing, not just an optimization: osc::oscquery's avatar-change polling calls this
     // with the current value every ~2s regardless of whether it changed (see that module's
     // `poll_avatar_changes`), relying on this to no-op an unchanged value rather than re-emitting/
@@ -140,7 +142,7 @@ fn on_avatar_change(app: &AppHandle, avatar_id: &str) -> bool {
 
     tracing::info!("Avatar changed: {avatar_id}");
     crate::automations::avatar_changed(app);
-    crate::haptics::avatar_changed(app);
+    crate::haptics::avatar_changed(app, &details);
     crate::leash::avatar_changed(app);
     crate::voicefx::avatar_changed(app, &details);
     crate::bhaptics::avatar_changed(app);

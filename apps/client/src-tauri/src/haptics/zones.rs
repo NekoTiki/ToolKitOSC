@@ -102,9 +102,15 @@ pub struct Zone {
 }
 
 const WHO: [&str; 2] = ["Self", "Others"];
+pub const SETTINGS: [&str; 3] = ["DepthRadius", "LengthMult1", "LengthMult2"];
 const MAX_ESTIMATE: f64 = 3.0;
 
 impl Zone {
+    pub fn rest(&mut self) {
+        let settings = self.values.drain().filter(|(key, _)| SETTINGS.contains(&key.as_str())).collect();
+        *self = Zone { values: settings, ..Zone::default() };
+    }
+
     pub fn set(&mut self, key: &str, value: Value) {
         self.values.insert(key.to_owned(), value);
         for (own, plug) in [("Self", &mut self.own_plug), ("Others", &mut self.other_plug)] {

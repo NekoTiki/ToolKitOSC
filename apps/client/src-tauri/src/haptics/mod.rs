@@ -20,7 +20,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::time::{interval, MissedTickBehavior};
 
 use crate::state::AppState;
-use crate::types::{OscArg, OscCommand, OscMessage};
+use crate::types::{AvatarDetails, OscArg, OscCommand, OscMessage};
 use engine::{Engine, OutputLevel, ZoneView};
 use model::HapticsSettings;
 
@@ -36,8 +36,9 @@ const CONTACTS_RECENT: Duration = Duration::from_secs(10);
 const LEVEL_EVERY: Duration = Duration::from_millis(100);
 
 /// SPS sockets and plugs only turn their contacts on while a haptics app says it's there, every
-/// few seconds (touch zones always send). OscGoesBrrr's parameter, which SPS listens for.
-const APP_PARAMETER: &str = "OGB_ENABLED";
+/// few seconds (touch zones always send). OscGoesBrrr's parameters: older SPS listens for the first,
+/// SPS3 for the second.
+const APP_PARAMETERS: [&str; 2] = ["OGB_ENABLED", "OGB/Enabled"];
 const APP_EVERY: Duration = Duration::from_secs(5);
 const SWITCH_PARAMETER: &str = "TKOSC/Haptics";
 const LEVEL_PARAMETER: &str = "TKOSC/HapticsLevel";
@@ -59,7 +60,7 @@ pub struct Haptics {
     last_contact: Mutex<Option<Instant>>,
     /// The last `TKOSC/HapticsLevel` sent, and when.
     level_sent: Mutex<Option<(Instant, f64)>>,
-    /// The last `OGB_ENABLED` sent, and when. `None` sends it on the next tick.
+    /// The last `OGB_ENABLED` / `OGB/Enabled` sent, and when. `None` sends it on the next tick.
     app_sent: Mutex<Option<(Instant, bool)>>,
     /// The last `TKOSC/Haptics` sent. `None` sends it once the worn avatar has it.
     switch_sent: Mutex<Option<bool>>
@@ -181,6 +182,18 @@ pub fn on_parameter(app: &AppHandle, message: &OscMessage) {
     }
 }
 
+pub fn on_avatar_setting(app: &AppHandle, message: &OscMessage) {
+    let Some(name) = message.address.strip_prefix("/avatar/parameters/") else {
+        return;
+    };
+    if !zones::parse(name).is_some_and(|(_, key)| zones::SETTINGS.contains(&key.as_str())) {
+        return;
+    }
+    if let Some(OscArg::Number(value)) = message.args.first() {
+        haptics(app).engine.lock().unwrap().on_parameter(name, zones::Value::Number(*value));
+    }
+}
+
 /// Intiface's toys changed: a toy seen for the first time gets the default sources.
 pub fn devices_changed(app: &AppHandle) {
     if haptics(app).task.lock().unwrap().is_none() {
@@ -204,9 +217,19 @@ pub fn devices_changed(app: &AppHandle) {
     store::with(app, |settings| ((), settings.add_missing(actuators)));
 }
 
-/// Another avatar: its zones start from nothing.
-pub fn avatar_changed(app: &AppHandle) {
-    haptics(app).engine.lock().unwrap().clear();
+fn live_names(details: &AvatarDetails) -> impl Iterator<Item = &str> {
+    details.parameters.iter().map(|parameter| {
+        parameter
+            .output
+            .as_ref()
+            .and_then(|output| output.address.strip_prefix("/avatar/parameters/"))
+            .unwrap_or(&parameter.name)
+    })
+}
+
+/// Another avatar: its zones start at rest.
+pub fn avatar_changed(app: &AppHandle, details: &AvatarDetails) {
+    haptics(app).engine.lock().unwrap().reset(live_names(details));
     // The new avatar's sockets and plugs hear we're here right away.
     *haptics(app).app_sent.lock().unwrap() = None;
     // Its menu shows the switch as it is here, not as the avatar saved it.
@@ -228,9 +251,11 @@ fn send_app_enabled(app: &AppHandle, enabled: bool) {
         *sent = Some((Instant::now(), enabled));
     }
     let state = app.state::<AppState>();
-    let command = OscCommand { address: format!("/avatar/parameters/{APP_PARAMETER}"), args: vec![OscArg::Bool(enabled)] };
-    if let Err(err) = crate::osc::send(&state, &command) {
-        tracing::debug!("Couldn't send {APP_PARAMETER}: {err}");
+    for parameter in APP_PARAMETERS {
+        let command = OscCommand { address: format!("/avatar/parameters/{parameter}"), args: vec![OscArg::Bool(enabled)] };
+        if let Err(err) = crate::osc::send(&state, &command) {
+            tracing::debug!("Couldn't send {parameter}: {err}");
+        }
     }
 }
 
