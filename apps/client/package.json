@@ -39,7 +39,7 @@
   },
   "devDependencies": {
     "@iconify-json/lucide": "^1.2.128",
-    "@tauri-apps/cli": "^2.11.4",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/lodash": "^4.17.25",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^26.4.0",

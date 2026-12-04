@@ -59,6 +59,7 @@ pub fn available() -> bool {
 }
 
 pub fn start() -> Result<(), String> {
+    #[cfg_attr(target_os = "linux", allow(unused_variables))]
     let path = find()
         .ok_or_else(|| "Intiface Central was not found on this system".to_string())?;
 
