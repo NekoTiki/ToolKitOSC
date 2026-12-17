@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use egui::{Align2, Color32, Rect, Rounding, Sense, Stroke, Ui, Vec2};
@@ -18,13 +19,21 @@ const HINT_HEIGHT: f32 = 16.0;
 /// Up to this many options are taller: they all fit on the page.
 const FEW_OPTIONS: usize = 10;
 
+#[derive(Clone, Copy)]
+struct Choice {
+    power: f64,
+    time: f64,
+    pick: usize
+}
+
 #[derive(Default)]
 pub struct Controls {
     /// Which 9 it shows.
     page: usize,
-    /// The control whose list is open (`TileKind::Menu`), instead of the tiles.
+    /// The control whose own page is open, instead of the tiles.
     menu: Option<String>,
     menu_scroll: Scroll,
+    choices: HashMap<String, Choice>,
     picking_profile: bool,
     profile_scroll: Scroll
 }
@@ -51,7 +60,13 @@ impl Page for Controls {
         // Gone since, or locked: back to the tiles.
         let open = self.menu.as_ref().and_then(|id| pinned.tiles.iter().find(|tile| &tile.control_id == id && !tile.locked));
         match open {
-            Some(tile) => return self.menu(ui, cx, tile),
+            Some(tile) => {
+                return match &tile.kind {
+                    TileKind::Shock { .. } => self.shock(ui, cx, tile),
+                    TileKind::VoicePick { .. } => self.voice(ui, cx, tile),
+                    _ => self.menu(ui, cx, tile)
+                }
+            }
             None => self.menu = None
         }
         let per_page = COLUMNS * ROWS;
@@ -117,7 +132,80 @@ impl Controls {
             });
         });
         if let Some(pick) = picked {
-            cx.actions.push(ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: None, pick: Some(pick) });
+            cx.actions.push(ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: None, pick: Some(pick), time: None });
+        }
+        if back {
+            self.menu = None;
+        }
+    }
+
+    fn shock(&mut self, ui: &mut Ui, cx: &mut Cx, tile: &Tile) {
+        let TileKind::Shock { vibrate, power, time, wait } = &tile.kind else {
+            return;
+        };
+        let seconds = |ms: f64| format!("{:.1} s", ms / 1000.0);
+        let back = widgets::back_header(ui, cx, &tile.name, if *vibrate { "Vibration" } else { "Shock" });
+        let choice = self.choices.entry(tile.control_id.clone()).or_insert(Choice { power: power[0], time: time[0], pick: 0 });
+        choice.power = choice.power.clamp(power[0], power[1]);
+        choice.time = choice.time.clamp(time[0], time[1]);
+        let range = |range: &[f64; 2]| range[0] as f32..=range[1] as f32;
+        if let Some(picked) = widgets::fader(ui, cx, "Power", choice.power as f32, range(power), 1.0, |value| format!("{value:.0} %")) {
+            choice.power = f64::from(picked);
+        }
+        if let Some(picked) = widgets::fader(ui, cx, "Time", choice.time as f32, range(time), 100.0, |value| seconds(f64::from(value))) {
+            choice.time = f64::from(picked);
+        }
+        let rect = ui.available_rect_before_wrap();
+        let (label, color) = if *vibrate { ("Hold to vibrate", cx.theme.secondary) } else { ("Hold to shock", cx.theme.stop) };
+        let hint = format!("{:.0} % for {}", choice.power, seconds(choice.time));
+        if widgets::hold_action(ui, cx, rect, label, &hint, color, FIRE_HOLD, *wait) {
+            cx.actions.push(ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: Some(choice.power), pick: None, time: Some(choice.time) });
+        }
+        if back {
+            self.menu = None;
+        }
+    }
+
+    fn voice(&mut self, ui: &mut Ui, cx: &mut Cx, tile: &Tile) {
+        let TileKind::VoicePick { effects, pick, level, on, seconds, left } = &tile.kind else {
+            return;
+        };
+        let timed = *on && *left > 0;
+        let status = match (on, timed) {
+            (true, true) => format!("{left} s left"),
+            (true, false) => "On".to_owned(),
+            (false, _) => "Off".to_owned()
+        };
+        let back = widgets::back_header(ui, cx, &tile.name, &status);
+        let choice = self.choices.entry(tile.control_id.clone()).or_insert(Choice { power: *level, time: 0.0, pick: *pick });
+        choice.pick = choice.pick.min(effects.len() - 1);
+        let (shown, strength) = if *on { (*pick, *level) } else { (choice.pick, choice.power) };
+        cx.clip = on.then_some(Rect::NOTHING);
+        let items: Vec<(usize, &String)> = effects.iter().enumerate().collect();
+        for row in items.chunks(2) {
+            widgets::halves(ui, cx, ROW_HEIGHT, row, |ui, cx, rect, (i, name)| {
+                if widgets::line_in(ui, cx, rect, name, "", shown == *i) {
+                    choice.pick = *i;
+                }
+            });
+        }
+        if let Some(picked) = widgets::fader(ui, cx, "Strength", strength as f32, 0.0..=1.0, 0.05, |share| format!("{:.0} %", share * 100.0)) {
+            choice.power = f64::from(picked);
+        }
+        cx.clip = None;
+
+        let rect = ui.available_rect_before_wrap();
+        let rect = rect.with_max_y(rect.bottom().min(rect.top() + 96.0));
+        let split = rect.left() + (rect.width() - GAP) * 0.6;
+        let send = |pick: Option<usize>, time: Option<f64>| ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: pick.map(|_| choice.power), pick, time };
+        let (label, hint) = if *on { ("Turn off", if timed { "It ends by itself" } else { "It stays on until then" }) } else { ("Turn on", "Until you turn it off") };
+        if widgets::action(ui, cx, rect.with_max_x(split), label, hint, *on, !timed) {
+            cx.actions.push(send((!on).then_some(choice.pick), None));
+        }
+        let ready = !on && *left == 0;
+        let hint = if !on && *left > 0 { format!("Ready in {left} s") } else { "Then it stops".to_owned() };
+        if widgets::action(ui, cx, rect.with_min_x(split + GAP), &format!("{seconds} s"), &hint, timed, ready) {
+            cx.actions.push(send(Some(choice.pick), Some(*seconds as f64 * 1000.0)));
         }
         if back {
             self.menu = None;
@@ -153,17 +241,17 @@ fn menu_start(tile: &Tile) -> Scroll {
     }
 }
 
-/// Draws a tile and acts on it. Returns true when its list should open (`TileKind::Menu`).
+/// Draws a tile and acts on it. Returns true when its own page should open.
 fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
     let theme = cx.theme;
     let key = format!("{}/{}", tile.group_id, tile.control_id);
-    let waiting = matches!(tile.kind, TileKind::Voice { timed: true, left: 1.., .. });
+    let waiting = matches!(tile.kind, TileKind::Voice { timed: true, left: 1.., .. } | TileKind::Hold { wait: 1.. });
     let usable = !tile.locked && tile.kind != TileKind::AppOnly;
-    let hold = usable && tile.kind == TileKind::Hold;
+    let hold = usable && matches!(tile.kind, TileKind::Hold { .. } | TileKind::Shock { .. });
     let on = usable && match &tile.kind {
         TileKind::Toggle { on } => *on,
         TileKind::Level { value } => *value > 0.0,
-        TileKind::Voice { on, .. } => *on,
+        TileKind::Voice { on, .. } | TileKind::VoicePick { on, .. } => *on,
         _ => false
     };
     if on {
@@ -185,8 +273,8 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
     let detail = |label: &str| widgets::text(ui, rect.left_bottom() + Vec2::new(14.0, -12.0), Align2::LEFT_BOTTOM, label, SMALL, if on { theme.fg } else { theme.muted }, rect.width() - 28.0);
     let corner = rect.right_top() + Vec2::new(-20.0, 21.0);
     // A hold lets go when the pointer slides off; a level keeps following it.
-    let down = |inside: bool| if usable { cx.held(ui, rect, inside) } else { None };
-    let press = |level: Option<f64>| ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level, pick: None };
+    let down = |inside: bool| if usable && !waiting { cx.held(ui, rect, inside) } else { None };
+    let press = |level: Option<f64>| ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level, pick: None, time: None };
     let mut open = false;
     match &tile.kind {
         _ if tile.locked => {
@@ -213,7 +301,7 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
                 widgets::icon(ui, arrow.center(), symbol, 20.0, theme.fg);
                 cx.mark(&format!("{} {side}", tile.name), half);
                 if cx.clicked(half) {
-                    cx.actions.push(ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: None, pick: Some(to) });
+                    cx.actions.push(ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: None, pick: Some(to), time: None });
                 }
             }
         }
@@ -231,6 +319,21 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             if !waiting && cx.clicked(rect) {
                 cx.actions.push(press(None));
             }
+        }
+        TileKind::VoicePick { effects, pick, on, left, .. } => {
+            let effect = effects.get(*pick).map_or("", String::as_str);
+            detail(&match (on, left) {
+                (true, 0) => format!("{effect} · On"),
+                (true, _) => format!("{effect} · {left} s left"),
+                _ => "Pick an effect".to_owned()
+            });
+            widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
+            open = cx.clicked(rect);
+        }
+        TileKind::Shock { power, time, wait, .. } => {
+            detail(&if *wait > 0 { format!("Ready in {wait} s") } else { format!("Up to {:.0} % · {:.1} s", power[1], time[1] / 1000.0) });
+            widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
+            open = cx.clicked(rect);
         }
         TileKind::Toggle { .. } | TileKind::Press => {
             detail(match &tile.kind {
@@ -261,17 +364,22 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             widgets::track(ui, cx, rect, rect.bottom() - 24.0, level);
             widgets::bold(ui, rect.right_top() + Vec2::new(-14.0, 12.0), Align2::RIGHT_TOP, &format!("{} %", (level * 100.0).round()), TEXT, theme.fg, 60.0);
         }
-        TileKind::Hold => {
+        TileKind::Hold { wait } => {
             let held = down(true).is_some();
             let (progress, fire) = cx.hold(&key, held, FIRE_HOLD);
             if fire {
                 cx.actions.push(press(None));
+                cx.forget_press();
             }
             if progress > 0.0 {
                 let filled = rect.with_max_x(rect.left() + rect.width() * progress);
                 ui.painter().with_clip_rect(filled).rect_filled(rect, Rounding::same(TILE_ROUND), theme.stop.gamma_multiply(0.55));
             }
-            detail(if progress >= 1.0 { "Sent" } else if progress > 0.0 { "Keep holding" } else { "Hold to fire" });
+            if *wait > 0 {
+                detail(&format!("Ready in {wait} s"));
+            } else {
+                detail(if progress > 0.0 { "Keep holding" } else { "Hold to fire" });
+            }
             widgets::icon(ui, corner, icon::SHOCK, 17.0, theme.stop.lerp_to_gamma(Color32::WHITE, 0.35));
         }
     }

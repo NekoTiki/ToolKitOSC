@@ -216,8 +216,8 @@ fn followed<'a>(sockets: &'a [SocketView], mouth: &'a model::Mouth) -> impl Iter
     sockets.iter().filter(|socket| if mouth.custom { mouth.sockets.contains(&socket.name) } else { model::looks_like_mouth(&socket.name) })
 }
 
-/// Whether a control's effect is on, and the seconds until it ends or, off, can be used again.
-pub fn control_now(app: &AppHandle, id: &str) -> (bool, u64) {
+pub fn control_now(app: &AppHandle, id: &str) -> (Option<(Effect, f64)>, u64) {
+    let default = store::get(app).default_effect;
     let run = voicefx(app).run.lock().unwrap();
     let now = Instant::now();
     let hold = run.holds.newest_first().into_iter().find(|hold| matches!(&hold.source, Source::Control(control) if control == id));
@@ -225,7 +225,7 @@ pub fn control_now(app: &AppHandle, id: &str) -> (bool, u64) {
         Some(hold) => hold.until,
         None => run.cooldowns.get(id).copied()
     };
-    (hold.is_some(), until.map_or(0, |until| until.saturating_duration_since(now).as_secs_f64().ceil() as u64))
+    (hold.map(|hold| (hold.effect.unwrap_or(default), hold.level)), until.map_or(0, |until| until.saturating_duration_since(now).as_secs_f64().ceil() as u64))
 }
 
 pub fn view(app: &AppHandle) -> View {

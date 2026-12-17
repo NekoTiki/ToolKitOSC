@@ -237,6 +237,49 @@ pub fn track(ui: &Ui, cx: &Cx, rect: Rect, y: f32, level: f64) {
     ui.painter().circle_filled(Pos2::new(x, y), 11.0, Color32::WHITE);
 }
 
+pub fn action(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, hint: &str, on: bool, enabled: bool) -> bool {
+    let theme = cx.theme;
+    if on {
+        lit(ui, theme, rect, TILE_ROUND, theme.primary);
+    } else if enabled {
+        pressable(ui, theme, rect, TILE_ROUND);
+    } else {
+        well(ui, theme, rect);
+    }
+    two_lines(ui, theme, rect, label, hint, if enabled { theme.fg } else { theme.muted });
+    cx.mark(label, rect);
+    enabled && cx.clicked(rect)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn hold_action(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, hint: &str, color: Color32, length: std::time::Duration, wait: u64) -> bool {
+    let theme = cx.theme;
+    let held = wait == 0 && cx.held(ui, rect, true).is_some();
+    let (progress, fired) = cx.hold(label, held, length);
+    ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.base);
+    ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), color.gamma_multiply(if wait > 0 { 0.10 } else { 0.28 }));
+    if progress > 0.0 {
+        let filled = rect.with_max_x(rect.left() + rect.width() * progress);
+        ui.painter().with_clip_rect(filled).rect_filled(rect, Rounding::same(TILE_ROUND), color.gamma_multiply(0.55));
+    }
+    ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, color.gamma_multiply(if wait > 0 { 0.4 } else { 1.0 })));
+    let ready = format!("Ready in {wait} s");
+    two_lines(ui, theme, rect, if wait > 0 { &ready } else if progress > 0.0 { "Keep holding" } else { label }, hint, if wait > 0 { theme.muted } else { theme.fg });
+    cx.mark(label, rect);
+    if wait == 0 {
+        cx.pressable(rect);
+    }
+    if fired {
+        cx.forget_press();
+    }
+    fired
+}
+
+fn two_lines(ui: &Ui, theme: &Theme, rect: Rect, label: &str, hint: &str, color: Color32) {
+    bold(ui, rect.center() - Vec2::new(0.0, 9.0), Align2::CENTER_CENTER, label, 17.0, color, rect.width() - 20.0);
+    text(ui, rect.center() + Vec2::new(0.0, 13.0), Align2::CENTER_CENTER, hint, SMALL, theme.muted, rect.width() - 20.0);
+}
+
 pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::RangeInclusive<f32>, step: f32, show: impl Fn(f32) -> String) -> Option<f32> {
     let rect = take(ui, ui.available_width(), FADER_HEIGHT);
     let (least, most) = (*range.start(), *range.end());
@@ -253,7 +296,7 @@ pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::
     well(ui, cx.theme, rect);
     text(ui, rect.left_top() + Vec2::new(14.0, 10.0), Align2::LEFT_TOP, name, TEXT, cx.theme.fg, rect.width() - 120.0);
     bold(ui, rect.right_top() + Vec2::new(-14.0, 10.0), Align2::RIGHT_TOP, &show(shown), TEXT, cx.theme.fg, 100.0);
-    track(ui, cx, rect, rect.bottom() - 22.0, f64::from((shown - least) / (most - least)));
+    track(ui, cx, rect, rect.bottom() - 22.0, f64::from((shown - least) / (most - least).max(f32::EPSILON)));
     cx.mark(name, rect);
     cx.pressable(rect);
     picked

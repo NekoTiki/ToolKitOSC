@@ -113,7 +113,7 @@ impl Cx<'_> {
     /// up a press from somewhere else. With `inside`, only while it's still on `rect`: sliding off
     /// a hold lets go of it, while a drag goes on wherever the pointer goes.
     pub fn held(&self, ui: &egui::Ui, rect: Rect, inside: bool) -> Option<Pos2> {
-        if !self.touch.origin.is_some_and(|origin| rect.contains(origin)) {
+        if !self.touch.origin.is_some_and(|origin| rect.contains(origin) && self.clip.map_or(true, |clip| clip.contains(origin))) {
             return None;
         }
         ui.input(|i| i.pointer.interact_pos().filter(|pos| i.pointer.primary_down() && (!inside || rect.contains(*pos))))
@@ -416,7 +416,7 @@ mod tests {
     }
 
     fn control(id: &str, level: Option<f64>) -> ToApp {
-        ToApp::Control { group_id: "g".into(), control_id: id.into(), level, pick: None }
+        ToApp::Control { group_id: "g".into(), control_id: id.into(), level, pick: None, time: None }
     }
 
     #[test]
@@ -579,7 +579,7 @@ mod tests {
     fn a_press_from_elsewhere_doesnt_move_a_level_or_fire_a_hold() {
         let ctx = context();
         let mut panel = on_page("Controls");
-        panel.state.pinned.tiles = vec![tile("lush", TileKind::Level { value: 0.2 }, false), tile("shocker", TileKind::Hold, false)];
+        panel.state.pinned.tiles = vec![tile("lush", TileKind::Level { value: 0.2 }, false), tile("shocker", TileKind::Hold { wait: 0 }, false)];
         let lush = find(&ctx, &mut panel, "lush");
         let shocker = find(&ctx, &mut panel, "shocker");
         // Pressed in the gap under the tiles, then slid onto each.
@@ -609,7 +609,7 @@ mod tests {
         let options = vec!["Off".to_owned(), "Wave".to_owned(), "Pulse".to_owned()];
         panel.state.pinned.tiles = vec![tile("lush pattern", TileKind::Menu { options, current: Some(0) }, false)];
         assert!(press(&ctx, &mut panel, "lush pattern").is_empty(), "opening sends nothing");
-        let pick = ToApp::Control { group_id: "g".into(), control_id: "lush pattern".into(), level: None, pick: Some(2) };
+        let pick = ToApp::Control { group_id: "g".into(), control_id: "lush pattern".into(), level: None, pick: Some(2), time: None };
         assert_eq!(press(&ctx, &mut panel, "Pulse"), vec![pick]);
         press(&ctx, &mut panel, "Back");
         find(&ctx, &mut panel, "lush pattern");
@@ -627,7 +627,7 @@ mod tests {
     fn a_shock_fires_only_after_its_hold() {
         let ctx = context();
         let mut panel = on_page("Controls");
-        panel.state.pinned.tiles = vec![tile("shocker", TileKind::Hold, false)];
+        panel.state.pinned.tiles = vec![tile("shocker", TileKind::Hold { wait: 0 }, false)];
         let pos = find(&ctx, &mut panel, "shocker").center();
         assert!(press_down(&ctx, &mut panel, pos).is_empty());
         std::thread::sleep(pages::FIRE_HOLD + Duration::from_millis(50));
@@ -727,7 +727,7 @@ mod tests {
     fn it_buzzes_once_on_each_thing_you_can_press() {
         let ctx = context();
         let mut panel = on_page("Controls");
-        panel.state.pinned.tiles = vec![tile("Ears", TileKind::Toggle { on: true }, false), tile("Locked", TileKind::Press, true), tile("Zap", TileKind::Hold, false)];
+        panel.state.pinned.tiles = vec![tile("Ears", TileKind::Toggle { on: true }, false), tile("Locked", TileKind::Press, true), tile("Zap", TileKind::Hold { wait: 0 }, false)];
         let at = |panel: &mut Panel, name: &str| find(&ctx, panel, name).center();
         let buzzes = |panel: &mut Panel, pos: Pos2| {
             frame(&ctx, panel, vec![egui::Event::PointerMoved(pos)]);
@@ -750,7 +750,7 @@ mod tests {
     fn step_arrows_wrap_around() {
         let ctx = context();
         let mut panel = on_page("Controls");
-        let pick = |pick: usize| vec![ToApp::Control { group_id: "g".into(), control_id: "hair".into(), level: None, pick: Some(pick) }];
+        let pick = |pick: usize| vec![ToApp::Control { group_id: "g".into(), control_id: "hair".into(), level: None, pick: Some(pick), time: None }];
         panel.state.pinned.tiles = vec![tile("hair", TileKind::Step { option: "Short".into(), at: 0, count: 3 }, false)];
         assert_eq!(press(&ctx, &mut panel, "hair before"), pick(2));
         assert_eq!(press(&ctx, &mut panel, "hair after"), pick(1));
@@ -782,5 +782,71 @@ mod tests {
         assert!(Rect::from_min_size(Pos2::ZERO, PANE).contains_rect(row), "{row:?}");
         assert_eq!(press(&ctx, &mut panel, "Outfit 41").len(), 1);
         find(&ctx, &mut panel, "Back");
+    }
+
+    #[test]
+    fn a_shock_needs_a_new_press_after_its_cooldown() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = vec![tile("shocker", TileKind::Hold { wait: 0 }, false)];
+        let pos = find(&ctx, &mut panel, "shocker").center();
+        press_down(&ctx, &mut panel, pos);
+        std::thread::sleep(pages::FIRE_HOLD);
+        assert_eq!(frame(&ctx, &mut panel, Vec::new()), vec![control("shocker", None)]);
+        for wait in [2, 0, 0] {
+            panel.state.pinned.tiles[0].kind = TileKind::Hold { wait };
+            assert!(frame(&ctx, &mut panel, Vec::new()).is_empty());
+            std::thread::sleep(pages::FIRE_HOLD);
+        }
+        assert!(frame(&ctx, &mut panel, Vec::new()).is_empty(), "still the same press");
+    }
+
+    #[test]
+    fn a_chosen_shock_sends_its_power_and_time() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        let shock = |wait: u64| TileKind::Shock { vibrate: false, power: [5.0, 30.0], time: [300.0, 2000.0], wait };
+        panel.state.pinned.tiles = vec![tile("zap", shock(0), false)];
+        assert!(press(&ctx, &mut panel, "zap").is_empty(), "opening sends nothing");
+        let hold = |panel: &mut Panel| {
+            let pos = find(&ctx, panel, "Hold to shock").center();
+            assert!(press_down(&ctx, panel, pos).is_empty());
+            std::thread::sleep(pages::FIRE_HOLD);
+            let fired = frame(&ctx, panel, Vec::new());
+            assert!(frame(&ctx, panel, vec![button(pos, false)]).is_empty());
+            fired
+        };
+        let sent = |power: f64, time: f64| vec![ToApp::Control { group_id: "g".into(), control_id: "zap".into(), level: Some(power), pick: None, time: Some(time) }];
+        assert_eq!(hold(&mut panel), sent(5.0, 300.0), "the gentlest first");
+        for name in ["Power", "Time"] {
+            let end = find(&ctx, &mut panel, name).right_center() - Vec2::new(2.0, 0.0);
+            press_down(&ctx, &mut panel, end);
+            frame(&ctx, &mut panel, vec![button(end, false)]);
+        }
+        assert_eq!(hold(&mut panel), sent(30.0, 2000.0));
+        panel.state.pinned.tiles[0].kind = shock(3);
+        assert!(hold(&mut panel).is_empty(), "cooling down");
+    }
+
+    #[test]
+    fn a_picked_voice_effect_turns_on_and_off() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        let voice = |on: bool, left: u64| TileKind::VoicePick { effects: vec!["Muffled".into(), "Radio".into()], pick: 0, level: 0.5, on, seconds: 30, left };
+        panel.state.pinned.tiles = vec![tile("voice", voice(false, 0), false)];
+        assert!(press(&ctx, &mut panel, "voice").is_empty());
+        assert!(press(&ctx, &mut panel, "Radio").is_empty(), "only picked");
+        let sent = |pick: Option<usize>, time: Option<f64>| vec![ToApp::Control { group_id: "g".into(), control_id: "voice".into(), level: pick.map(|_| 0.5), pick, time }];
+        assert_eq!(press(&ctx, &mut panel, "Turn on"), sent(Some(1), None));
+        assert_eq!(press(&ctx, &mut panel, "30 s"), sent(Some(1), Some(30_000.0)));
+        panel.state.pinned.tiles[0].kind = voice(false, 8);
+        assert!(press(&ctx, &mut panel, "30 s").is_empty(), "cooling down");
+        panel.state.pinned.tiles[0].kind = voice(true, 0);
+        press(&ctx, &mut panel, "Muffled");
+        assert_eq!(press(&ctx, &mut panel, "Turn off"), sent(None, None));
+        panel.state.pinned.tiles[0].kind = voice(true, 12);
+        assert!(press(&ctx, &mut panel, "Turn off").is_empty(), "a timed one ends by itself");
+        panel.state.pinned.tiles[0].kind = voice(false, 0);
+        assert_eq!(press(&ctx, &mut panel, "Turn on"), sent(Some(1), None), "picking while it's on changes nothing");
     }
 }

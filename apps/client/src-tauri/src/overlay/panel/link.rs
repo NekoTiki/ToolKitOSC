@@ -86,8 +86,8 @@ async fn serve(app: &AppHandle, stream: tokio::net::TcpStream, token: &str) -> R
 fn act(app: &AppHandle, action: ToApp) {
     tracing::info!("Panel: {action:?}");
     match &action {
-        ToApp::Control { group_id, control_id, level, pick } => {
-            super::pinned::press(app, group_id, control_id, *level, *pick);
+        ToApp::Control { group_id, control_id, level, pick, time } => {
+            super::pinned::press(app, group_id, control_id, *level, *pick, *time);
             refresh(app);
         }
         ToApp::Hud { on } => super::super::set_hud(app, *on),
