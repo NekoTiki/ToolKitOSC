@@ -193,7 +193,7 @@ pub fn set_hud(app: &AppHandle, on: bool) {
     }
 }
 
-pub fn set_panel(app: &AppHandle, width_cm: Option<f32>, opacity: Option<f32>) {
+pub fn set_panel(app: &AppHandle, width_cm: Option<f32>, opacity: Option<f32>, vr_batteries: Option<bool>) {
     let within = |value: f32, range: std::ops::RangeInclusive<f32>| value.clamp(*range.start(), *range.end());
     let changed = store::with(app, |settings| {
         let before = settings.panel.clone();
@@ -202,6 +202,9 @@ pub fn set_panel(app: &AppHandle, width_cm: Option<f32>, opacity: Option<f32>) {
         }
         if let Some(opacity) = opacity {
             settings.panel.opacity = within(opacity, model::PANEL_OPACITY);
+        }
+        if let Some(on) = vr_batteries {
+            settings.panel.vr_batteries = on;
         }
         let changed = settings.panel != before;
         (changed, changed)

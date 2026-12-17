@@ -86,6 +86,22 @@ pub struct ToyRow {
     pub touched: bool
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BatteryKind {
+    Toy,
+    Controller,
+    Tracker
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Battery {
+    pub name: String,
+    pub kind: BatteryKind,
+    pub level: f64,
+    pub charging: bool
+}
+
 /// The app's primary and secondary colors, as the panel draws them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Theme {
@@ -141,6 +157,7 @@ pub struct State {
     pub pinned: Pinned,
     pub addons: Vec<AddonRow>,
     pub toys: Vec<ToyRow>,
+    pub batteries: Vec<Battery>,
     /// Someone pulls your leash, for the HUD.
     pub leash: Option<Pull>
 }
@@ -168,7 +185,7 @@ pub enum ToApp {
     /// Shows or hides the HUD.
     Hud { on: bool },
     #[serde(rename_all = "camelCase")]
-    Panel { width_cm: Option<f32>, opacity: Option<f32> },
+    Panel { width_cm: Option<f32>, opacity: Option<f32>, vr_batteries: Option<bool> },
     /// Starts Intiface Central.
     LaunchIntiface,
     /// A pinned tile pressed: toggled, the next option, a preset, a shock after its hold. `level`

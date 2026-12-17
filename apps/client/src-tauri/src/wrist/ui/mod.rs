@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Align, Align2, Layout, Pos2, Rect, Rounding, Stroke, UiBuilder, Vec2};
 
-use super::protocol::{State, ToApp};
+use super::protocol::{Battery, State, ToApp};
 pub use hud::{Hud, HUD_SIZE};
 pub use theme::SIZE;
 use theme::{Theme, BAR_HEIGHT, GAP, MARGIN, PANE, PANE_ROUND, SPACE, STRIP_HEIGHT, TEXT, TILE_ROUND};
@@ -123,6 +123,7 @@ pub trait View: Default {
     /// The layout size in points.
     const SIZE: Vec2;
     fn set_state(&mut self, state: State);
+    fn set_batteries(&mut self, _batteries: Vec<Battery>) {}
     /// Draws it. Returns what was pressed, and whether to draw again soon.
     fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool);
 }
@@ -132,6 +133,11 @@ impl View for Panel {
 
     fn set_state(&mut self, state: State) {
         Panel::set_state(self, state);
+    }
+
+    fn set_batteries(&mut self, batteries: Vec<Battery>) {
+        self.vr_batteries = batteries;
+        self.merge_batteries();
     }
 
     fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
@@ -160,6 +166,8 @@ pub fn context() -> egui::Context {
 
 pub struct Panel {
     state: State,
+    toy_batteries: Vec<Battery>,
+    vr_batteries: Vec<Battery>,
     theme: Theme,
     pages: Vec<Box<dyn pages::Page>>,
     page: usize,
@@ -168,16 +176,24 @@ pub struct Panel {
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { state: State::default(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default() }
+        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default() }
     }
 }
 
 impl Panel {
-    pub fn set_state(&mut self, state: State) {
+    pub fn set_state(&mut self, mut state: State) {
         if state.theme != self.state.theme {
             self.theme = Theme::new(&state.theme);
         }
+        self.toy_batteries = std::mem::take(&mut state.batteries);
         self.state = state;
+        self.merge_batteries();
+    }
+
+    fn merge_batteries(&mut self) {
+        let mut all: Vec<Battery> = self.toy_batteries.iter().chain(&self.vr_batteries).cloned().collect();
+        all.sort_by(|a, b| a.level.total_cmp(&b.level).then_with(|| a.name.cmp(&b.name)));
+        self.state.batteries = all;
     }
 
     /// Draws the panel. Returns what was pressed, and whether it needs to draw again soon (a hold
@@ -185,7 +201,7 @@ impl Panel {
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
         #[cfg(test)]
         self.touch.rects.clear();
-        let Self { state, theme, pages, page, touch } = self;
+        let Self { state, theme, pages, page, touch, .. } = self;
         // Things act when you let go of them, so a poke that slides off cancels; Stop and holds
         // read the pointer themselves.
         touch.click = None;
@@ -274,6 +290,8 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     picked
 }
 
+const STRIP_BATTERIES: usize = 4;
+
 fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     let theme = cx.theme;
     let inner = card.shrink(8.0);
@@ -286,7 +304,14 @@ fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     ui.painter().circle_filled(pill.left_center() + Vec2::new(20.0, 0.0), 4.5, color);
     widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
     widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
-    let last = inner.with_min_x(pill.right() + 14.0).with_max_x(inner.right() - 8.0);
+    let mut right = inner.right() - 4.0;
+    for battery in state.batteries.iter().take(STRIP_BATTERIES).rev() {
+        let center = Pos2::new(right - 18.0, inner.center().y);
+        widgets::arc(ui, cx, center, 16.0, 3.0, battery.level, widgets::battery_color(theme, battery));
+        widgets::icon(ui, center, widgets::battery_icon(battery.kind), 15.0, theme.fg);
+        right -= 42.0;
+    }
+    let last = inner.with_min_x(pill.right() + 14.0).with_max_x(right - 4.0);
     if let Some(entry) = state.activity.first() {
         let ago = widgets::text(ui, last.right_center(), Align2::RIGHT_CENTER, &widgets::ago(entry.at), theme::SMALL, theme.muted, 60.0);
         widgets::text(ui, last.left_center(), Align2::LEFT_CENTER, &widgets::entry_text(entry), 13.5, theme.muted, ago.left() - last.left() - 10.0);
@@ -394,6 +419,16 @@ mod tests {
     }
 
     #[test]
+    fn controller_batteries_are_off_until_switched_on() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        let switch = "Controller and tracker batteries";
+        assert_eq!(press(&ctx, &mut panel, switch), vec![ToApp::Panel { width_cm: None, opacity: None, vr_batteries: Some(true) }]);
+        panel.state.panel.vr_batteries = true;
+        assert_eq!(press(&ctx, &mut panel, switch), vec![ToApp::Panel { width_cm: None, opacity: None, vr_batteries: Some(false) }]);
+    }
+
+    #[test]
     fn the_panel_size_goes_out_once_its_let_go() {
         let ctx = context();
         let mut panel = on_page("Overlay");
@@ -401,14 +436,14 @@ mod tests {
         assert!(press_down(&ctx, &mut panel, fader.center()).is_empty());
         let end = fader.right_center() - Vec2::new(2.0, 0.0);
         assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(end)]).is_empty(), "nothing while it's dragged");
-        assert_eq!(frame(&ctx, &mut panel, vec![button(end, false)]), vec![ToApp::Panel { width_cm: Some(45.0), opacity: None }]);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(end, false)]), vec![ToApp::Panel { width_cm: Some(45.0), opacity: None, vr_batteries: None }]);
         assert!(frame(&ctx, &mut panel, Vec::new()).is_empty());
 
         let fader = find(&ctx, &mut panel, "Panel opacity");
         press_down(&ctx, &mut panel, fader.center());
         let start = fader.left_center() + Vec2::new(2.0, 0.0);
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start)]);
-        assert_eq!(frame(&ctx, &mut panel, vec![button(start, false)]), vec![ToApp::Panel { width_cm: None, opacity: Some(0.3) }]);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(start, false)]), vec![ToApp::Panel { width_cm: None, opacity: Some(0.3), vr_batteries: None }]);
     }
 
     #[test]
@@ -607,5 +642,20 @@ mod tests {
         for (name, rect) in panel.touch.rects.iter().filter(|(_, rect)| rect.top() < PANE.y) {
             assert!(page.contains_rect(*rect), "{name}: {rect:?}");
         }
+    }
+
+    #[test]
+    fn batteries_come_from_both_sides_lowest_first() {
+        use crate::wrist::protocol::BatteryKind;
+        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level, charging: false };
+        let mut panel = Panel::default();
+        panel.set_batteries(vec![battery("Waist", BatteryKind::Tracker, 0.5), battery("Left foot", BatteryKind::Tracker, 0.1)]);
+        panel.set_state(State { batteries: vec![battery("Lush", BatteryKind::Toy, 0.3)], ..Default::default() });
+        let names = |panel: &Panel| panel.state.batteries.iter().map(|b| b.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&panel), ["Left foot", "Lush", "Waist"]);
+        panel.set_state(State::default());
+        assert_eq!(names(&panel), ["Left foot", "Waist"]);
+        panel.set_batteries(Vec::new());
+        assert!(names(&panel).is_empty());
     }
 }

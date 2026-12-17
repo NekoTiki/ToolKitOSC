@@ -29,6 +29,7 @@ use ui::View;
 /// Pixels per egui point: the panel is drawn at twice its layout size.
 const SCALE: f32 = 2.0;
 const TICK: Duration = Duration::from_millis(11);
+const BATTERIES_EVERY: Duration = Duration::from_secs(10);
 /// Redraws at most this often: about 60 a second while something moves. A frame takes 5 to 10 ms
 /// to draw on the CPU.
 const FRAME: Duration = Duration::from_millis(16);
@@ -263,6 +264,7 @@ impl FrameTimes {
 
 enum ToRender {
     State(Box<protocol::State>),
+    Batteries(Vec<protocol::Battery>),
     Events(Vec<egui::Event>),
     /// Shown or hidden: nothing is drawn while it's hidden.
     Visible(bool)
@@ -311,6 +313,7 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
         };
         let mut apply = |message: ToRender| match message {
             ToRender::State(state) => panel.set_state(*state),
+            ToRender::Batteries(batteries) => panel.set_batteries(batteries),
             ToRender::Events(more) => events.extend(more),
             ToRender::Visible(shown) => visible = shown
         };
@@ -401,6 +404,9 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
     // What the render threads were last told.
     let mut told_visible = false;
     let mut told_hud = false;
+    let mut batteries = Vec::new();
+    let mut batteries_shown = false;
+    let mut batteries_read: Option<Instant> = None;
 
     loop {
         std::thread::sleep(TICK);
@@ -422,6 +428,15 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(())
+            }
+        }
+        if batteries_shown != settings.vr_batteries || !batteries_read.is_some_and(|at| at.elapsed() < BATTERIES_EVERY) {
+            batteries_shown = settings.vr_batteries;
+            batteries_read = Some(Instant::now());
+            let now = if batteries_shown { vr.batteries() } else { Vec::new() };
+            if now != batteries {
+                batteries.clone_from(&now);
+                let _ = to_render.send(ToRender::Batteries(now));
             }
         }
         let poses = vr.poses();

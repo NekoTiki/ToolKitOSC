@@ -208,6 +208,12 @@ const sendTest = (): void => {
               @update:model-value="change((s) => (s.panel.showWithinDeg = slider($event, 35)))"
             />
           </UFormField>
+          <USwitch
+            :model-value="settings.panel.vrBatteries"
+            label="Controller and tracker batteries"
+            description="Shown on the panel with your toys' batteries."
+            @update:model-value="change((s) => (s.panel.vrBatteries = !!$event))"
+          />
         </template>
       </FormSection>
     </div>

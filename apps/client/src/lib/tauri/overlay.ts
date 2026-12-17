@@ -22,6 +22,7 @@ export interface OverlayPanel {
   dockWidthCm: number
   opacity: number
   showWithinDeg: number
+  vrBatteries: boolean
 }
 
 export type OverlayCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right'
