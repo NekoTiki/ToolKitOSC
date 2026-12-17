@@ -21,12 +21,12 @@ use std::time::{Duration, Instant};
 
 use egui::{Pos2, Rect};
 
-use crate::overlay::model::{Follow, Hand, HudSettings};
+use crate::overlay::model::{Follow, Hand, HudSettings, PANEL_WIDTH_CM};
 use geometry::{look_angle, multiply, position, ray_hit, wrist_offset};
 use openvr::{Actions, Matrix34, OpenVr, TrackedDevicePose, HMD, INVALID_DEVICE, ROLE_LEFT, ROLE_RIGHT};
 use ui::View;
 
-/// Pixels per egui point: the panel is drawn at twice its 380 × 270 layout.
+/// Pixels per egui point: the panel is drawn at twice its layout size.
 const SCALE: f32 = 2.0;
 const TICK: Duration = Duration::from_millis(11);
 /// Redraws at most this often: about 60 a second while something moves. A frame takes 5 to 10 ms
@@ -274,8 +274,7 @@ enum ToRender {
 fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::sync::mpsc::Receiver<ToRender>, pressed: std::sync::mpsc::Sender<protocol::ToApp>) {
     use std::sync::mpsc::RecvTimeoutError;
 
-    let ctx = egui::Context::default();
-    ctx.style_mut(|style| style.animation_time = 0.0);
+    let ctx = ui::context();
     // Text is laid out for the pixels it's drawn at.
     ctx.set_pixels_per_point(SCALE);
     let mut panel = V::default();
@@ -436,7 +435,7 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
             panel.set_visible(vr, false);
             continue;
         }
-        let width_m = settings.width_cm.clamp(10.0, 30.0) / 100.0;
+        let width_m = settings.dock_width_cm.clamp(*PANEL_WIDTH_CM.start(), *PANEL_WIDTH_CM.end()) / 100.0;
         let height_m = width_m * ui::SIZE.y / ui::SIZE.x;
 
         let left = settings.hand == Hand::Left;

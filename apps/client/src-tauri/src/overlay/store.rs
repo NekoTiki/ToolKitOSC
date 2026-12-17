@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::model::OverlaySettings;
+use super::model::{OverlaySettings, PANEL_WIDTH_CM};
 
 const FILE: &str = "overlay.json";
 
@@ -18,10 +18,22 @@ fn read_file(app: &AppHandle) -> OverlaySettings {
     let Some(data) = path(app).and_then(|path| std::fs::read_to_string(path).ok()) else {
         return OverlaySettings::default();
     };
-    serde_json::from_str(&data).unwrap_or_else(|err| {
+    parse(&data).unwrap_or_else(|err| {
         tracing::error!("Couldn't read {FILE}: {err}");
         OverlaySettings::default()
     })
+}
+
+fn parse(data: &str) -> serde_json::Result<OverlaySettings> {
+    let mut json: serde_json::Value = serde_json::from_str(data)?;
+    if let Some(panel) = json.get_mut("panel").and_then(serde_json::Value::as_object_mut) {
+        let old = panel.get("widthCm").and_then(serde_json::Value::as_f64);
+        if let Some(old) = old.filter(|_| !panel.contains_key("dockWidthCm")) {
+            let scaled = (old as f32 * 1.5).round().clamp(*PANEL_WIDTH_CM.start(), *PANEL_WIDTH_CM.end());
+            panel.insert("dockWidthCm".into(), scaled.into());
+        }
+    }
+    serde_json::from_value(json)
 }
 
 fn write_file(app: &AppHandle, settings: &OverlaySettings) {
@@ -56,4 +68,18 @@ pub fn with<T>(app: &AppHandle, change: impl FnOnce(&mut OverlaySettings) -> (T,
 
 pub fn get(app: &AppHandle) -> OverlaySettings {
     with(app, |settings| (settings.clone(), false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_set_before_the_dock_grows_with_it() {
+        let width = |json: &str| parse(json).unwrap().panel.dock_width_cm;
+        assert_eq!(width(r#"{"panel":{"widthCm":16.0}}"#), 24.0);
+        assert_eq!(width(r#"{"panel":{"widthCm":30.0}}"#), 45.0);
+        assert_eq!(width(r#"{"panel":{"widthCm":16.0,"dockWidthCm":31.0}}"#), 31.0);
+        assert_eq!(width("{}"), 24.0);
+    }
 }
