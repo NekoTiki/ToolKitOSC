@@ -1,5 +1,6 @@
 //! The panel's pages, one per button in the bar. A new page is a file here and a line in `all`.
 mod activity;
+mod body;
 mod controls;
 mod devices;
 mod overlay;

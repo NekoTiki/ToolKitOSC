@@ -2,7 +2,9 @@
 //! sends the whole state whenever it changes (it's small); the panel sends what you pressed.
 use serde::{Deserialize, Serialize};
 
+use crate::bhaptics::model::Position;
 use crate::overlay::model::{HudSettings, PanelSettings};
+use crate::owo::model::Muscle;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
@@ -41,20 +43,36 @@ pub enum TileKind {
     Step { option: String, at: usize, count: usize },
     /// A voice effect the control sets. `left`: seconds until a timed one ends or, off, can play again.
     Voice { effect: String, on: bool, timed: bool, left: u64 },
-    /// A press opens a list to pick from, on its own page: an enum, a boolean-enum's inputs or a
-    /// bHaptics effect (Buzz first). `current` is highlighted.
+    /// A press opens a list to pick from, on its own page: an enum or a boolean-enum's inputs.
+    /// `current` is highlighted.
     Menu { options: Vec<String>, current: Option<usize> },
+    Body { parts: Vec<Part>, effects: Vec<String>, longest: u64 },
+    Muscles { muscles: Vec<Muscle>, sensations: Vec<String>, power: f64, wait: u64 },
     Pattern { patterns: Vec<Pattern>, current: Option<usize>, status: String, mine: bool },
     /// Dragged along, 0–1: a slider or a toy.
     Level { value: f64 },
     /// A press applies it: a preset.
     Press,
-    /// Fires after a hold: a shocker or the OWO Skin. `wait`: seconds until it can fire again.
+    /// Fires after a hold: a shocker. `wait`: seconds until it can fire again.
     Hold { wait: u64 },
     Shock { vibrate: bool, power: [f64; 2], time: [f64; 2], wait: u64 },
     VoicePick { effects: Vec<String>, pick: usize, level: f64, on: bool, seconds: u64, left: u64 },
     /// Only in the app: a type the panel doesn't know.
     AppOnly
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Part {
+    pub position: Position,
+    pub name: String,
+    pub columns: usize,
+    pub cells: Vec<Vec<usize>>
+}
+
+impl Part {
+    pub fn rows(&self) -> usize {
+        self.cells.len().div_ceil(self.columns.max(1)).max(1)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -201,6 +219,10 @@ pub enum ToApp {
     LaunchIntiface,
     #[serde(rename_all = "camelCase")]
     Live { group_id: String, control_id: String, level: Option<f64> },
+    #[serde(rename_all = "camelCase")]
+    Touch { group_id: String, control_id: String, position: Position, motors: Vec<usize>, hold: Option<u32> },
+    #[serde(rename_all = "camelCase")]
+    Sensation { group_id: String, control_id: String, sensation: usize, muscles: Vec<Muscle> },
     #[serde(rename_all = "camelCase")]
     Record { group_id: String, control_id: String, samples: Vec<f64> },
     /// A pinned tile pressed: toggled, a preset, a shock after its hold. `level` for a slider or toy

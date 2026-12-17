@@ -8,11 +8,13 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
 use super::{overlay, store};
+use crate::bhaptics::model::Position;
+use crate::owo::model::Muscle;
 use crate::server::limits::{HOST_PATTERN_ID, OFF_ID, PATTERN_MAX_MS, PATTERN_MIN_MS, PATTERN_SAMPLE_MS, VIEWER_LIVE_ID, VIEWER_PATTERN_ID};
 use crate::state::AppState;
 use crate::types::{OscArg, OscMessage};
 use crate::voicefx::model::Effect;
-use crate::wrist::protocol::{Pattern, Tile, TileKind};
+use crate::wrist::protocol::{Part, Pattern, Tile, TileKind};
 
 /// Shown when nothing is pinned on this avatar yet.
 const FIRST: usize = 4;
@@ -118,7 +120,7 @@ fn patterns(control: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A bHaptics control's built-in effects the panel offers after Buzz.
+/// A bHaptics control's built-in effects.
 fn effects(control: &Value) -> Vec<String> {
     control.get("effects").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|effect| crate::bhaptics::effects::exists(effect)).map(str::to_owned).collect()
 }
@@ -127,6 +129,42 @@ fn effects(control: &Value) -> Vec<String> {
 fn label(id: &str) -> String {
     let mut chars = id.chars();
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+fn sensations(control: &Value) -> Vec<String> {
+    control.get("sensations").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|id| crate::owo::sensations::exists(id)).map(str::to_owned).collect()
+}
+
+fn list<T: serde::de::DeserializeOwned>(control: &Value, key: &str) -> Vec<T> {
+    control.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(|item| serde_json::from_value(item.clone()).ok()).collect()
+}
+
+fn part(position: Position, grid: Option<&str>) -> Part {
+    let name = match position {
+        Position::Head => "Head",
+        Position::VestFront => "Front",
+        Position::VestBack => "Back",
+        Position::ForearmL => "Left arm",
+        Position::ForearmR => "Right arm",
+        Position::HandL => "Left hand",
+        Position::HandR => "Right hand",
+        Position::GloveL => "Left glove",
+        Position::GloveR => "Right glove",
+        Position::FootL => "Left foot",
+        Position::FootR => "Right foot"
+    };
+    let (motors, across) = (position.motors(), position.columns());
+    let side = match grid {
+        Some("side") => motors,
+        Some("motors") => 1,
+        _ => 2
+    };
+    let columns = across.div_ceil(side);
+    let mut cells = vec![Vec::new(); columns * motors.div_ceil(across).div_ceil(side)];
+    for motor in 0..motors {
+        cells[motor / across / side * columns + motor % across / side].push(motor);
+    }
+    Part { position, name: name.to_owned(), columns, cells }
 }
 
 fn number(value: &Value, key: &str) -> Option<f64> {
@@ -172,7 +210,11 @@ fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
             let patterns = patterns.into_iter().map(|(id, name)| Pattern { shape: crate::toys::patterns::shape(app, &id), name }).collect();
             TileKind::Pattern { patterns, current, status, mine: playing == HOST_PATTERN_ID }
         }
-        "bhaptics" => TileKind::Menu { options: std::iter::once("Buzz".to_owned()).chain(effects(control).iter().map(|effect| label(effect))).collect(), current: None },
+        "bhaptics" => TileKind::Body {
+            parts: list(control, "positions").into_iter().map(|position| part(position, text(control, "grid"))).collect(),
+            effects: effects(control).iter().map(|effect| label(effect)).collect(),
+            longest: number(control, "maxHoldMs").unwrap_or(10_000.0).clamp(2_000.0, 30_000.0) as u64
+        },
         "voice-fx" => {
             let (on, left) = crate::voicefx::control_now(app, text(control, "id")?);
             let effects = voice_effects(control);
@@ -195,7 +237,12 @@ fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
         "intiface-toy" => TileKind::Level { value: crate::controls::toy_level(text(control, "id")?) },
         "preset" | "button" => TileKind::Press,
         "open-shock-shocker" | "open-shock-fixed" => TileKind::Hold { wait: crate::openshock::cooldown_left(app, text(control, "id")?) },
-        "owo" => TileKind::Hold { wait: crate::owo::control::cooldown_left(app, text(control, "id")?) },
+        "owo" => TileKind::Muscles {
+            muscles: list(control, "muscles"),
+            sensations: sensations(control).iter().map(|id| label(id)).collect(),
+            power: number(control, "maxIntensity").unwrap_or(0.0).clamp(0.0, 1.0),
+            wait: crate::owo::control::cooldown_left(app, text(control, "id")?)
+        },
         _ => TileKind::AppOnly
     };
     let kind = expected(app, text(control, "id")?, control).unwrap_or(kind);
@@ -242,15 +289,39 @@ fn usable(app: &AppHandle, group_id: &str, control_id: &str) -> Option<(Value, T
     Some((control, tile))
 }
 
-fn recordable(app: &AppHandle, group_id: &str, control_id: &str) -> Option<Value> {
+fn unless_stopped(app: &AppHandle, group_id: &str, control_id: &str, kind: &str) -> Option<Value> {
     if crate::setup::stop::is_paused(app) {
         return None;
     }
-    usable(app, group_id, control_id).filter(|(_, tile)| matches!(tile.kind, TileKind::Pattern { .. })).map(|(control, _)| control)
+    usable(app, group_id, control_id).map(|(control, _)| control).filter(|control| text(control, "type") == Some(kind))
+}
+
+pub fn touch(app: &AppHandle, group_id: &str, control_id: &str, position: Position, motors: &[usize], hold: Option<u32>) {
+    let Some(control) = unless_stopped(app, group_id, control_id, "bhaptics").filter(|control| list(control, "positions").contains(&position)) else {
+        return;
+    };
+    let mut command = json!({ "type": "bhaptics", "value": "tap", "position": position, "motors": motors });
+    if let Some(id) = hold {
+        command["value"] = json!("hold");
+        command["holdId"] = json!(id);
+    }
+    crate::controls::run(app, &control, &command, None);
+}
+
+pub fn play_sensation(app: &AppHandle, group_id: &str, control_id: &str, sensation: usize, muscles: &[Muscle]) {
+    let Some(control) = unless_stopped(app, group_id, control_id, "owo") else {
+        return;
+    };
+    let reachable: Vec<Muscle> = list(&control, "muscles");
+    let muscles: Vec<Muscle> = reachable.into_iter().filter(|muscle| muscles.contains(muscle)).collect();
+    let Some(sensation) = sensations(&control).into_iter().nth(sensation).filter(|_| !muscles.is_empty()) else {
+        return;
+    };
+    crate::controls::run(app, &control, &json!({ "type": "owo", "value": sensation, "muscles": muscles }), None);
 }
 
 pub fn follow(app: &AppHandle, group_id: &str, control_id: &str, level: f64) -> Option<Value> {
-    let control = recordable(app, group_id, control_id)?;
+    let control = unless_stopped(app, group_id, control_id, "intiface-pattern")?;
     drive(app, &control, level);
     Some(control)
 }
@@ -270,7 +341,7 @@ fn recording(samples: &[f64]) -> Option<Vec<f64>> {
 }
 
 pub fn play_recording(app: &AppHandle, group_id: &str, control_id: &str, samples: &[f64]) -> bool {
-    let (Some(control), Some(samples)) = (recordable(app, group_id, control_id), recording(samples)) else {
+    let (Some(control), Some(samples)) = (unless_stopped(app, group_id, control_id, "intiface-pattern"), recording(samples)) else {
         return false;
     };
     crate::controls::run(app, &control, &json!({ "type": "intiface-pattern", "value": HOST_PATTERN_ID, "samples": samples }), None);
@@ -284,7 +355,7 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
         return;
     };
     let kind = text(&control, "type").unwrap_or_default();
-    if let (TileKind::Menu { .. } | TileKind::Pattern { .. }, "intiface-pattern" | "bhaptics", Some(pick)) = (&tile.kind, kind, pick) {
+    if let (TileKind::Body { .. } | TileKind::Pattern { .. }, Some(pick)) = (&tile.kind, pick) {
         return pick_from_menu(app, group_id, control_id, &control, pick);
     }
     let shown = match &tile.kind {
@@ -309,7 +380,7 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
         TileKind::VoicePick { on: true, left, .. } if *left == 0 => json!(false),
         TileKind::VoicePick { on: false, effects, left, .. } if pick.is_some_and(|pick| pick < effects.len()) && (time.is_none() || *left == 0) => json!(true),
         // Opening the list happens on the panel; only a pick comes here.
-        TileKind::Menu { .. } | TileKind::Pattern { .. } | TileKind::Step { .. } | TileKind::Voice { .. } | TileKind::VoicePick { .. } | TileKind::Shock { .. } | TileKind::AppOnly => return
+        TileKind::Menu { .. } | TileKind::Body { .. } | TileKind::Muscles { .. } | TileKind::Pattern { .. } | TileKind::Step { .. } | TileKind::Voice { .. } | TileKind::VoicePick { .. } | TileKind::Shock { .. } | TileKind::AppOnly => return
     };
     let mut command = json!({ "type": kind, "groupId": group_id, "controlId": control_id });
     if !value.is_null() {
@@ -324,11 +395,6 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
         command["level"] = json!(level.unwrap_or(1.0).clamp(0.0, 1.0));
         command["timed"] = json!(time.is_some());
     }
-    // The OWO Skin plays the control's first sensation on all its muscles.
-    if kind == "owo" {
-        command["value"] = control.pointer("/sensations/0").cloned().unwrap_or(Value::Null);
-        command["muscles"] = control.get("muscles").cloned().unwrap_or(json!([]));
-    }
     if let Some(shown) = shown {
         // The values from before, so the press shows until VRChat reports the parameter. A press
         // on a tile already showing what it expects keeps the original values.
@@ -340,7 +406,7 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
     crate::controls::run(app, &control, &command, None);
 }
 
-/// Something picked from a list: a pattern to play (or Off), or a bHaptics Buzz or
+/// Something picked from a list: a pattern to play (or Off), or a bHaptics
 /// effect.
 fn pick_from_menu(app: &AppHandle, group_id: &str, control_id: &str, control: &Value, pick: usize) {
     let kind = text(control, "type").unwrap_or_default();
@@ -351,18 +417,8 @@ fn pick_from_menu(app: &AppHandle, group_id: &str, control_id: &str, control: &V
                 crate::controls::run(app, control, &command(json!(id)), None);
             }
         }
-        // Buzz: a short tap on every motor of each of its positions, at the control's highest.
-        "bhaptics" if pick == 0 => {
-            let positions: Vec<crate::bhaptics::model::Position> = control.get("positions").cloned().and_then(|p| serde_json::from_value(p).ok()).unwrap_or_default();
-            for position in positions {
-                let mut tap = command(json!("tap"));
-                tap["position"] = json!(position);
-                tap["motors"] = json!((0..position.motors()).collect::<Vec<_>>());
-                crate::controls::run(app, control, &tap, None);
-            }
-        }
-        "bhaptics" => {
-            if let Some(effect) = effects(control).get(pick - 1) {
+        "bhaptics" if !crate::setup::stop::is_paused(app) => {
+            if let Some(effect) = effects(control).get(pick) {
                 let mut play = command(json!("effect"));
                 play["effect"] = json!(effect);
                 crate::controls::run(app, control, &play, None);
@@ -451,5 +507,22 @@ mod tests {
         assert_eq!(recording(&[50.0; 601]), None, "over 30 seconds");
         assert_eq!(recording(&[f64::NAN; 20]), None);
         assert_eq!(recording(&[140.0; 20]), Some(vec![100.0; 20]));
+    }
+
+    #[test]
+    fn a_part_is_cut_into_the_controls_grid() {
+        let vest = |grid| part(Position::VestFront, Some(grid));
+        assert_eq!((vest("motors").columns, vest("motors").rows(), vest("motors").cells[6].clone()), (4, 5, vec![6]));
+        assert_eq!((vest("coarse").columns, vest("coarse").rows()), (2, 3));
+        assert_eq!(vest("coarse").cells[1], [2, 3, 6, 7]);
+        assert_eq!(vest("coarse").cells[4], [16, 17], "the last row is on its own");
+        assert_eq!(vest("side").cells, [(0..20).collect::<Vec<_>>()]);
+        for position in Position::ALL {
+            for grid in ["motors", "coarse", "side"] {
+                let mut motors: Vec<usize> = part(position, Some(grid)).cells.concat();
+                motors.sort_unstable();
+                assert_eq!(motors, (0..position.motors()).collect::<Vec<_>>(), "{position:?} {grid}");
+            }
+        }
     }
 }

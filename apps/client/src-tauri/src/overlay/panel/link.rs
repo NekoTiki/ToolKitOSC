@@ -126,11 +126,16 @@ async fn serve(app: &AppHandle, stream: tokio::net::TcpStream, token: &str) -> R
 
 /// Something pressed on the panel.
 fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
-    if !matches!(action, ToApp::Live { .. } | ToApp::Record { .. }) {
+    if !matches!(action, ToApp::Live { .. } | ToApp::Record { .. } | ToApp::Touch { .. }) {
         tracing::info!("Panel: {action:?}");
     }
     match &action {
         ToApp::Live { group_id, control_id, level } => following.level(group_id, control_id, *level),
+        ToApp::Touch { group_id, control_id, position, motors, hold } => super::pinned::touch(app, group_id, control_id, *position, motors, *hold),
+        ToApp::Sensation { group_id, control_id, sensation, muscles } => {
+            super::pinned::play_sensation(app, group_id, control_id, *sensation, muscles);
+            refresh(app);
+        }
         ToApp::Record { group_id, control_id, samples } => {
             if super::pinned::play_recording(app, group_id, control_id, samples) {
                 following.control = None;
