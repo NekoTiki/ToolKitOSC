@@ -147,9 +147,10 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
         _ => false
     };
     if on {
-        widgets::lit(ui, rect, TILE_ROUND, theme.primary);
+        widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
     } else if hold {
-        ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.stop.gamma_multiply(0.16));
+        ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.base);
+        ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.stop.gamma_multiply(0.24));
         ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, theme.stop.gamma_multiply(0.7)));
     } else {
         widgets::well(ui, theme, rect);

@@ -49,7 +49,7 @@ pub fn bold_width(ui: &Ui, text: &str, size: f32) -> f32 {
 }
 
 pub fn pane(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
-    ui.painter().rect_filled(rect, Rounding::same(round), theme.bg);
+    ui.painter().rect_filled(rect, Rounding::same(round), theme.base.gamma_multiply(theme.glass));
     let mut outline = Vec::new();
     path::rounded_rectangle(&mut outline, rect.shrink(0.5), Rounding::same(round));
     let [top, bottom] = theme.sheen;
@@ -68,9 +68,10 @@ pub fn well(ui: &Ui, theme: &Theme, rect: Rect) {
     ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(TILE_ROUND), Stroke::new(1.0_f32, theme.line));
 }
 
-pub fn lit(ui: &Ui, rect: Rect, round: f32, color: Color32) {
+pub fn lit(ui: &Ui, theme: &Theme, rect: Rect, round: f32, color: Color32) {
     ui.painter().add(RectShape::filled(rect.expand(2.0), Rounding::same(round + 2.0), color.gamma_multiply(0.22)).with_blur_width(12.0));
-    ui.painter().rect_filled(rect, Rounding::same(round), color.gamma_multiply(0.24));
+    ui.painter().rect_filled(rect, Rounding::same(round), theme.base);
+    ui.painter().rect_filled(rect, Rounding::same(round), color.gamma_multiply(0.42));
     ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(round), Stroke::new(1.2_f32, color));
 }
 
@@ -165,7 +166,7 @@ pub fn line(ui: &mut Ui, cx: &mut Cx, label: &str, right: &str, on: bool) -> boo
     let theme = cx.theme;
     let rect = take(ui, ui.available_width(), LINE_HEIGHT);
     if on {
-        lit(ui, rect, TILE_ROUND, theme.primary);
+        lit(ui, theme, rect, TILE_ROUND, theme.primary);
     } else {
         well(ui, theme, rect);
     }
@@ -298,9 +299,11 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
     let mut list = ui.new_child(UiBuilder::new().max_rect(rows).layout(Layout::top_down(Align::Min)));
     list.set_clip_rect(area.expand(2.0).intersect(ui.clip_rect()));
     list.spacing_mut().item_spacing.y = LIST_GAP;
+    cx.clip = Some(area);
     for item in items {
         each(&mut list, cx, item);
     }
+    cx.clip = None;
     if max > 0.0 {
         let track = Rect::from_min_max(Pos2::new(area.right() - 4.0, area.top()), area.right_bottom());
         let thumb = (area.height() * area.height() / content).max(16.0);

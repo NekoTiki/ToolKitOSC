@@ -475,7 +475,6 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         let angle = look_angle(&panel_world, position(&hmd.device_to_absolute));
         let show = settings.show_within_deg.clamp(10.0, 80.0);
         let fade = (1.0 - (angle - show) / FADE_DEG).clamp(0.0, 1.0);
-        let opacity = settings.opacity.clamp(0.3, 1.0);
         let now = Instant::now();
         if fade > 0.0 {
             faded_since = None;
@@ -483,7 +482,7 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         } else if panel.visible && now.duration_since(*faded_since.get_or_insert(now)) >= HIDE_AFTER {
             panel.set_visible(vr, false);
         }
-        panel.set_alpha(vr, fade * opacity);
+        panel.set_alpha(vr, fade);
         if fade >= 1.0 {
             shown_since.get_or_insert(now);
         } else {

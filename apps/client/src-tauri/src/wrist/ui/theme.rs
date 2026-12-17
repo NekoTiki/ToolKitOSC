@@ -7,6 +7,8 @@ use crate::wrist::protocol;
 
 pub struct Theme {
     pub bg: Color32,
+    pub base: Color32,
+    pub glass: f32,
     pub well: Color32,
     pub line: Color32,
     pub raised: Color32,
@@ -33,6 +35,8 @@ impl Theme {
         let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
         Self {
             bg: Color32::from_rgba_unmultiplied(18, 24, 40, 232),
+            base: Color32::from_rgb(18, 24, 40),
+            glass: protocol::State::default().panel.opacity,
             well: Color32::from_black_alpha(72),
             line: white(28),
             raised: white(26),

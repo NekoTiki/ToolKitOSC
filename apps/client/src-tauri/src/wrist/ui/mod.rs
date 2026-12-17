@@ -14,7 +14,7 @@ use egui::{Align, Align2, Layout, Pos2, Rect, Rounding, Stroke, UiBuilder, Vec2}
 use super::protocol::{Battery, State, ToApp};
 pub use hud::{Hud, HUD_SIZE};
 pub use theme::SIZE;
-use theme::{Theme, BAR_HEIGHT, GAP, MARGIN, PANE, PANE_ROUND, SPACE, STRIP_HEIGHT, TEXT, TILE_ROUND};
+use theme::{Theme, BAR_HEIGHT, GAP, MARGIN, PANE, PANE_ROUND, SPACE, STRIP_HEIGHT, TILE_ROUND};
 
 /// Resume takes a hold, so a stray poke can't undo a Stop.
 const RESUME_HOLD: Duration = Duration::from_millis(1500);
@@ -25,6 +25,7 @@ pub struct Cx<'a> {
     pub actions: Vec<ToApp>,
     /// Draw again soon: a hold is filling.
     pub again: bool,
+    pub clip: Option<Rect>,
     touch: &'a mut Touch
 }
 
@@ -88,6 +89,7 @@ impl Cx<'_> {
 
     /// Clicked this frame on `rect`: pressed and let go on it, with no scroll in between.
     pub fn clicked(&self, rect: Rect) -> bool {
+        let rect = self.clip.map_or(rect, |clip| clip.intersect(rect));
         self.touch.click.is_some_and(|(from, to)| rect.contains(from) && rect.contains(to))
     }
 
@@ -185,6 +187,7 @@ impl Panel {
         if state.theme != self.state.theme {
             self.theme = Theme::new(&state.theme);
         }
+        self.theme.glass = state.panel.opacity;
         self.toy_batteries = std::mem::take(&mut state.batteries);
         self.state = state;
         self.merge_batteries();
@@ -217,7 +220,7 @@ impl Panel {
                 }
             }
         });
-        let mut cx = Cx { theme, actions: Vec::new(), again: false, touch };
+        let mut cx = Cx { theme, actions: Vec::new(), again: false, clip: None, touch };
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
             let below = |above: Rect, height: f32| Rect::from_min_size(above.left_bottom() + Vec2::new(0.0, SPACE), Vec2::new(PANE.x, height));
             let card = Rect::from_min_size(Pos2::ZERO, PANE);
@@ -257,19 +260,15 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     let inner = card.shrink(8.0);
     let stop = inner.with_min_x(inner.right() - 100.0);
     let mut picked = None;
-    let mut left = inner.left();
     for (i, page) in pages.iter().enumerate() {
         let on = i == current;
-        let width = if on { widgets::bold_width(ui, page.name(), TEXT) + 62.0 } else { inner.height() };
-        let rect = Rect::from_min_size(Pos2::new(left, inner.top()), Vec2::new(width, inner.height()));
-        left = rect.right() + 4.0;
+        let rect = Rect::from_min_size(inner.min + Vec2::new(i as f32 * (TAB_WIDTH + 6.0), 0.0), Vec2::new(TAB_WIDTH, inner.height()));
         if on {
-            widgets::lit(ui, rect, TILE_ROUND, theme.primary);
-            widgets::bold(ui, rect.left_center() + Vec2::new(44.0, 0.0), Align2::LEFT_CENTER, page.name(), TEXT, theme.fg, f32::INFINITY);
+            widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
         } else if widgets::hovered(ui, rect) {
             ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.raised);
         }
-        widgets::icon(ui, rect.left_center() + Vec2::new(26.0, 0.0), page.icon(), 22.0, if on { theme.fg } else { theme.muted });
+        widgets::icon(ui, rect.center(), page.icon(), 24.0, if on { theme.fg } else { theme.muted });
         cx.mark(page.name(), rect);
         if cx.clicked(rect) {
             picked = Some(i);
@@ -277,6 +276,7 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     }
 
     let fill = theme.stop.gamma_multiply(if widgets::hovered(ui, stop) { 0.6 } else { 0.38 });
+    ui.painter().rect_filled(stop, Rounding::same(TILE_ROUND), theme.base);
     ui.painter().rect_filled(stop, Rounding::same(TILE_ROUND), fill);
     ui.painter().rect_stroke(stop.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, theme.stop));
     ui.painter().rect_filled(Rect::from_center_size(stop.left_center() + Vec2::new(27.0, 0.0), Vec2::splat(14.0)), Rounding::same(3.5), theme.fg);
@@ -290,6 +290,7 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     picked
 }
 
+const TAB_WIDTH: f32 = 72.0;
 const STRIP_BATTERIES: usize = 4;
 
 fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
@@ -299,6 +300,7 @@ fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     let watching = state.home.watching.to_string();
     let (label_width, count_width) = (widgets::bold_width(ui, label, 14.0), widgets::bold_width(ui, &watching, 16.0));
     let pill = inner.with_max_x(inner.left() + 34.0 + label_width + 8.0 + count_width + 18.0);
+    ui.painter().rect_filled(pill, Rounding::same(TILE_ROUND), theme.base);
     ui.painter().rect_filled(pill, Rounding::same(TILE_ROUND), color.gamma_multiply(0.16));
     ui.painter().rect_stroke(pill.shrink(0.5), Rounding::same(TILE_ROUND), Stroke::new(1.0_f32, color.gamma_multiply(0.6)));
     ui.painter().circle_filled(pill.left_center() + Vec2::new(20.0, 0.0), 4.5, color);
@@ -327,6 +329,7 @@ fn resume(ui: &egui::Ui, cx: &mut Cx, card: Rect) {
     if done {
         cx.actions.push(ToApp::Resume);
     }
+    ui.painter().rect_filled(card, Rounding::same(PANE_ROUND), theme.base);
     ui.painter().rect_filled(card, Rounding::same(PANE_ROUND), theme.stop.gamma_multiply(0.16));
     let mut fill = card;
     fill.set_width(card.width() * progress);
@@ -657,5 +660,39 @@ mod tests {
         assert_eq!(names(&panel), ["Left foot", "Waist"]);
         panel.set_batteries(Vec::new());
         assert!(names(&panel).is_empty());
+    }
+
+    #[test]
+    fn rows_hidden_under_the_bar_arent_pressed() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.home.profiles = (0..20).map(|i| crate::wrist::protocol::Profile { id: format!("p{i}"), name: format!("Profile {i}") }).collect();
+        press(&ctx, &mut panel, "Profile");
+        assert!(press(&ctx, &mut panel, "Users").is_empty());
+        assert_eq!(panel.pages[panel.page].name(), "Users");
+    }
+
+    #[test]
+    fn low_opacity_only_thins_the_glass() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        let mut state = State::default();
+        state.panel.opacity = 0.3;
+        state.pinned.tiles = vec![tile("Ears", TileKind::Toggle { on: true }, false)];
+        panel.set_state(state);
+        let mut raster = toolkitosc_raster::Raster::default();
+        let output = ctx.run(input(Vec::new()), |ctx| {
+            panel.show(ctx);
+        });
+        raster.update_textures(&output.textures_delta);
+        let primitives = ctx.tessellate(output.shapes, 1.0);
+        let (width, height) = (SIZE.x as usize, SIZE.y as usize);
+        let mut pixels = vec![[0.0f32; 4]; width * height];
+        raster.draw(&primitives, 1.0, &mut pixels, width, height);
+        let alpha = |pos: Pos2| pixels[pos.y as usize * width + pos.x as usize][3];
+        let of = |name: &str| panel.touch.rects.iter().find(|(label, _)| label == name).unwrap().1;
+        assert!(alpha(of("Ears").center()) > 0.99);
+        assert!(alpha(of("STOP").center_top() + Vec2::new(0.0, 6.0)) > 0.99);
+        assert!(alpha(Pos2::new(PANE.x / 2.0, PANE.y - 8.0)) < 0.5);
     }
 }
