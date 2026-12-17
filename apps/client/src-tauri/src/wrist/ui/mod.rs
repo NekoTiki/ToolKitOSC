@@ -931,4 +931,30 @@ mod tests {
         panel.state.paused = true;
         assert_eq!(frame(&ctx, &mut panel, Vec::new()), vec![live(None)], "stopped");
     }
+
+    fn shaky_press(ctx: &egui::Context, panel: &mut Panel, label: &str) -> Vec<ToApp> {
+        let pos = find(ctx, panel, label).center();
+        let mut sent = press_down(ctx, panel, pos);
+        for i in 0..20 {
+            let shake = Vec2::new(0.0, if i % 2 == 0 { 3.0 } else { -3.0 });
+            sent.extend(frame(ctx, panel, vec![egui::Event::PointerMoved(pos + shake)]));
+        }
+        sent.extend(frame(ctx, panel, vec![button(pos, false)]));
+        sent
+    }
+
+    #[test]
+    fn a_shaky_hand_still_picks_from_a_list() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = vec![tile("toy", pattern(false), false), tile("outfit", TileKind::Menu { options: (0..40).map(|i| format!("Option {i}")).collect(), current: None }, false)];
+        press(&ctx, &mut panel, "toy");
+        assert_eq!(shaky_press(&ctx, &mut panel, "Pulse").len(), 1);
+        shaky_press(&ctx, &mut panel, "Record your own");
+        find(&ctx, &mut panel, "Record here");
+        press(&ctx, &mut panel, "Back");
+        press(&ctx, &mut panel, "Back");
+        press(&ctx, &mut panel, "outfit");
+        assert_eq!(shaky_press(&ctx, &mut panel, "Option 3").len(), 1, "a list that scrolls");
+    }
 }

@@ -329,14 +329,12 @@ pub fn bar(ui: &Ui, cx: &Cx, rect: Rect, level: f64, color: Color32) {
 #[derive(Default)]
 pub struct Scroll {
     offset: f32,
-    /// Where the pointer held the list last frame, while it drags it.
-    grab: Option<f32>,
-    /// How far this drag moved it.
-    moved: f32
+    grab: Option<(f32, f32)>,
+    dragging: bool
 }
 
 /// A press that moves this far on a list scrolls it instead of clicking.
-const SCROLL_SLOP: f32 = 8.0;
+const SCROLL_SLOP: f32 = 18.0;
 
 impl Scroll {
     pub fn at(offset: f32) -> Self {
@@ -353,20 +351,18 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
     let area = take(ui, ui.available_width(), ui.available_height());
     let content = items.iter().map(|item| height(item) + LIST_GAP).sum::<f32>() - LIST_GAP;
     let max = (content - area.height()).max(0.0);
-    match cx.held(ui, area, false) {
+    match cx.held(ui, area, false).filter(|_| max > 0.0) {
         Some(pos) => {
-            if let Some(last) = scroll.grab {
-                scroll.offset -= pos.y - last;
-                scroll.moved += (pos.y - last).abs();
-                if scroll.moved > SCROLL_SLOP {
-                    cx.cancel_click();
-                }
+            let (from, offset) = *scroll.grab.get_or_insert((pos.y, scroll.offset));
+            scroll.dragging |= (pos.y - from).abs() > SCROLL_SLOP;
+            if scroll.dragging {
+                scroll.offset = offset + from - pos.y;
+                cx.cancel_click();
             }
-            scroll.grab = Some(pos.y);
         }
         None => {
             scroll.grab = None;
-            scroll.moved = 0.0;
+            scroll.dragging = false;
         }
     }
     // Clamped every frame: the list may have got shorter.
