@@ -40,6 +40,12 @@ fn rgba(color: egui::Color32) -> [f32; 4] {
     color.to_array().map(|c| c as f32 / 255.0)
 }
 
+const MAX_THREADS: usize = 8;
+
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |cores| cores.get() / 2).clamp(1, MAX_THREADS)
+}
+
 impl Raster {
     pub fn update_textures(&mut self, delta: &TexturesDelta) {
         for (id, change) in &delta.set {
@@ -69,7 +75,22 @@ impl Raster {
 
     /// Draws everything into `out` (premultiplied RGBA floats, `width` × `height`), cleared first.
     pub fn draw(&self, primitives: &[ClippedPrimitive], pixels_per_point: f32, out: &mut [[f32; 4]], width: usize, height: usize) {
-        out.fill([0.0; 4]);
+        self.draw_in_bands(primitives, pixels_per_point, &mut out[..width * height], width, height, threads());
+    }
+
+    fn draw_in_bands(&self, primitives: &[ClippedPrimitive], pixels_per_point: f32, out: &mut [[f32; 4]], width: usize, height: usize, bands: usize) {
+        let rows = height.div_ceil(bands).max(1);
+        std::thread::scope(|scope| {
+            for (i, band) in out.chunks_mut(rows * width).enumerate() {
+                let top = i * rows;
+                scope.spawn(move || self.draw_band(primitives, pixels_per_point, band, width, top));
+            }
+        });
+    }
+
+    fn draw_band(&self, primitives: &[ClippedPrimitive], pixels_per_point: f32, band: &mut [[f32; 4]], width: usize, top: usize) {
+        band.fill([0.0; 4]);
+        let bottom = top + band.len() / width;
         for primitive in primitives {
             let Primitive::Mesh(mesh) = &primitive.primitive else {
                 continue;
@@ -82,17 +103,17 @@ impl Raster {
                 (clip.min.x * pixels_per_point).max(0.0) as usize,
                 (clip.min.y * pixels_per_point).max(0.0) as usize,
                 ((clip.max.x * pixels_per_point).ceil() as usize).min(width),
-                ((clip.max.y * pixels_per_point).ceil() as usize).min(height)
+                ((clip.max.y * pixels_per_point).ceil() as usize).min(bottom)
             ];
             for triangle in mesh.indices.chunks_exact(3) {
                 let [a, b, c] = [0, 1, 2].map(|i| &mesh.vertices[triangle[i] as usize]);
-                triangle_into(texture, [a, b, c], pixels_per_point, clip, out, width);
+                triangle_into(texture, [a, b, c], pixels_per_point, clip, band, width, top);
             }
         }
     }
 }
 
-fn triangle_into(texture: &Texture, v: [&Vertex; 3], ppp: f32, clip: [usize; 4], out: &mut [[f32; 4]], width: usize) {
+fn triangle_into(texture: &Texture, v: [&Vertex; 3], ppp: f32, clip: [usize; 4], out: &mut [[f32; 4]], width: usize, top: usize) {
     let p = v.map(|v| [v.pos.x * ppp, v.pos.y * ppp]);
     let area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
     if area.abs() < 1e-6 {
@@ -120,7 +141,7 @@ fn triangle_into(texture: &Texture, v: [&Vertex; 3], ppp: f32, clip: [usize; 4],
     };
     let edges = [edge(p[1], p[2]), edge(p[2], p[0]), edge(p[0], p[1])];
     let columns = (max_x - min_x) as f32;
-    for y in min_y..max_y {
+    for y in min_y.max(top)..max_y {
         let row = (y - min_y) as f32;
         let mut w = edges.map(|(start, _, dy)| start + dy * row);
         // The pixels of this row inside all three edges, give or take one: egui fills rounded
@@ -139,7 +160,7 @@ fn triangle_into(texture: &Texture, v: [&Vertex; 3], ppp: f32, clip: [usize; 4],
             continue;
         }
         let (from, to) = (from.max(0.0) as usize, (to.ceil() as usize).min(max_x - min_x));
-        let line = &mut out[y * width..(y + 1) * width];
+        let line = &mut out[(y - top) * width..(y - top + 1) * width];
         let py = y as f32 + 0.5;
         for (x, dst) in (min_x + from..).zip(&mut line[min_x + from..min_x + to]) {
             // Exactly, not stepped: a pixel on an edge two triangles share must land in both, as
@@ -171,17 +192,23 @@ fn triangle_into(texture: &Texture, v: [&Vertex; 3], ppp: f32, clip: [usize; 4],
 
 /// Premultiplied floats to the straight 8-bit RGBA SteamVR takes.
 pub fn to_rgba8(pixels: &[[f32; 4]], out: &mut Vec<u8>) {
-    out.clear();
-    for p in pixels {
-        let a = p[3].clamp(0.0, 1.0);
-        if a <= 0.0 {
-            out.extend_from_slice(&[0; 4]);
-            continue;
+    out.resize(pixels.len() * 4, 0);
+    let share = pixels.len().div_ceil(threads()).max(1);
+    std::thread::scope(|scope| {
+        for (pixels, out) in pixels.chunks(share).zip(out.chunks_mut(share * 4)) {
+            scope.spawn(move || pixels.iter().zip(out.chunks_exact_mut(4)).for_each(|(pixel, out)| out.copy_from_slice(&straight(*pixel))));
         }
-        let inv = 1.0 / a;
-        let straight = |c: f32| ((c * inv).clamp(0.0, 1.0) * 255.0) as u8;
-        out.extend_from_slice(&[straight(p[0]), straight(p[1]), straight(p[2]), (a * 255.0) as u8]);
+    });
+}
+
+fn straight(p: [f32; 4]) -> [u8; 4] {
+    let a = p[3].clamp(0.0, 1.0);
+    if a <= 0.0 {
+        return [0; 4];
     }
+    let inv = 1.0 / a;
+    let channel = |c: f32| ((c * inv).clamp(0.0, 1.0) * 255.0) as u8;
+    [channel(p[0]), channel(p[1]), channel(p[2]), (a * 255.0) as u8]
 }
 
 #[cfg(test)]
@@ -204,5 +231,32 @@ mod tests {
         let at = |x: usize, y: usize| &bytes[(y * 20 + x) * 4..(y * 20 + x) * 4 + 4];
         assert_eq!(at(10, 5), [255, 0, 0, 255]);
         assert_eq!(at(1, 1)[3], 0);
+    }
+
+    #[test]
+    fn bands_draw_the_same_pixels_as_one_thread() {
+        let (width, height, scale) = (301usize, 203usize, 1.5f32);
+        let ctx = egui::Context::default();
+        ctx.set_pixels_per_point(scale);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32 / scale, height as f32 / scale));
+        let output = ctx.run(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            painter.rect_filled(screen.shrink(3.3), 22.0, egui::Color32::from_rgba_unmultiplied(20, 120, 200, 130));
+            painter.circle_stroke(screen.center(), 41.7, egui::Stroke::new(5.0_f32, egui::Color32::GOLD));
+            painter.text(screen.center(), egui::Align2::CENTER_CENTER, "Across every band", egui::FontId::proportional(19.0), egui::Color32::WHITE);
+        });
+        let mut raster = Raster::default();
+        raster.update_textures(&output.textures_delta);
+        let primitives = ctx.tessellate(output.shapes, scale);
+        let drawn = |bands: usize| {
+            let mut pixels = vec![[0.5; 4]; width * height];
+            raster.draw_in_bands(&primitives, scale, &mut pixels, width, height, bands);
+            pixels
+        };
+        let one = drawn(1);
+        assert!(one.iter().any(|p| p[3] > 0.0));
+        for bands in [2, 3, 7, 8, 500] {
+            assert!(drawn(bands) == one, "{bands} bands");
+        }
     }
 }

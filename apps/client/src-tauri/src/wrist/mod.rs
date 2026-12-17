@@ -238,6 +238,29 @@ impl HudPlace {
     }
 }
 
+#[derive(Default)]
+struct FrameTimes {
+    count: u32,
+    total: Duration,
+    longest: Duration
+}
+
+impl FrameTimes {
+    fn add(&mut self, took: Duration) {
+        self.count += 1;
+        self.total += took;
+        self.longest = self.longest.max(took);
+    }
+
+    fn report(&mut self) {
+        let times = std::mem::take(self);
+        if times.count > 0 {
+            let ms = |time: Duration| time.as_secs_f32() * 1000.0;
+            tracing::info!("Panel: {} frames drawn, {:.1} ms on average, {:.1} ms at most", times.count, ms(times.total / times.count), ms(times.longest));
+        }
+    }
+}
+
 enum ToRender {
     State(Box<protocol::State>),
     Events(Vec<egui::Event>),
@@ -276,6 +299,7 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
     let mut retry = false;
     let mut visible = false;
     let mut last_frame = Instant::now() - FRAME;
+    let mut times = FrameTimes::default();
 
     loop {
         let wait = if !visible {
@@ -302,8 +326,10 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
             apply(message);
         }
         if !visible {
+            times.report();
             continue;
         }
+        let frame_started = Instant::now();
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, V::SIZE)),
             time: Some(started.elapsed().as_secs_f64()),
@@ -319,6 +345,7 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
         let primitives = ctx.tessellate(output.shapes, SCALE);
         raster.draw(&primitives, SCALE, &mut pixels, width, height);
         toolkitosc_raster::to_rgba8(&pixels, &mut bytes);
+        times.add(frame_started.elapsed());
         // Every upload can flicker in SteamVR, so only a frame that looks different goes out.
         if bytes != sent {
             let shown = front.load(Ordering::Relaxed);
