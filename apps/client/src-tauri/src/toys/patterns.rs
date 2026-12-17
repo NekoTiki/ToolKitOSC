@@ -21,6 +21,8 @@ use crate::state::AppState;
 pub const SAMPLE_MS: f64 = 50.0;
 pub const OFF_ID: &str = "off";
 const TICK: Duration = Duration::from_millis(50);
+const BUILTIN_SHAPE_MS: f64 = 4000.0;
+const SHAPE_POINTS: usize = 48;
 
 /// What to play: a built-in or saved pattern by id, or a recording the caller holds (a viewer's
 /// own pattern, a take not saved yet).
@@ -48,6 +50,22 @@ impl Wave {
             Wave::Samples(samples) => samples[(t / SAMPLE_MS).floor() as usize % samples.len()] / 100.0
         }
     }
+
+    fn shape(&self) -> Vec<u8> {
+        let span = match self {
+            Wave::Builtin(_) => BUILTIN_SHAPE_MS,
+            Wave::Samples(samples) => samples.len() as f64 * SAMPLE_MS
+        };
+        (0..=SHAPE_POINTS).map(|i| (self.value((span * i as f64 / SHAPE_POINTS as f64).min(span - 1.0).max(0.0)) * 100.0).round() as u8).collect()
+    }
+}
+
+fn find(app: &AppHandle, id: &str) -> Option<Wave> {
+    builtin(id).map(Wave::Builtin).or_else(|| saved::samples(app, id).map(Wave::Samples))
+}
+
+pub fn shape(app: &AppHandle, id: &str) -> Vec<u8> {
+    find(app, id).map(|wave| wave.shape()).unwrap_or_default()
 }
 
 fn seeded_random(seed: f64) -> f64 {
@@ -197,10 +215,7 @@ pub fn play(
 
     let wave = match source.samples {
         Some(samples) => Wave::Samples(samples),
-        None => match builtin(&source.id) {
-            Some(value) => Wave::Builtin(value),
-            None => Wave::Samples(saved::samples(app, &source.id)?)
-        }
+        None => find(app, &source.id)?
     };
 
     stop(app, control_id);
@@ -277,5 +292,12 @@ mod tests {
         assert_eq!(wave.value(60.0), 0.5);
         assert_eq!(wave.value(149.0), 1.0);
         assert_eq!(wave.value(150.0), 0.0);
+    }
+
+    #[test]
+    fn a_shape_covers_one_loop() {
+        let shape = Wave::Samples(vec![0.0, 50.0, 100.0]).shape();
+        assert_eq!((shape.first(), shape.last(), shape.len()), (Some(&0), Some(&100), SHAPE_POINTS + 1));
+        assert!(Wave::Samples(Vec::new()).shape().iter().all(|level| *level == 0));
     }
 }

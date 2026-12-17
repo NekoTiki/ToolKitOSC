@@ -3,8 +3,9 @@ use std::time::Duration;
 
 use egui::{Align2, Color32, Rect, Rounding, Sense, Stroke, Ui, Vec2};
 
+use super::recorder::Recorder;
 use super::Page;
-use crate::wrist::protocol::{State, Tile, TileKind, ToApp};
+use crate::wrist::protocol::{Pattern, State, Tile, TileKind, ToApp};
 use crate::wrist::ui::theme::{icon, GAP, LINE_HEIGHT, LIST_GAP, ROW_HEIGHT, SMALL, TEXT, TILE_ROUND};
 use crate::wrist::ui::widgets::{self, Scroll};
 use crate::wrist::ui::Cx;
@@ -34,6 +35,8 @@ pub struct Controls {
     menu: Option<String>,
     menu_scroll: Scroll,
     choices: HashMap<String, Choice>,
+    recorder: Recorder,
+    recording: bool,
     picking_profile: bool,
     profile_scroll: Scroll
 }
@@ -49,6 +52,7 @@ impl Page for Controls {
 
     fn leave(&mut self) {
         self.menu = None;
+        self.recording = false;
         self.picking_profile = false;
     }
 
@@ -64,10 +68,17 @@ impl Page for Controls {
                 return match &tile.kind {
                     TileKind::Shock { .. } => self.shock(ui, cx, tile),
                     TileKind::VoicePick { .. } => self.voice(ui, cx, tile),
+                    TileKind::Pattern { mine, .. } if self.recording => {
+                        self.recording = !self.recorder.show(ui, cx, tile, *mine, state.paused);
+                    }
+                    TileKind::Pattern { .. } => self.patterns(ui, cx, tile),
                     _ => self.menu(ui, cx, tile)
                 }
             }
-            None => self.menu = None
+            None => {
+                self.menu = None;
+                self.recording = false;
+            }
         }
         let per_page = COLUMNS * ROWS;
         let pages = pinned.tiles.len().div_ceil(per_page).max(1);
@@ -133,6 +144,51 @@ impl Controls {
         });
         if let Some(pick) = picked {
             cx.actions.push(ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: None, pick: Some(pick), time: None });
+        }
+        if back {
+            self.menu = None;
+        }
+    }
+
+    fn patterns(&mut self, ui: &mut Ui, cx: &mut Cx, tile: &Tile) {
+        let TileKind::Pattern { patterns, current, status, mine } = &tile.kind else {
+            return;
+        };
+        let back = widgets::back_header(ui, cx, &tile.name, status);
+        let mut items: Vec<Option<(usize, &Pattern)>> = patterns.iter().enumerate().map(Some).collect();
+        items.insert(1, None);
+        let rows: Vec<&[Option<(usize, &Pattern)>]> = items.chunks(2).collect();
+        let (mut picked, mut record) = (None, false);
+        widgets::scroll_list(ui, cx, &mut self.menu_scroll, &rows, |_| ROW_HEIGHT, "", |ui, cx, row| {
+            widgets::halves(ui, cx, ROW_HEIGHT, row, |ui, cx, rect, item| match item {
+                Some((i, pattern)) => {
+                    let on = *current == Some(*i);
+                    let pressed = widgets::choice(ui, cx, rect, &pattern.name, on, |ui, cx| {
+                        if pattern.shape.is_empty() {
+                            return 0.0;
+                        }
+                        let graph = Rect::from_center_size(rect.right_center() - Vec2::new(56.0, 0.0), Vec2::new(84.0, 24.0));
+                        widgets::graph(ui, graph, pattern.shape.iter().map(|level| f64::from(*level) / 100.0), pattern.shape.len(), if on { cx.theme.fg } else { cx.theme.secondary });
+                        96.0
+                    });
+                    if pressed {
+                        picked = Some(*i);
+                    }
+                }
+                None => {
+                    record = widgets::choice(ui, cx, rect, "Record your own", *mine, |ui, cx| {
+                        widgets::icon(ui, rect.right_center() - Vec2::new(22.0, 0.0), icon::NEXT, 18.0, cx.theme.fg);
+                        30.0
+                    });
+                }
+            });
+        });
+        if let Some(pick) = picked {
+            cx.actions.push(ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: None, pick: Some(pick), time: None });
+        }
+        if record {
+            self.recorder.open(&tile.control_id);
+            self.recording = true;
         }
         if back {
             self.menu = None;
@@ -237,6 +293,7 @@ fn option_height(count: usize) -> f32 {
 fn menu_start(tile: &Tile) -> Scroll {
     match &tile.kind {
         TileKind::Menu { options, current: Some(current) } => Scroll::at((*current / 2).saturating_sub(1) as f32 * (option_height(options.len()) + LIST_GAP)),
+        TileKind::Pattern { current: Some(current), .. } => Scroll::at(current.div_ceil(2).saturating_sub(1) as f32 * (ROW_HEIGHT + LIST_GAP)),
         _ => Scroll::default()
     }
 }
@@ -252,6 +309,7 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
         TileKind::Toggle { on } => *on,
         TileKind::Level { value } => *value > 0.0,
         TileKind::Voice { on, .. } | TileKind::VoicePick { on, .. } => *on,
+        TileKind::Pattern { current, .. } => *current != Some(0),
         _ => false
     };
     if on {
@@ -286,6 +344,11 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
         }
         TileKind::Menu { options, current } => {
             detail(current.and_then(|at| options.get(at)).map_or("Press for the list", String::as_str));
+            widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
+            open = cx.clicked(rect);
+        }
+        TileKind::Pattern { status, .. } => {
+            detail(status);
             widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
             open = cx.clicked(rect);
         }

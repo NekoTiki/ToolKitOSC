@@ -177,13 +177,28 @@ pub fn halves<T>(ui: &mut Ui, cx: &mut Cx, height: f32, items: &[T], mut card: i
 }
 
 pub fn line_in(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, right: &str, on: bool) -> bool {
+    choice(ui, cx, rect, label, on, |ui, cx| {
+        if right.is_empty() {
+            return 0.0;
+        }
+        text(ui, rect.right_center() - Vec2::new(14.0, 0.0), Align2::RIGHT_CENTER, right, SMALL, cx.theme.muted, 90.0).width() + GAP
+    })
+}
+
+pub fn graph(ui: &Ui, rect: Rect, values: impl Iterator<Item = f64>, span: usize, color: Color32) {
+    let step = rect.width() / span.saturating_sub(1).max(1) as f32;
+    let points = values.enumerate().map(|(i, value)| Pos2::new(rect.left() + step * i as f32, rect.bottom() - rect.height() * value as f32)).collect();
+    ui.painter().add(Shape::line(points, Stroke::new(2.0_f32, color)));
+}
+
+pub fn choice(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, on: bool, right: impl FnOnce(&Ui, &Cx) -> f32) -> bool {
     let theme = cx.theme;
     if on {
         lit(ui, theme, rect, TILE_ROUND, theme.primary);
     } else {
         well(ui, theme, rect);
     }
-    let used = if right.is_empty() { 0.0 } else { text(ui, rect.right_center() - Vec2::new(14.0, 0.0), Align2::RIGHT_CENTER, right, SMALL, theme.muted, 90.0).width() + GAP };
+    let used = right(ui, cx);
     text(ui, rect.left_center() + Vec2::new(14.0, 0.0), Align2::LEFT_CENTER, label, TEXT, theme.fg, rect.width() - 28.0 - used);
     cx.mark(label, rect);
     cx.clicked(rect)

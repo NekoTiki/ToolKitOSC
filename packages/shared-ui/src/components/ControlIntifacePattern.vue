@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { useIntifacePatternControl } from '../composables/useIntifacePatternControl'
 import type { IntifacePatternRef } from '../types/controls'
-import { INTIFACE_PATTERN_OFF_ID, VIEWER_PATTERN_ID } from '../types/controls'
+import { HOST_PATTERN_ID, INTIFACE_PATTERN_OFF_ID, VIEWER_PATTERN_ID } from '../types/controls'
 import ControlBase from './ControlBase.vue'
 import ControlOptions from './ControlOptions.vue'
 
@@ -83,6 +83,7 @@ const options = computed(() => [
     disabled: chip.id !== INTIFACE_PATTERN_OFF_ID && !!props.disabledOptions?.includes(chip.id),
     selected: chip.id === currentPatternId.value
   })),
+  ...(currentPatternId.value === HOST_PATTERN_ID ? [{ key: HOST_PATTERN_ID, name: 'Recorded in VR', icon: 'i-lucide-audio-waveform', selected: true }] : []),
   ...(viewerPattern.value ? [{ key: VIEWER_PATTERN_ID, name: viewerPatternLabel.value, icon: 'i-lucide-audio-waveform', selected: true }] : []),
   ...(props.patternMaker
     ? [
@@ -103,7 +104,7 @@ const select = (index: number): void => {
   const key = options.value[index]?.key
 
   if (key === MAKE_KEY) emit('make')
-  else if (key !== undefined && key !== VIEWER_PATTERN_ID) emit('update:value', String(key))
+  else if (key !== undefined && key !== VIEWER_PATTERN_ID && key !== HOST_PATTERN_ID) emit('update:value', String(key))
 }
 </script>
 

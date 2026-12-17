@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::server::limits::{OFF_ID, VIEWER_LIVE_ID, VIEWER_PATTERN_ID};
+use crate::server::limits::{HOST_PATTERN_ID, OFF_ID, VIEWER_LIVE_ID, VIEWER_PATTERN_ID};
 use crate::state::AppState;
 use crate::toys::{self, patterns, ActuatorRef};
 use crate::types::{OscArg, OscCommand};
@@ -177,6 +177,13 @@ fn run_pattern(app: &AppHandle, control: &Value, command: &Value, control_id: &s
             let source = patterns::Source { id: VIEWER_PATTERN_ID.to_owned(), samples: Some(samples) };
             patterns::play(app, control_id, source, actuators, stop_after, viewer_name)
         }
+        HOST_PATTERN_ID => match command.get("samples").cloned().and_then(|s| serde_json::from_value(s).ok()) {
+            Some(samples) => patterns::play(app, control_id, patterns::Source { id: id.to_owned(), samples: Some(samples) }, actuators, None, None),
+            None => {
+                patterns::off(app, control_id, &actuators);
+                None
+            }
+        },
         _ => patterns::play(app, control_id, patterns::Source { id: id.to_owned(), samples: None }, actuators, None, None)
     }
 }

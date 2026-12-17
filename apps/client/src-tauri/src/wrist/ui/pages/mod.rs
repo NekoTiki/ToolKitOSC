@@ -3,6 +3,7 @@ mod activity;
 mod controls;
 mod devices;
 mod overlay;
+mod recorder;
 mod users;
 
 use egui::Ui;

@@ -41,6 +41,7 @@ const HIDE_AFTER: Duration = Duration::from_millis(400);
 const SETTLE: Duration = Duration::from_millis(300);
 /// A poke ends once the fingertip is back out this far.
 const POKE_RELEASE: f32 = 0.015;
+const LET_GO_FADE: f32 = 0.5;
 /// Closer than this, the tip hovers and pokes; farther, its laser takes over.
 const POKE_RANGE: f32 = 0.05;
 /// The cursor: a ring this wide, just in front of the panel.
@@ -263,6 +264,10 @@ impl FrameTimes {
     }
 }
 
+fn let_go() -> Vec<egui::Event> {
+    vec![egui::Event::PointerButton { pos: Pos2::ZERO, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }, egui::Event::PointerGone]
+}
+
 enum ToRender {
     State(Box<protocol::State>),
     Batteries(Vec<protocol::Battery>),
@@ -316,7 +321,12 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
             ToRender::State(state) => panel.set_state(*state),
             ToRender::Batteries(batteries) => panel.set_batteries(batteries),
             ToRender::Events(more) => events.extend(more),
-            ToRender::Visible(shown) => visible = shown
+            ToRender::Visible(shown) => {
+                visible = shown;
+                if !shown {
+                    events = let_go();
+                }
+            }
         };
         match wait.map_or_else(|| rx.recv().map_err(|_| RecvTimeoutError::Disconnected), |wait| rx.recv_timeout(wait)) {
             Ok(message) => apply(message),
@@ -402,6 +412,7 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
     // The fingertip's side of the panel last tick, for a poke going in.
     let mut tip_in_front = true;
     let mut poking = false;
+    let mut looked_away = false;
     let mut events: Vec<egui::Event> = Vec::new();
     let mut cursor_shown = false;
 
@@ -501,6 +512,8 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         }
         let other = vr.pointer(actions, !left);
         let click = vr.click(actions, !left);
+        let was_down = matches!(pointer, Pointer::At(_, true));
+        looked_away = click && (looked_away || (was_down && !poking && fade < LET_GO_FADE));
         let inside = |p: [f32; 2]| p[0].abs() <= width_m / 2.0 && p[1].abs() <= height_m / 2.0;
         let next = match other {
             Some(other) if panel.visible => {
@@ -519,7 +532,7 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                     tip_in_front = tip[2] > 0.0 || !inside([tip[0], tip[1]]);
                     poking = false;
                     match ray_hit(&panel_world, position(&other), geometry::direction(&other, [0.0, 0.0, -1.0])) {
-                        Some((hit, _)) if inside(hit) => Pointer::At(hit, settled && click),
+                        Some((hit, _)) if inside(hit) && !(looked_away && was_down) => Pointer::At(hit, click && !looked_away && (settled || was_down)),
                         _ => Pointer::None
                     }
                 }
@@ -550,7 +563,6 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         }
         if next != pointer {
             let to_points = |p: [f32; 2]| Pos2::new((p[0] / width_m + 0.5) * ui::SIZE.x, (0.5 - p[1] / height_m) * ui::SIZE.y);
-            let was_down = matches!(pointer, Pointer::At(_, true));
             match next {
                 Pointer::At(p, down) => {
                     let pos = to_points(p);
@@ -561,9 +573,10 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                 }
                 Pointer::None => {
                     if was_down {
-                        events.push(egui::Event::PointerButton { pos: Pos2::ZERO, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+                        events.extend(let_go());
+                    } else {
+                        events.push(egui::Event::PointerGone);
                     }
-                    events.push(egui::Event::PointerGone);
                 }
             }
             pointer = next;

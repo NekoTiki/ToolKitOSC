@@ -8,11 +8,11 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
 use super::{overlay, store};
-use crate::server::limits::OFF_ID;
+use crate::server::limits::{HOST_PATTERN_ID, OFF_ID, PATTERN_MAX_MS, PATTERN_MIN_MS, PATTERN_SAMPLE_MS, VIEWER_LIVE_ID, VIEWER_PATTERN_ID};
 use crate::state::AppState;
 use crate::types::{OscArg, OscMessage};
 use crate::voicefx::model::Effect;
-use crate::wrist::protocol::{Tile, TileKind};
+use crate::wrist::protocol::{Pattern, Tile, TileKind};
 
 /// Shown when nothing is pinned on this avatar yet.
 const FIRST: usize = 4;
@@ -163,7 +163,14 @@ fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
         "intiface-pattern" => {
             let patterns = patterns(control);
             let playing = crate::toys::patterns::value(app, text(control, "id")?);
-            TileKind::Menu { current: patterns.iter().position(|(id, _)| *id == playing), options: patterns.into_iter().map(|(_, name)| name).collect() }
+            let current = patterns.iter().position(|(id, _)| *id == playing);
+            let status = match playing.as_str() {
+                HOST_PATTERN_ID => "Your recording".to_owned(),
+                VIEWER_PATTERN_ID => "A viewer's pattern".to_owned(),
+                _ => current.map_or_else(|| "Playing".to_owned(), |at| patterns[at].1.clone())
+            };
+            let patterns = patterns.into_iter().map(|(id, name)| Pattern { shape: crate::toys::patterns::shape(app, &id), name }).collect();
+            TileKind::Pattern { patterns, current, status, mine: playing == HOST_PATTERN_ID }
         }
         "bhaptics" => TileKind::Menu { options: std::iter::once("Buzz".to_owned()).chain(effects(control).iter().map(|effect| label(effect))).collect(), current: None },
         "voice-fx" => {
@@ -229,20 +236,55 @@ pub fn tiles(app: &AppHandle, ids: &[String]) -> (Vec<Tile>, bool) {
     (tiles, nothing_pinned)
 }
 
+fn usable(app: &AppHandle, group_id: &str, control_id: &str) -> Option<(Value, Tile)> {
+    let control = crate::setup::find_control(app, group_id, control_id)?;
+    let tile = tile(app, group_id, &control).filter(|tile| !tile.locked)?;
+    Some((control, tile))
+}
+
+fn recordable(app: &AppHandle, group_id: &str, control_id: &str) -> Option<Value> {
+    if crate::setup::stop::is_paused(app) {
+        return None;
+    }
+    usable(app, group_id, control_id).filter(|(_, tile)| matches!(tile.kind, TileKind::Pattern { .. })).map(|(control, _)| control)
+}
+
+pub fn follow(app: &AppHandle, group_id: &str, control_id: &str, level: f64) -> Option<Value> {
+    let control = recordable(app, group_id, control_id)?;
+    drive(app, &control, level);
+    Some(control)
+}
+
+pub fn let_go(app: &AppHandle, control: &Value) {
+    drive(app, control, 0.0);
+}
+
+fn drive(app: &AppHandle, control: &Value, level: f64) {
+    crate::controls::run(app, control, &json!({ "type": "intiface-pattern", "value": VIEWER_LIVE_ID, "level": level }), None);
+}
+
+fn recording(samples: &[f64]) -> Option<Vec<f64>> {
+    let length = samples.len() as f64 * PATTERN_SAMPLE_MS;
+    let fits = (PATTERN_MIN_MS..=PATTERN_MAX_MS).contains(&length) && samples.iter().all(|sample| sample.is_finite());
+    fits.then(|| samples.iter().map(|sample| sample.clamp(0.0, 100.0)).collect())
+}
+
+pub fn play_recording(app: &AppHandle, group_id: &str, control_id: &str, samples: &[f64]) -> bool {
+    let (Some(control), Some(samples)) = (recordable(app, group_id, control_id), recording(samples)) else {
+        return false;
+    };
+    crate::controls::run(app, &control, &json!({ "type": "intiface-pattern", "value": HOST_PATTERN_ID, "samples": samples }), None);
+    true
+}
+
 /// A tile pressed on the panel: what a click on it in the app would do. `pick` is the option
 /// picked from a `TileKind::Menu` or stepped to.
 pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f64>, pick: Option<usize>, time: Option<f64>) {
-    let Some(control) = crate::setup::find_control(app, group_id, control_id) else {
+    let Some((control, tile)) = usable(app, group_id, control_id) else {
         return;
     };
-    let Some(tile) = tile(app, group_id, &control) else {
-        return;
-    };
-    if tile.locked {
-        return;
-    }
     let kind = text(&control, "type").unwrap_or_default();
-    if let (TileKind::Menu { .. }, "intiface-pattern" | "bhaptics", Some(pick)) = (&tile.kind, kind, pick) {
+    if let (TileKind::Menu { .. } | TileKind::Pattern { .. }, "intiface-pattern" | "bhaptics", Some(pick)) = (&tile.kind, kind, pick) {
         return pick_from_menu(app, group_id, control_id, &control, pick);
     }
     let shown = match &tile.kind {
@@ -267,7 +309,7 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
         TileKind::VoicePick { on: true, left, .. } if *left == 0 => json!(false),
         TileKind::VoicePick { on: false, effects, left, .. } if pick.is_some_and(|pick| pick < effects.len()) && (time.is_none() || *left == 0) => json!(true),
         // Opening the list happens on the panel; only a pick comes here.
-        TileKind::Menu { .. } | TileKind::Step { .. } | TileKind::Voice { .. } | TileKind::VoicePick { .. } | TileKind::Shock { .. } | TileKind::AppOnly => return
+        TileKind::Menu { .. } | TileKind::Pattern { .. } | TileKind::Step { .. } | TileKind::Voice { .. } | TileKind::VoicePick { .. } | TileKind::Shock { .. } | TileKind::AppOnly => return
     };
     let mut command = json!({ "type": kind, "groupId": group_id, "controlId": control_id });
     if !value.is_null() {
@@ -298,7 +340,7 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
     crate::controls::run(app, &control, &command, None);
 }
 
-/// Something picked from a `TileKind::Menu`: a pattern to play (or Off), or a bHaptics Buzz or
+/// Something picked from a list: a pattern to play (or Off), or a bHaptics Buzz or
 /// effect.
 fn pick_from_menu(app: &AppHandle, group_id: &str, control_id: &str, control: &Value, pick: usize) {
     let kind = text(control, "type").unwrap_or_default();
@@ -401,5 +443,13 @@ mod tests {
     fn voice_effects_come_in_the_apps_order() {
         assert_eq!(voice_effects(&json!({ "effects": ["radio", "gone", "muffled"] })), [Effect::Muffled, Effect::Radio]);
         assert_eq!(voice_effects(&json!({})), [Effect::Muffled]);
+    }
+
+    #[test]
+    fn a_recording_is_kept_within_its_limits() {
+        assert_eq!(recording(&[50.0; 19]), None, "under a second");
+        assert_eq!(recording(&[50.0; 601]), None, "over 30 seconds");
+        assert_eq!(recording(&[f64::NAN; 20]), None);
+        assert_eq!(recording(&[140.0; 20]), Some(vec![100.0; 20]));
     }
 }
