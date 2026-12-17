@@ -37,10 +37,12 @@ pub struct Viewer {
 pub enum TileKind {
     /// A press switches it.
     Toggle { on: bool },
-    /// A press goes to the next option: an enum, or which of a boolean-enum's inputs is on.
-    Choice { option: Option<String> },
-    /// A press opens a list to pick from, on its own page: a toy pattern (Off first) or a bHaptics
-    /// effect (Buzz first). `current` is highlighted.
+    /// Arrows go to the option before or after. `at` of `count` is the one it's on.
+    Step { option: String, at: usize, count: usize },
+    /// A voice effect the control sets. `left`: seconds until a timed one ends or, off, can play again.
+    Voice { effect: String, on: bool, timed: bool, left: u64 },
+    /// A press opens a list to pick from, on its own page: an enum, a boolean-enum's inputs, a toy
+    /// pattern (Off first) or a bHaptics effect (Buzz first). `current` is highlighted.
     Menu { options: Vec<String>, current: Option<usize> },
     /// Dragged along, 0–1: a slider or a toy.
     Level { value: f64 },
@@ -188,8 +190,8 @@ pub enum ToApp {
     Panel { width_cm: Option<f32>, opacity: Option<f32>, vr_batteries: Option<bool> },
     /// Starts Intiface Central.
     LaunchIntiface,
-    /// A pinned tile pressed: toggled, the next option, a preset, a shock after its hold. `level`
-    /// for a slider or toy dragged to it, `pick` for what was picked from a `TileKind::Menu`.
+    /// A pinned tile pressed: toggled, a preset, a shock after its hold. `level` for a slider or toy
+    /// dragged to it, `pick` for the option picked from a `TileKind::Menu` or stepped to.
     #[serde(rename_all = "camelCase")]
     Control {
         group_id: String,

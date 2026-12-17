@@ -745,4 +745,42 @@ mod tests {
         press_down(&ctx, &mut panel, ears);
         assert!(!buzzes(&mut panel, zap), "not while something is held");
     }
+
+    #[test]
+    fn step_arrows_wrap_around() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        let pick = |pick: usize| vec![ToApp::Control { group_id: "g".into(), control_id: "hair".into(), level: None, pick: Some(pick) }];
+        panel.state.pinned.tiles = vec![tile("hair", TileKind::Step { option: "Short".into(), at: 0, count: 3 }, false)];
+        assert_eq!(press(&ctx, &mut panel, "hair before"), pick(2));
+        assert_eq!(press(&ctx, &mut panel, "hair after"), pick(1));
+        panel.state.pinned.tiles = vec![tile("hair", TileKind::Step { option: "Long".into(), at: 2, count: 3 }, false)];
+        assert_eq!(press(&ctx, &mut panel, "hair after"), pick(0));
+        panel.state.pinned.tiles[0].locked = true;
+        assert!(press(&ctx, &mut panel, "hair").is_empty());
+    }
+
+    #[test]
+    fn a_timed_voice_effect_waits_until_its_ready() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        let voice = |on: bool, timed: bool, left: u64| vec![tile("gag", TileKind::Voice { effect: "Muffled".into(), on, timed, left }, false)];
+        for (tiles, presses) in [(voice(false, false, 0), true), (voice(true, false, 0), true), (voice(false, true, 0), true), (voice(true, true, 12), false), (voice(false, true, 5), false)] {
+            panel.state.pinned.tiles = tiles;
+            assert_eq!(press(&ctx, &mut panel, "gag"), if presses { vec![control("gag", None)] } else { Vec::new() });
+        }
+    }
+
+    #[test]
+    fn a_long_list_opens_on_the_current_option() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        let options: Vec<String> = (0..60).map(|i| format!("Outfit {i}")).collect();
+        panel.state.pinned.tiles = vec![tile("outfit", TileKind::Menu { options, current: Some(40) }, false)];
+        press(&ctx, &mut panel, "outfit");
+        let row = find(&ctx, &mut panel, "Outfit 40");
+        assert!(Rect::from_min_size(Pos2::ZERO, PANE).contains_rect(row), "{row:?}");
+        assert_eq!(press(&ctx, &mut panel, "Outfit 41").len(), 1);
+        find(&ctx, &mut panel, "Back");
+    }
 }
