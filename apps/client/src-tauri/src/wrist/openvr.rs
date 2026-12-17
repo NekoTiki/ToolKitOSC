@@ -17,6 +17,9 @@ pub const HMD: u32 = 0; // k_unTrackedDeviceIndex_Hmd
 pub const INVALID_DEVICE: u32 = u32::MAX;
 const MAX_DEVICES: usize = 64; // k_unMaxTrackedDeviceCount
 pub const EVENT_QUIT: u32 = 700; // EVREventType_VREvent_Quit
+const BUZZ_SECONDS: f32 = 0.02;
+const BUZZ_HZ: f32 = 160.0;
+const BUZZ_AMPLITUDE: f32 = 0.2;
 const CLASS_CONTROLLER: i32 = 2;
 const CLASS_TRACKER: i32 = 3;
 const PROP_IS_CHARGING: i32 = 1011;
@@ -143,7 +146,9 @@ struct InputFnTable {
     update_action_state: unsafe extern "system" fn(*mut ActiveActionSet, u32, u32) -> i32,
     get_digital_action_data: unsafe extern "system" fn(u64, *mut DigitalActionData, u32, u64) -> i32,
     _a: [*const c_void; 1],
-    get_pose_action_data_relative_to_now: unsafe extern "system" fn(u64, i32, f32, *mut PoseActionData, u32, u64) -> i32
+    get_pose_action_data_relative_to_now: unsafe extern "system" fn(u64, i32, f32, *mut PoseActionData, u32, u64) -> i32,
+    _b: [*const c_void; 15],
+    trigger_haptic_vibration_action: unsafe extern "system" fn(u64, f32, f32, f32, f32, u64) -> i32
 }
 
 type VrInitInternalFn = unsafe extern "system" fn(*mut i32, i32) -> isize;
@@ -162,6 +167,7 @@ pub struct Actions {
     set: u64,
     click: u64,
     pointer: u64,
+    haptic: u64,
     /// `/user/hand/left` and `/user/hand/right`.
     hands: [u64; 2]
 }
@@ -257,6 +263,7 @@ impl OpenVr {
                 set: handle(self.input.get_action_set_handle, "/actions/wrist")?,
                 click: handle(self.input.get_action_handle, "/actions/wrist/in/click")?,
                 pointer: handle(self.input.get_action_handle, "/actions/wrist/in/pointer")?,
+                haptic: handle(self.input.get_action_handle, "/actions/wrist/out/haptic")?,
                 hands: [
                     handle(self.input.get_input_source_handle, "/user/hand/left")?,
                     handle(self.input.get_input_source_handle, "/user/hand/right")?
@@ -286,6 +293,11 @@ impl OpenVr {
         let size = std::mem::size_of::<PoseActionData>() as u32;
         let error = unsafe { (self.input.get_pose_action_data_relative_to_now)(actions.pointer, ORIGIN_STANDING, 0.0, &mut data, size, hand) };
         (error == 0 && data.active && data.pose.valid).then_some(data.pose.device_to_absolute)
+    }
+
+    pub fn buzz(&self, actions: &Actions, left: bool) {
+        let hand = actions.hands[usize::from(!left)];
+        unsafe { (self.input.trigger_haptic_vibration_action)(actions.haptic, 0.0, BUZZ_SECONDS, BUZZ_HZ, BUZZ_AMPLITUDE, hand) };
     }
 
     /// Whether SteamVR asked us to quit. Every other event is dropped.
@@ -451,6 +463,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<Texture>(), 16);
         assert_eq!(std::mem::size_of::<TrackedDevicePose>(), 80);
         assert_eq!(std::mem::offset_of!(InputFnTable, get_pose_action_data_relative_to_now), 7 * ptr);
+        assert_eq!(std::mem::offset_of!(InputFnTable, trigger_haptic_vibration_action), 23 * ptr);
         assert_eq!(std::mem::size_of::<DigitalActionData>(), 24);
         assert_eq!(std::mem::size_of::<PoseActionData>(), 96);
         assert_eq!(std::mem::size_of::<ActiveActionSet>(), 32);

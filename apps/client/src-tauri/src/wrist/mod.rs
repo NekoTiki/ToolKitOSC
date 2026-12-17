@@ -16,7 +16,7 @@ pub mod protocol;
 mod texture;
 mod ui;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use egui::{Pos2, Rect};
@@ -94,14 +94,15 @@ pub fn main(port: u16, token: String) -> Result<(), String> {
     let (to_render, render_rx) = std::sync::mpsc::channel();
     let (to_hud, hud_rx) = std::sync::mpsc::channel();
     let pressed = link.actions.clone();
+    let buzz = AtomicBool::new(false);
     // Drawing runs beside tracking, so the cursor keeps up however long a frame takes. The HUD
     // draws on its own, so neither waits for the other.
     let result = std::thread::scope(|scope| {
-        scope.spawn(|| render::<ui::Panel>(&vr, panels, &front, render_rx, pressed));
-        scope.spawn(|| render::<ui::Hud>(&vr, huds, &hud_front, hud_rx, link.actions.clone()));
+        scope.spawn(|| render::<ui::Panel>(&vr, panels, &front, render_rx, pressed, &buzz));
+        scope.spawn(|| render::<ui::Hud>(&vr, huds, &hud_front, hud_rx, link.actions.clone(), &buzz));
         let mut panel = Pair::new(panels, &front);
         let mut hud = Pair::new(huds, &hud_front);
-        run(&vr, &link, &actions, &mut panel, cursor, to_render, &mut hud, to_hud)
+        run(&vr, &link, &actions, &mut panel, cursor, to_render, &mut hud, to_hud, &buzz)
     });
     vr.destroy_overlay(cursor);
     panels.iter().chain(&huds).for_each(|&overlay| vr.destroy_overlay(overlay));
@@ -273,7 +274,7 @@ enum ToRender {
 /// Draws the panel or the HUD while it's shown: whenever it gets new state or input, or a hold is
 /// filling, and once a second for "8 s ago". What comes in while it's hidden is drawn when it shows
 /// again. Stops when tracking does.
-fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::sync::mpsc::Receiver<ToRender>, pressed: std::sync::mpsc::Sender<protocol::ToApp>) {
+fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::sync::mpsc::Receiver<ToRender>, pressed: std::sync::mpsc::Sender<protocol::ToApp>, buzz: &AtomicBool) {
     use std::sync::mpsc::RecvTimeoutError;
 
     let ctx = ui::context();
@@ -343,6 +344,9 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
         for action in actions {
             let _ = pressed.send(action);
         }
+        if panel.take_buzz() {
+            buzz.store(true, Ordering::Relaxed);
+        }
         raster.update_textures(&output.textures_delta);
         let primitives = ctx.tessellate(output.shapes, SCALE);
         raster.draw(&primitives, SCALE, &mut pixels, width, height);
@@ -386,7 +390,7 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
 /// Tracks the hands every tick: shows and hides the panel, moves the cursor, and turns pokes and
 /// trigger pulls into presses for `render`.
 #[allow(clippy::too_many_arguments)]
-fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: u64, to_render: std::sync::mpsc::Sender<ToRender>, hud: &mut Pair, to_hud: std::sync::mpsc::Sender<ToRender>) -> Result<(), String> {
+fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: u64, to_render: std::sync::mpsc::Sender<ToRender>, hud: &mut Pair, to_hud: std::sync::mpsc::Sender<ToRender>, buzz: &AtomicBool) -> Result<(), String> {
     let mut settings = crate::overlay::model::PanelSettings::default();
     let mut hud_settings = HudSettings::default();
     let mut hud_place = HudPlace::default();
@@ -492,6 +496,9 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
 
         // The other hand: a poke with its tip up close, its laser from farther away.
         vr.update_actions(actions);
+        if buzz.swap(false, Ordering::Relaxed) {
+            vr.buzz(actions, !left);
+        }
         let other = vr.pointer(actions, !left);
         let click = vr.click(actions, !left);
         let inside = |p: [f32; 2]| p[0].abs() <= width_m / 2.0 && p[1].abs() <= height_m / 2.0;

@@ -40,6 +40,10 @@ struct Touch {
     origin: Option<Pos2>,
     /// It scrolled something, so letting go isn't a click.
     scrolled: bool,
+    pointer: Option<Pos2>,
+    over: Option<Rect>,
+    last_over: Option<Rect>,
+    buzz: bool,
     /// A press that ended this frame: where it began and where it ended.
     click: Option<(Pos2, Pos2)>,
     /// Where each labelled widget was drawn last frame, for tests to press it by name.
@@ -88,9 +92,16 @@ impl Cx<'_> {
     }
 
     /// Clicked this frame on `rect`: pressed and let go on it, with no scroll in between.
-    pub fn clicked(&self, rect: Rect) -> bool {
+    pub fn clicked(&mut self, rect: Rect) -> bool {
+        self.pressable(rect);
         let rect = self.clip.map_or(rect, |clip| clip.intersect(rect));
         self.touch.click.is_some_and(|(from, to)| rect.contains(from) && rect.contains(to))
+    }
+
+    pub fn pressable(&mut self, rect: Rect) {
+        if self.touch.pointer.is_some_and(|pos| rect.contains(pos) && self.clip.map_or(true, |clip| clip.contains(pos))) {
+            self.touch.over = Some(rect);
+        }
     }
 
     /// The press held now scrolled something, so letting go isn't a click.
@@ -126,6 +137,9 @@ pub trait View: Default {
     const SIZE: Vec2;
     fn set_state(&mut self, state: State);
     fn set_batteries(&mut self, _batteries: Vec<Battery>) {}
+    fn take_buzz(&mut self) -> bool {
+        false
+    }
     /// Draws it. Returns what was pressed, and whether to draw again soon.
     fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool);
 }
@@ -140,6 +154,10 @@ impl View for Panel {
     fn set_batteries(&mut self, batteries: Vec<Battery>) {
         self.vr_batteries = batteries;
         self.merge_batteries();
+    }
+
+    fn take_buzz(&mut self) -> bool {
+        std::mem::take(&mut self.touch.buzz)
     }
 
     fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
@@ -220,6 +238,8 @@ impl Panel {
                 }
             }
         });
+        touch.pointer = ctx.input(|i| i.pointer.hover_pos());
+        touch.over = None;
         let mut cx = Cx { theme, actions: Vec::new(), again: false, clip: None, touch };
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
             let below = |above: Rect, height: f32| Rect::from_min_size(above.left_bottom() + Vec2::new(0.0, SPACE), Vec2::new(PANE.x, height));
@@ -242,8 +262,12 @@ impl Panel {
             ui.set_clip_rect(main.expand(10.0));
             ui.spacing_mut().item_spacing = Vec2::splat(GAP);
             pages[*page].show(&mut ui, state, &mut cx);
+            let down = ui.input(|i| i.pointer.primary_down());
+            let over = cx.touch.over;
+            cx.touch.buzz |= over.is_some() && over != cx.touch.last_over && !down;
+            cx.touch.last_over = over;
             // Nothing held any more: a hold or a drag ends.
-            if !ui.input(|i| i.pointer.primary_down()) {
+            if !down {
                 cx.touch.hold = None;
                 cx.touch.dragging = None;
             }
@@ -282,6 +306,7 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     ui.painter().rect_filled(Rect::from_center_size(stop.left_center() + Vec2::new(27.0, 0.0), Vec2::splat(14.0)), Rounding::same(3.5), theme.fg);
     widgets::bold(ui, stop.left_center() + Vec2::new(44.0, 0.0), Align2::LEFT_CENTER, "Stop", 16.0, theme.fg, f32::INFINITY);
     cx.mark("STOP", stop);
+    cx.pressable(stop);
     if widgets::pressed(ui, stop) {
         cx.actions.push(ToApp::Stop);
         // The poke that stopped isn't a press on what the bar turns into: resuming needs a new one.
@@ -338,6 +363,7 @@ fn resume(ui: &egui::Ui, cx: &mut Cx, card: Rect) {
     widgets::text(ui, card.center() - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, "Stopped · hold to resume", 17.0, theme.fg, card.width() - 24.0);
     widgets::text(ui, card.center() + Vec2::new(0.0, 13.0), Align2::CENTER_CENTER, "Viewers can't use your controls", 12.5, theme.muted, card.width() - 24.0);
     cx.mark("Resume", card);
+    cx.pressable(card);
 }
 
 #[cfg(test)]
@@ -663,13 +689,14 @@ mod tests {
     }
 
     #[test]
-    fn rows_hidden_under_the_bar_arent_pressed() {
+    fn rows_hidden_under_the_strip_arent_pressed() {
         let ctx = context();
         let mut panel = on_page("Controls");
         panel.state.home.profiles = (0..20).map(|i| crate::wrist::protocol::Profile { id: format!("p{i}"), name: format!("Profile {i}") }).collect();
         press(&ctx, &mut panel, "Profile");
-        assert!(press(&ctx, &mut panel, "Users").is_empty());
-        assert_eq!(panel.pages[panel.page].name(), "Users");
+        let strip = Pos2::new(PANE.x / 2.0, SIZE.y - STRIP_HEIGHT / 2.0);
+        press_down(&ctx, &mut panel, strip);
+        assert!(frame(&ctx, &mut panel, vec![button(strip, false)]).is_empty());
     }
 
     #[test]
@@ -694,5 +721,28 @@ mod tests {
         assert!(alpha(of("Ears").center()) > 0.99);
         assert!(alpha(of("STOP").center_top() + Vec2::new(0.0, 6.0)) > 0.99);
         assert!(alpha(Pos2::new(PANE.x / 2.0, PANE.y - 8.0)) < 0.5);
+    }
+
+    #[test]
+    fn it_buzzes_once_on_each_thing_you_can_press() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = vec![tile("Ears", TileKind::Toggle { on: true }, false), tile("Locked", TileKind::Press, true), tile("Zap", TileKind::Hold, false)];
+        let at = |panel: &mut Panel, name: &str| find(&ctx, panel, name).center();
+        let buzzes = |panel: &mut Panel, pos: Pos2| {
+            frame(&ctx, panel, vec![egui::Event::PointerMoved(pos)]);
+            panel.take_buzz()
+        };
+        let (ears, locked, zap, stop) = (at(&mut panel, "Ears"), at(&mut panel, "Locked"), at(&mut panel, "Zap"), at(&mut panel, "STOP"));
+        assert!(buzzes(&mut panel, ears));
+        assert!(!buzzes(&mut panel, ears + Vec2::new(5.0, 5.0)), "still on it");
+        assert!(!buzzes(&mut panel, locked));
+        assert!(buzzes(&mut panel, zap));
+        assert!(buzzes(&mut panel, stop));
+        assert!(!buzzes(&mut panel, Pos2::new(PANE.x / 2.0, PANE.y - 4.0)));
+        assert!(buzzes(&mut panel, ears), "back on it");
+        panel.take_buzz();
+        press_down(&ctx, &mut panel, ears);
+        assert!(!buzzes(&mut panel, zap), "not while something is held");
     }
 }

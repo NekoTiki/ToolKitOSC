@@ -11,14 +11,16 @@ const MANIFEST: &str = r#"{
   ],
   "actions": [
     { "name": "/actions/wrist/in/click", "type": "boolean" },
-    { "name": "/actions/wrist/in/pointer", "type": "pose" }
+    { "name": "/actions/wrist/in/pointer", "type": "pose" },
+    { "name": "/actions/wrist/out/haptic", "type": "vibration" }
   ],
   "action_sets": [{ "name": "/actions/wrist", "usage": "leftright" }],
   "localization": [{
     "language_tag": "en_US",
     "/actions/wrist": "ToolKitOSC wrist panel",
     "/actions/wrist/in/click": "Press on the panel",
-    "/actions/wrist/in/pointer": "Point at the panel"
+    "/actions/wrist/in/pointer": "Point at the panel",
+    "/actions/wrist/out/haptic": "Buzz over what you can press"
   }]
 }"#;
 
@@ -27,12 +29,15 @@ fn bindings(controller_type: &str) -> String {
         format!(r#"{{ "path": "/user/hand/{side}/input/trigger", "mode": "trigger", "inputs": {{ "click": {{ "output": "/actions/wrist/in/click" }} }} }}"#)
     };
     let pose = |side: &str| format!(r#"{{ "output": "/actions/wrist/in/pointer", "path": "/user/hand/{side}/pose/tip" }}"#);
+    let haptic = |side: &str| format!(r#"{{ "output": "/actions/wrist/out/haptic", "path": "/user/hand/{side}/output/haptic" }}"#);
     format!(
-        r#"{{ "controller_type": "{controller_type}", "bindings": {{ "/actions/wrist": {{ "sources": [{}, {}], "poses": [{}, {}] }} }} }}"#,
+        r#"{{ "controller_type": "{controller_type}", "bindings": {{ "/actions/wrist": {{ "sources": [{}, {}], "poses": [{}, {}], "haptics": [{}, {}] }} }} }}"#,
         hand("left"),
         hand("right"),
         pose("left"),
-        pose("right")
+        pose("right"),
+        haptic("left"),
+        haptic("right")
     )
 }
 
@@ -57,5 +62,6 @@ mod tests {
         serde_json::from_str::<serde_json::Value>(MANIFEST).unwrap();
         let bindings: serde_json::Value = serde_json::from_str(&bindings("knuckles")).unwrap();
         assert_eq!(bindings.pointer("/bindings/~1actions~1wrist/poses/1/path").unwrap(), "/user/hand/right/pose/tip");
+        assert_eq!(bindings.pointer("/bindings/~1actions~1wrist/haptics/0/path").unwrap(), "/user/hand/left/output/haptic");
     }
 }

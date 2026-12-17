@@ -159,6 +159,9 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
         }
     }
     cx.mark(&tile.name, rect);
+    if usable {
+        cx.pressable(rect);
+    }
     let detail = |label: &str| widgets::text(ui, rect.left_bottom() + Vec2::new(14.0, -12.0), Align2::LEFT_BOTTOM, label, SMALL, if on { theme.fg } else { theme.muted }, rect.width() - 28.0);
     let corner = rect.right_top() + Vec2::new(-20.0, 21.0);
     // A hold lets go when the pointer slides off; a level keeps following it.

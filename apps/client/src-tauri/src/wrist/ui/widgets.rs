@@ -242,6 +242,7 @@ pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::
     bold(ui, rect.right_top() + Vec2::new(-14.0, 10.0), Align2::RIGHT_TOP, &show(shown), TEXT, cx.theme.fg, 100.0);
     track(ui, cx, rect, rect.bottom() - 22.0, f64::from((shown - least) / (most - least)));
     cx.mark(name, rect);
+    cx.pressable(rect);
     picked
 }
 
