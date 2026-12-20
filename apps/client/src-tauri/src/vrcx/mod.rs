@@ -12,6 +12,7 @@
 use std::path::PathBuf;
 
 pub mod commands;
+pub mod friends;
 
 #[cfg(target_os = "windows")]
 mod windows;

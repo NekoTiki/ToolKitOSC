@@ -48,6 +48,7 @@ export interface OverlayHud {
   toys: boolean
   leash: boolean
   warnings: boolean
+  location: boolean
 }
 
 export interface OverlaySettings {

@@ -94,6 +94,7 @@ fn rows(c: &Settings) -> Vec<Row> {
             switch(c, "Toys", "Each toy's level", |s| &mut s.hud.toys),
             switch(c, "Leash", "Who pulls, where and how hard", |s| &mut s.hud.leash),
             switch(c, "Warnings", "An add-on that needs you", |s| &mut s.hud.warnings),
+            switch(c, "Location", "Time in this instance, people and friends here", |s| &mut s.hud.location),
         ]);
     }
     let to = |s: &mut Settings, to| s.notify.to = to;

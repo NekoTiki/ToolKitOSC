@@ -196,7 +196,15 @@ pub struct State {
     pub toys: Vec<ToyRow>,
     pub batteries: Vec<Battery>,
     /// Someone pulls your leash, for the HUD.
-    pub leash: Option<Pull>
+    pub leash: Option<Pull>,
+    pub location: Option<Location>
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Location {
+    pub minutes: u64,
+    pub people: usize,
+    pub friends: Option<usize>
 }
 
 /// Who pulls your leash, how hard, and where it moves you.

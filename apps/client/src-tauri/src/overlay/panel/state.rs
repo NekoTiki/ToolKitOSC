@@ -35,6 +35,7 @@ pub fn build(app: &AppHandle) -> State {
         toys,
         batteries: toy_batteries(app),
         leash: pull(app),
+        location: crate::instance::current(),
         hud: settings.hud,
         notify: settings.notify
     }

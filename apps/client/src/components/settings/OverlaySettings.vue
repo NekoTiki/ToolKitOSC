@@ -4,6 +4,7 @@ import StatusLine from '@renderer/components/settings/StatusLine.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { useAddons } from '@renderer/composables/useAddons'
+import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import type { OverlayCorner, OverlayHud, OverlayNotify, OverlaySettings, OverlayStatus, OverlayTarget } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -13,6 +14,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 // unlike the chatbox.
 const { getAddon } = useAddons()
 const toast = useToast()
+const { openModal: confirm } = useAreYouSureModal()
 const settings = ref<OverlaySettings | null>(null)
 
 void api.overlaySettings().then((value) => (settings.value = value))
@@ -51,7 +53,7 @@ const FOLLOWS: { value: OverlayHud['follow']; label: string }[] = [
   { value: 'glued', label: 'Glued' }
 ]
 
-type HudElement = 'status' | 'viewers' | 'lastAction' | 'toys' | 'leash' | 'warnings'
+type HudElement = 'status' | 'viewers' | 'lastAction' | 'toys' | 'leash' | 'warnings' | 'location'
 
 const HUD_ELEMENTS: { key: HudElement; label: string; description: string }[] = [
   { key: 'status', label: 'Sharing or Stopped', description: 'Whether viewers can use your controls right now' },
@@ -59,7 +61,8 @@ const HUD_ELEMENTS: { key: HudElement; label: string; description: string }[] = 
   { key: 'lastAction', label: 'Last action', description: '"Sam set Lush to 60 %" for a few seconds, then it fades' },
   { key: 'toys', label: 'Toys', description: "Each toy's level, amber while touch drives it" },
   { key: 'leash', label: 'Leash', description: 'Who pulls, where and how hard. Only while someone pulls.' },
-  { key: 'warnings', label: 'Warnings', description: 'An add-on that needs you. Only while there is one.' }
+  { key: 'warnings', label: 'Warnings', description: 'An add-on that needs you. Only while there is one.' },
+  { key: 'location', label: 'Location', description: 'Time in this instance, how many people and friends are here' }
 ]
 
 const EVENTS: { key: Exclude<keyof OverlayNotify, 'to'>; label: string; description: string }[] = [
@@ -106,6 +109,24 @@ const toastsStatus = computed<StatusInfo | null>(() => {
 const slider = (value: number | number[] | undefined, fallback: number): number => (Array.isArray(value) ? value[0] : value) ?? fallback
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+
+const askVrcx = async (): Promise<void> => {
+  if ((await api.vrcxAvailable()) !== 'available' || (await api.vrcxGetReadData()) !== null) return
+  const allow = await confirm({
+    title: 'Permission to read VRCX data',
+    message:
+      'To count your **friends** in the instance, ToolKitOSC reads your friends list from VRCX on this PC. It only reads, and nothing leaves your PC. You can change this in Settings > Data.',
+    confirmText: 'Allow',
+    cancelText: 'Not now',
+    danger: false
+  })
+  await api.vrcxSetReadData(allow)
+}
+
+const toggleHud = (key: HudElement, on: boolean): void => {
+  change((s) => (s.hud[key] = on))
+  if (key === 'location' && on) void askVrcx()
+}
 
 const change = (edit: (settings: OverlaySettings) => void): void => {
   if (!settings.value) return
@@ -360,7 +381,7 @@ const sendTest = (): void => {
           :model-value="settings.hud[element.key]"
           :label="element.label"
           :description="element.description"
-          @update:model-value="change((s) => (s.hud[element.key] = !!$event))"
+          @update:model-value="toggleHud(element.key, !!$event)"
         />
       </FormSection>
     </div>

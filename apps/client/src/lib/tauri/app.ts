@@ -19,6 +19,8 @@ export const appApi = {
   vrcxAvailable: (): Promise<IntegrationAvailability> => invoke('vrcx_available'),
   vrcxSetAutoLaunch: (enable: boolean): Promise<void> => invoke('vrcx_set_auto_launch', { enable }),
   vrcxGetAutoLaunch: (): Promise<boolean> => invoke('vrcx_get_auto_launch'),
+  vrcxGetReadData: (): Promise<boolean | null> => invoke('vrcx_get_read_data'),
+  vrcxSetReadData: (allow: boolean): Promise<void> => invoke('vrcx_set_read_data', { allow }),
   setMinimizeToTray: (enabled: boolean): void => {
     void invoke('set_minimize_to_tray', { enabled })
   },

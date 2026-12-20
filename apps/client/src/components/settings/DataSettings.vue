@@ -7,7 +7,9 @@ import { useLiveQuery } from '@renderer/composables/useLiveQuery'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
 import { db } from '@renderer/db/commands.db'
-import type { Ban } from '@renderer/lib/tauri-bridge'
+import type { Ban, IntegrationAvailability } from '@renderer/lib/tauri-bridge'
+import { api } from '@renderer/lib/tauri-bridge'
+import { ref } from 'vue'
 
 // Local data this app keeps: the activity log (and how long), known viewers, and bans - which
 // used to be reachable only one viewer at a time from the clients list.
@@ -57,10 +59,34 @@ const doUnban = async (ban: Ban): Promise<void> => {
   if (ok) await unban(ban)
 }
 
+const vrcxAvailability = ref<IntegrationAvailability>('unsupported')
+const vrcxReadData = ref(false)
+
+void api.vrcxAvailable().then((value) => (vrcxAvailability.value = value))
+void api.vrcxGetReadData().then((value) => (vrcxReadData.value = value === true))
+
+const setVrcxReadData = async (allow: boolean): Promise<void> => {
+  vrcxReadData.value = allow
+  await api.vrcxSetReadData(allow).catch((error) => toast.add({ title: 'Could not save the VRCX permission', description: String(error), color: 'error' }))
+}
+
 const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 </script>
 
 <template>
+  <FormSection
+    v-if="vrcxAvailability !== 'unsupported'"
+    title="VRCX"
+  >
+    <USwitch
+      :model-value="vrcxReadData"
+      :disabled="vrcxAvailability !== 'available'"
+      label="Read VRCX data"
+      :description="vrcxAvailability === 'available' ? 'Lets the HUD count friends in your instance. Read only, it stays on this PC.' : 'VRCX isn\'t installed'"
+      @update:model-value="setVrcxReadData(!!$event)"
+    />
+  </FormSection>
+
   <FormSection title="Activity log">
     <UFormField
       label="Keep activity for"

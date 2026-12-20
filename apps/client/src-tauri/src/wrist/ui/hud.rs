@@ -7,11 +7,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Rounding, Sense, Stroke, Ui, UiBuilder, Vec2};
 
-use super::theme::{Theme, BOLD, TILE_ROUND};
+use super::theme::{icon, Theme, BOLD, TILE_ROUND};
 use super::{widgets, Cx, Touch};
 use crate::addons::State as Status;
 use crate::overlay::model::Corner;
-use crate::wrist::protocol::{Entry, State, ToApp, ToyRow};
+use crate::wrist::protocol::{Entry, Location, State, ToApp, ToyRow};
 
 /// The HUD's layout size in points, enough for everything at once. The cards take what they need
 /// of it, from its corner; the rest stays clear.
@@ -93,6 +93,9 @@ impl Hud {
         if hud.status || hud.viewers {
             rows.push((ROW, 1.0, Row::Status));
         }
+        if let Some(location) = state.location.as_ref().filter(|_| hud.location) {
+            rows.push((ROW, 1.0, Row::Location(location)));
+        }
         if let Some(entry) = state.activity.first().filter(|_| hud.last_action) {
             let age = Duration::from_millis(now_ms().saturating_sub(entry.at));
             if age < LAST_FOR + FADE {
@@ -129,6 +132,7 @@ enum Row<'a> {
     /// Sharing or Stopped, and the viewers.
     Status,
     Last(&'a Entry, f32),
+    Location(&'a Location),
     Leash,
     Toys(&'a [ToyRow]),
     /// An add-on's name and status, and whether it's an error.
@@ -163,6 +167,16 @@ impl Row<'_> {
                 let track = Rect::from_min_max(Pos2::new(room.left() + 6.0, room.bottom() + PAD.y - 2.0), Pos2::new(room.right() - 6.0, room.bottom() + PAD.y));
                 ui.painter().rect_filled(track, Rounding::ZERO, theme.line);
                 ui.painter().rect_filled(track.with_max_x(track.left() + track.width() * left), Rounding::same(1.0), theme.secondary);
+            }
+            Row::Location(location) => {
+                let pin = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover()).0;
+                ui.painter().circle_filled(pin.center(), 14.0, theme.secondary.gamma_multiply(0.18));
+                widgets::icon(ui, pin.center(), icon::PIN, 15.0, theme.secondary);
+                label(ui, &time_here(location.minutes), TEXT, theme.fg, true, 90.0);
+                count(ui, theme, icon::USERS, location.people);
+                if let Some(friends) = location.friends {
+                    count(ui, theme, icon::FRIEND, friends);
+                }
             }
             Row::Leash => {
                 let Some(pull) = &state.leash else { return };
@@ -219,6 +233,20 @@ fn label(ui: &mut Ui, text: &str, size: f32, color: Color32, bold: bool, max: f3
     let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Truncate), max, FontId::new(size, family));
     let rect = ui.allocate_exact_size(galley.size(), Sense::hover()).0;
     ui.painter().galley(rect.min, galley, color);
+}
+
+fn time_here(minutes: u64) -> String {
+    match minutes {
+        0..60 => format!("{minutes} min"),
+        _ => format!("{} h {:02}", minutes / 60, minutes % 60)
+    }
+}
+
+fn count(ui: &mut Ui, theme: &Theme, symbol: &str, count: usize) {
+    let rect = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover()).0;
+    widgets::icon(ui, rect.center(), symbol, 14.0, theme.muted);
+    ui.add_space(4.0 - GAP);
+    label(ui, &count.to_string(), TEXT, theme.fg, true, 40.0);
 }
 
 fn who_did(ui: &mut Ui, theme: &Theme, who: &str, what: &str, max: f32) {
@@ -330,6 +358,19 @@ mod tests {
         let bounds = draw(&mut hud).iter().fold(Rect::NOTHING, |all, rect| all.union(*rect));
         assert!(bounds.right() > HUD_SIZE.x - 2.0 && bounds.top() < 2.0, "{bounds:?}");
         assert!(bounds.height() > ROW * 2.0, "{bounds:?}");
+    }
+
+    #[test]
+    fn the_location_shows_only_when_on_and_in_an_instance() {
+        let mut hud = Hud::default();
+        hud.state.hud = crate::overlay::model::HudSettings { status: false, viewers: false, last_action: false, warnings: false, ..Default::default() };
+        hud.state.location = Some(Location { minutes: 75, people: 8, friends: Some(3) });
+        assert!(draw(&mut hud).is_empty());
+        hud.state.hud.location = true;
+        assert!(!draw(&mut hud).is_empty());
+        hud.state.location = None;
+        assert!(draw(&mut hud).is_empty());
+        assert_eq!((time_here(0), time_here(59), time_here(75)), ("0 min".to_string(), "59 min".to_string(), "1 h 15".to_string()));
     }
 
     #[test]

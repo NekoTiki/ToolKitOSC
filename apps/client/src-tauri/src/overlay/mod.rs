@@ -134,6 +134,14 @@ pub fn viewers_changed(app: &AppHandle) {
     panel::refresh(app);
 }
 
+pub fn location_changed(app: &AppHandle) {
+    panel::refresh(app);
+}
+
+pub fn hud_settings(app: &AppHandle) -> model::HudSettings {
+    store::get(app).hud
+}
+
 /// Stop everything's state, every time the webview says it; toasts only on a change.
 pub fn paused(app: &AppHandle, paused: bool) {
     let before = overlay(app).paused.lock().unwrap().replace(paused);
