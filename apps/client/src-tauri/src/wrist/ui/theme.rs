@@ -33,10 +33,10 @@ impl Theme {
     pub fn new(colors: &protocol::Theme) -> Self {
         let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
         Self {
-            bg: Color32::from_rgba_unmultiplied(18, 24, 40, 232),
-            base: Color32::from_rgb(18, 24, 40),
+            bg: Color32::from_rgba_unmultiplied(10, 13, 24, 232),
+            base: Color32::from_rgb(10, 13, 24),
             glass: protocol::State::default().panel.opacity,
-            well: Color32::from_black_alpha(72),
+            well: Color32::from_black_alpha(110),
             line: white(28),
             raised: white(26),
             sheen: [white(34), white(5)],
