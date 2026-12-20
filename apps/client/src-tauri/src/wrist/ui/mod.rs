@@ -51,6 +51,8 @@ struct Touch {
     pointer: Option<Pos2>,
     over: Option<Rect>,
     over_clip: Option<Rect>,
+    sliders: Vec<Rect>,
+    last_sliders: Vec<Rect>,
     last_over: Option<Rect>,
     buzz: bool,
     /// A press that ended this frame: where it began and where it ended.
@@ -121,6 +123,14 @@ impl Cx<'_> {
 
     pub fn scrolling(&self) -> bool {
         self.touch.scrolled
+    }
+
+    pub fn slider(&mut self, rect: Rect) {
+        self.touch.sliders.push(self.clip.map_or(rect, |clip| clip.intersect(rect)));
+    }
+
+    pub fn sliding(&self) -> bool {
+        self.touch.origin.is_some_and(|origin| self.touch.last_sliders.iter().any(|rect| rect.contains(origin)))
     }
 
     /// Where the pointer holds down a press that began on `rect`, so a hold or a drag never picks
@@ -268,6 +278,7 @@ impl Panel {
         });
         touch.pointer = ctx.input(|i| i.pointer.hover_pos());
         touch.over = None;
+        touch.last_sliders = std::mem::take(&mut touch.sliders);
         let mut cx = Cx { theme, actions: Vec::new(), floating: *floating, place: None, again: false, clip: None, touch };
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
             let below = |above: Rect, height: f32| Rect::from_min_size(above.left_bottom() + Vec2::new(0.0, SPACE), Vec2::new(PANE.x, height));
@@ -477,7 +488,7 @@ mod tests {
     fn scroll_to(ctx: &egui::Context, panel: &mut Panel, label: &str) {
         let bottom = PANE.y - MARGIN;
         while find(ctx, panel, label).bottom() > bottom {
-            let from = Pos2::new(PANE.x / 2.0, bottom - 30.0);
+            let from = Pos2::new(PANE.x - MARGIN - 4.0, bottom - 30.0);
             assert!(press_down(ctx, panel, from).is_empty());
             for step in 1..=4 {
                 assert!(frame(ctx, panel, vec![egui::Event::PointerMoved(from - Vec2::new(0.0, 50.0 * step as f32))]).is_empty());
@@ -506,6 +517,20 @@ mod tests {
         assert_eq!(find(&ctx, &mut panel, "Panel size").top(), before.top() - 100.0);
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(Pos2::new(PANE.x / 2.0, PANE.y + 30.0)), wheel(100.0)]);
         assert_eq!(find(&ctx, &mut panel, "Panel size").top(), before.top() - 100.0, "only while pointing at it");
+    }
+
+    #[test]
+    fn a_slider_dragged_up_and_down_doesnt_scroll_the_list() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        let size = find(&ctx, &mut panel, "Panel size");
+        let fader = find(&ctx, &mut panel, "Panel opacity");
+        press_down(&ctx, &mut panel, fader.center());
+        for step in 1..=4 {
+            frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(fader.left_center() + Vec2::new(2.0, -40.0 * step as f32))]);
+        }
+        assert_eq!(frame(&ctx, &mut panel, vec![button(fader.left_center() + Vec2::new(2.0, -160.0), false)]), settings(&panel, |s| s.panel.opacity = 0.3));
+        assert_eq!(find(&ctx, &mut panel, "Panel size"), size);
     }
 
     #[test]

@@ -220,7 +220,7 @@ const sendTest = (): void => {
           <USwitch
             :model-value="settings.panel.movable"
             label="Move the panel"
-            description="Point at the panel and hold grip to move it. Let go near your wrist and it stays on your wrist at that spot; let go farther away and it stays in the room. The stick pushes it away or pulls it closer while you hold it. It stays where you left it next time."
+            description="Point at the panel and hold grip to move it. Let go near your wrist and it stays on your wrist at that spot; let go farther away and it stays in the room. The stick pushes it away or pulls it closer while you hold it. It stays where you left it next time. Turning this off stops moving, and keeps it where it is."
             @update:model-value="change((s) => (s.panel.movable = !!$event))"
           />
         </template>

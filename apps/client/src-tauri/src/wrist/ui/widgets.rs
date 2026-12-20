@@ -313,6 +313,7 @@ pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::
     track(ui, cx, rect, rect.bottom() - 22.0, f64::from((shown - least) / (most - least).max(f32::EPSILON)));
     cx.mark(name, rect);
     cx.pressable(rect);
+    cx.slider(rect);
     picked
 }
 
@@ -350,7 +351,7 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
     let area = take(ui, ui.available_width(), ui.available_height());
     let content = items.iter().map(|item| height(item) + LIST_GAP).sum::<f32>() - LIST_GAP;
     let max = (content - area.height()).max(0.0);
-    match cx.held(ui, area, false).filter(|_| max > 0.0) {
+    match cx.held(ui, area, false).filter(|_| max > 0.0 && !cx.sliding()) {
         Some(pos) => {
             let (from, offset) = *scroll.grab.get_or_insert((pos.y, scroll.offset));
             scroll.dragging |= (pos.y - from).abs() > SCROLL_SLOP;

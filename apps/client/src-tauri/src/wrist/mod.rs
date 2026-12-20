@@ -502,8 +502,8 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                     settings = state.panel.clone();
                     if !restored {
                         restored = true;
-                        floating = settings.floating_at.filter(|_| settings.movable).map(|m| Matrix34 { m });
-                        on_wrist = settings.wrist_at.filter(|_| settings.movable).map(|m| Matrix34 { m });
+                        floating = settings.floating_at.map(|m| Matrix34 { m });
+                        on_wrist = settings.wrist_at.map(|m| Matrix34 { m });
                         hand_was = settings.hand;
                         saved = (floating, on_wrist);
                     }
@@ -568,8 +568,6 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
             None => {}
         }
         if !settings.movable {
-            floating = None;
-            on_wrist = None;
             grab = None;
         }
         let grips = [vr.grab(actions, true), vr.grab(actions, false)];
@@ -594,7 +592,7 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                 }
             }
         }
-        if settings.movable && grab.is_none() && (floating, on_wrist) != saved {
+        if grab.is_none() && (floating, on_wrist) != saved {
             saved = (floating, on_wrist);
             let _ = link.actions.send(protocol::ToApp::Placed { at: floating.map(|at| at.m), wrist_at: on_wrist.map(|at| at.m) });
         }

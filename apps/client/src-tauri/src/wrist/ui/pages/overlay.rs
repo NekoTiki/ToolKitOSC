@@ -67,7 +67,7 @@ fn rows(c: &Settings) -> Vec<Row> {
         Row::Fader("Panel opacity", c.panel.opacity, PANEL_OPACITY, 0.05, percent, |s, share| s.panel.opacity = share),
         Row::Fader("Show when looking within", c.panel.show_within_deg, 15.0..=60.0, 5.0, |deg| format!("{deg:.0}°"), |s, deg| s.panel.show_within_deg = deg),
         switch(c, "Controller and tracker batteries", "Shown with your toys' batteries", |s| &mut s.panel.vr_batteries),
-        switch(c, "Move the panel", "Point at it and hold grip", |s| &mut s.panel.movable),
+        switch(c, "Move the panel", "Point at it and hold grip. Off keeps it where it is", |s| &mut s.panel.movable),
         Row::Section("HUD"),
         switch(c, "HUD", "A small display in a corner of your view", |s| &mut s.hud.enabled),
     ];
@@ -127,14 +127,11 @@ impl Page for Overlay {
 
     fn show(&mut self, ui: &mut Ui, state: &State, cx: &mut Cx) {
         widgets::header(ui, cx, "Overlay", "", |ui, cx| {
-            if !state.panel.movable {
-                return;
-            }
-            if widgets::icon_button(ui, cx, "Bring it here", "", "Bring it here", 160.0) {
+            if state.panel.movable && widgets::icon_button(ui, cx, "Bring it here", "", "Bring it here", 160.0) {
                 cx.place = Some(Place::Here);
             }
             let back = if cx.floating { "Back to wrist" } else { "Reset on wrist" };
-            if widgets::icon_button(ui, cx, back, "", back, 160.0) {
+            if (state.panel.movable || cx.floating) && widgets::icon_button(ui, cx, back, "", back, 160.0) {
                 cx.place = Some(Place::Wrist);
             }
         });
