@@ -36,7 +36,8 @@ pub fn build(app: &AppHandle) -> State {
         toys,
         batteries: toy_batteries(app),
         leash: pull(app),
-        hud: settings.hud
+        hud: settings.hud,
+        notify: settings.notify
     }
 }
 

@@ -119,6 +119,10 @@ impl Cx<'_> {
         self.touch.scrolled = true;
     }
 
+    pub fn scrolling(&self) -> bool {
+        self.touch.scrolled
+    }
+
     /// Where the pointer holds down a press that began on `rect`, so a hold or a drag never picks
     /// up a press from somewhere else. With `inside`, only while it's still on `rect`: sliding off
     /// a hold lets go of it, while a drag goes on wherever the pointer goes.
@@ -464,13 +468,43 @@ mod tests {
         assert_eq!(press(&ctx, &mut panel, "Launch"), vec![ToApp::LaunchIntiface]);
     }
 
+    fn settings(panel: &Panel, edit: impl FnOnce(&mut State)) -> Vec<ToApp> {
+        let mut state = panel.state.clone();
+        edit(&mut state);
+        vec![ToApp::Settings { panel: state.panel, hud: state.hud, notify: state.notify }]
+    }
+
+    fn scroll_to(ctx: &egui::Context, panel: &mut Panel, label: &str) {
+        let bottom = PANE.y - MARGIN;
+        while find(ctx, panel, label).bottom() > bottom {
+            let from = Pos2::new(PANE.x / 2.0, bottom - 30.0);
+            assert!(press_down(ctx, panel, from).is_empty());
+            for step in 1..=4 {
+                assert!(frame(ctx, panel, vec![egui::Event::PointerMoved(from - Vec2::new(0.0, 50.0 * step as f32))]).is_empty());
+            }
+            assert!(frame(ctx, panel, vec![button(from - Vec2::new(0.0, 200.0), false)]).is_empty(), "scrolling presses nothing");
+        }
+    }
+
     #[test]
     fn the_overlay_page_shows_and_hides_the_hud() {
         let ctx = context();
         let mut panel = on_page("Overlay");
-        assert_eq!(press(&ctx, &mut panel, "HUD"), vec![ToApp::Hud { on: true }]);
+        scroll_to(&ctx, &mut panel, "HUD");
+        assert_eq!(press(&ctx, &mut panel, "HUD"), settings(&panel, |s| s.hud.enabled = true));
         panel.state.hud.enabled = true;
-        assert_eq!(press(&ctx, &mut panel, "HUD"), vec![ToApp::Hud { on: false }]);
+        assert_eq!(press(&ctx, &mut panel, "HUD"), settings(&panel, |s| s.hud.enabled = false));
+    }
+
+    #[test]
+    fn every_setting_is_on_the_overlay_page() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        panel.state.hud.enabled = true;
+        scroll_to(&ctx, &mut panel, "Off");
+        assert_eq!(press(&ctx, &mut panel, "Off"), settings(&panel, |s| s.notify.to = crate::overlay::model::Target::Off));
+        scroll_to(&ctx, &mut panel, "Send a test toast");
+        assert_eq!(press(&ctx, &mut panel, "Send a test toast"), vec![ToApp::TestToast]);
     }
 
     #[test]
@@ -478,9 +512,10 @@ mod tests {
         let ctx = context();
         let mut panel = on_page("Overlay");
         let switch = "Controller and tracker batteries";
-        assert_eq!(press(&ctx, &mut panel, switch), vec![ToApp::Panel { width_cm: None, opacity: None, vr_batteries: Some(true) }]);
+        scroll_to(&ctx, &mut panel, switch);
+        assert_eq!(press(&ctx, &mut panel, switch), settings(&panel, |s| s.panel.vr_batteries = true));
         panel.state.panel.vr_batteries = true;
-        assert_eq!(press(&ctx, &mut panel, switch), vec![ToApp::Panel { width_cm: None, opacity: None, vr_batteries: Some(false) }]);
+        assert_eq!(press(&ctx, &mut panel, switch), settings(&panel, |s| s.panel.vr_batteries = false));
     }
 
     #[test]
@@ -491,14 +526,14 @@ mod tests {
         assert!(press_down(&ctx, &mut panel, fader.center()).is_empty());
         let end = fader.right_center() - Vec2::new(2.0, 0.0);
         assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(end)]).is_empty(), "nothing while it's dragged");
-        assert_eq!(frame(&ctx, &mut panel, vec![button(end, false)]), vec![ToApp::Panel { width_cm: Some(45.0), opacity: None, vr_batteries: None }]);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(end, false)]), settings(&panel, |s| s.panel.dock_width_cm = 45.0));
         assert!(frame(&ctx, &mut panel, Vec::new()).is_empty());
 
         let fader = find(&ctx, &mut panel, "Panel opacity");
         press_down(&ctx, &mut panel, fader.center());
         let start = fader.left_center() + Vec2::new(2.0, 0.0);
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start)]);
-        assert_eq!(frame(&ctx, &mut panel, vec![button(start, false)]), vec![ToApp::Panel { width_cm: None, opacity: Some(0.3), vr_batteries: None }]);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(start, false)]), settings(&panel, |s| s.panel.opacity = 0.3));
     }
 
     #[test]

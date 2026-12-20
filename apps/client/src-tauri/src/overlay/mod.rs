@@ -193,20 +193,22 @@ pub fn set_hud(app: &AppHandle, on: bool) {
     }
 }
 
-pub fn set_panel(app: &AppHandle, width_cm: Option<f32>, opacity: Option<f32>, vr_batteries: Option<bool>) {
+pub fn set_settings(app: &AppHandle, panel: &model::PanelSettings, hud: &model::HudSettings, notify: &model::NotifySettings) {
     let within = |value: f32, range: std::ops::RangeInclusive<f32>| value.clamp(*range.start(), *range.end());
     let changed = store::with(app, |settings| {
-        let before = settings.panel.clone();
-        if let Some(width) = width_cm {
-            settings.panel.dock_width_cm = within(width, model::PANEL_WIDTH_CM);
-        }
-        if let Some(opacity) = opacity {
-            settings.panel.opacity = within(opacity, model::PANEL_OPACITY);
-        }
-        if let Some(on) = vr_batteries {
-            settings.panel.vr_batteries = on;
-        }
-        let changed = settings.panel != before;
+        let before = (settings.panel.clone(), settings.hud.clone(), settings.notify.clone());
+        let wrist_at = if panel.hand == settings.panel.hand { settings.panel.wrist_at } else { None };
+        settings.panel = model::PanelSettings {
+            enabled: settings.panel.enabled,
+            dock_width_cm: within(panel.dock_width_cm, model::PANEL_WIDTH_CM),
+            opacity: within(panel.opacity, model::PANEL_OPACITY),
+            floating_at: settings.panel.floating_at,
+            wrist_at,
+            ..panel.clone()
+        };
+        settings.hud = hud.clone();
+        settings.notify = notify.clone();
+        let changed = (&settings.panel, &settings.hud, &settings.notify) != (&before.0, &before.1, &before.2);
         (changed, changed)
     });
     if changed {

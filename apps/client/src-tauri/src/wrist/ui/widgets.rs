@@ -298,13 +298,13 @@ pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::
     let rect = take(ui, ui.available_width(), FADER_HEIGHT);
     let (least, most) = (*range.start(), *range.end());
     let at = |level: f64| ((least + (most - least) * level as f32) / step).round() * step;
-    let held = cx.held(ui, rect, false).map(|pos| track_level(rect, pos.x));
+    let held = cx.held(ui, rect, false).filter(|_| !cx.scrolling()).map(|pos| track_level(rect, pos.x));
     let picked = match held {
         Some(level) => {
             cx.drag(name, level, 0.0);
             None
         }
-        None => cx.dropped(name).map(at)
+        None => cx.dropped(name).filter(|_| !cx.scrolling()).map(at)
     };
     let shown = held.map(at).or(picked).unwrap_or(value);
     well(ui, cx.theme, rect);
