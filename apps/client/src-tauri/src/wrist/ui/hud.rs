@@ -159,7 +159,6 @@ fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, right: bool, alpha: f32
     let left = if right { HUD_SIZE.x - EDGE - width } else { EDGE };
     let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, height));
     ui.painter().rect_filled(rect, Rounding::same(ROUND), cx.theme.bg.gamma_multiply(alpha));
-    ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(ROUND), Stroke::new(1.0_f32, cx.theme.line.gamma_multiply(alpha)));
     let mut inner = line(ui, rect.shrink2(PAD), UiBuilder::new());
     add(&mut inner, cx);
 }

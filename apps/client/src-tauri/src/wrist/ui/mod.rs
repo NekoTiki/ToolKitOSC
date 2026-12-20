@@ -50,6 +50,7 @@ struct Touch {
     scrolled: bool,
     pointer: Option<Pos2>,
     over: Option<Rect>,
+    over_clip: Option<Rect>,
     last_over: Option<Rect>,
     buzz: bool,
     /// A press that ended this frame: where it began and where it ended.
@@ -109,6 +110,7 @@ impl Cx<'_> {
     pub fn pressable(&mut self, rect: Rect) {
         if self.touch.pointer.is_some_and(|pos| rect.contains(pos) && self.clip.map_or(true, |clip| clip.contains(pos))) {
             self.touch.over = Some(rect);
+            self.touch.over_clip = self.clip;
         }
     }
 
@@ -286,6 +288,11 @@ impl Panel {
             pages[*page].show(&mut ui, state, &mut cx);
             let down = ui.input(|i| i.pointer.primary_down());
             let over = cx.touch.over;
+            if let Some(rect) = over {
+                let round = if rect.width() > PANE.x - 2.0 * MARGIN { PANE_ROUND } else { TILE_ROUND.min(rect.height() / 2.0) };
+                let clip = cx.touch.over_clip.map_or(Rect::EVERYTHING, |clip| clip.expand(4.0));
+                ui.painter().with_clip_rect(clip).rect_stroke(rect.expand(2.0), Rounding::same(round + 2.0), Stroke::new(2.5_f32, cx.theme.primary));
+            }
             cx.touch.buzz |= over.is_some() && over != cx.touch.last_over && !down;
             cx.touch.last_over = over;
             // Nothing held any more: a hold or a drag ends.
@@ -325,9 +332,7 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     }
 
     let fill = theme.stop.gamma_multiply(if widgets::hovered(ui, stop) { 0.6 } else { 0.38 });
-    ui.painter().rect_filled(stop, Rounding::same(TILE_ROUND), theme.base);
     ui.painter().rect_filled(stop, Rounding::same(TILE_ROUND), fill);
-    ui.painter().rect_stroke(stop.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, theme.stop));
     ui.painter().rect_filled(Rect::from_center_size(stop.left_center() + Vec2::new(27.0, 0.0), Vec2::splat(14.0)), Rounding::same(3.5), theme.fg);
     widgets::bold(ui, stop.left_center() + Vec2::new(44.0, 0.0), Align2::LEFT_CENTER, "Stop", 16.0, theme.fg, f32::INFINITY);
     cx.mark("STOP", stop);
@@ -350,9 +355,7 @@ fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     let watching = state.home.watching.to_string();
     let (label_width, count_width) = (widgets::bold_width(ui, label, 14.0), widgets::bold_width(ui, &watching, 16.0));
     let pill = inner.with_max_x(inner.left() + 34.0 + label_width + 8.0 + count_width + 18.0);
-    ui.painter().rect_filled(pill, Rounding::same(TILE_ROUND), theme.base);
     ui.painter().rect_filled(pill, Rounding::same(TILE_ROUND), color.gamma_multiply(0.16));
-    ui.painter().rect_stroke(pill.shrink(0.5), Rounding::same(TILE_ROUND), Stroke::new(1.0_f32, color.gamma_multiply(0.6)));
     ui.painter().circle_filled(pill.left_center() + Vec2::new(20.0, 0.0), 4.5, color);
     widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
     widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
@@ -379,12 +382,10 @@ fn resume(ui: &egui::Ui, cx: &mut Cx, card: Rect) {
     if done {
         cx.actions.push(ToApp::Resume);
     }
-    ui.painter().rect_filled(card, Rounding::same(PANE_ROUND), theme.base);
     ui.painter().rect_filled(card, Rounding::same(PANE_ROUND), theme.stop.gamma_multiply(0.16));
     let mut fill = card;
     fill.set_width(card.width() * progress);
     ui.painter().with_clip_rect(fill).rect_filled(card, Rounding::same(PANE_ROUND), theme.ok.gamma_multiply(0.45));
-    ui.painter().rect_stroke(card.shrink(0.75), Rounding::same(PANE_ROUND), Stroke::new(1.5_f32, if held { theme.ok } else { theme.stop }));
     widgets::text(ui, card.center() - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, "Stopped · hold to resume", 17.0, theme.fg, card.width() - 24.0);
     widgets::text(ui, card.center() + Vec2::new(0.0, 13.0), Align2::CENTER_CENTER, "Viewers can't use your controls", 12.5, theme.muted, card.width() - 24.0);
     cx.mark("Resume", card);
@@ -725,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn low_opacity_only_thins_the_glass() {
+    fn low_opacity_thins_the_glass_and_the_colors() {
         let ctx = context();
         let mut panel = on_page("Controls");
         let mut state = State::default();
@@ -743,9 +744,11 @@ mod tests {
         raster.draw(&primitives, 1.0, &mut pixels, width, height);
         let alpha = |pos: Pos2| pixels[pos.y as usize * width + pos.x as usize][3];
         let of = |name: &str| panel.touch.rects.iter().find(|(label, _)| label == name).unwrap().1;
-        assert!(alpha(of("Ears").center()) > 0.99);
-        assert!(alpha(of("STOP").center_top() + Vec2::new(0.0, 6.0)) > 0.99);
-        assert!(alpha(Pos2::new(PANE.x / 2.0, PANE.y - 8.0)) < 0.5);
+        let glass = alpha(Pos2::new(PANE.x / 2.0, PANE.y - 8.0));
+        let lit = alpha(of("Ears").left_top() + Vec2::new(8.0, 30.0));
+        assert!(glass < 0.5);
+        assert!(lit > glass && lit < 0.8, "{lit}");
+        assert!(alpha(of("STOP").center_top() + Vec2::new(0.0, 6.0)) < 0.8);
     }
 
     #[test]
