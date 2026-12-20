@@ -1,7 +1,8 @@
 //! The HUD: a few small cards in a corner of your view, one per thing it shows (see
 //! `crate::overlay::model::HudSettings`), stacked toward that corner and each as wide as what's on
 //! it. Display only: nothing on it is pressed.
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::collections::HashMap;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Rounding, Sense, Stroke, Ui, UiBuilder, Vec2};
@@ -29,15 +30,48 @@ const PAD: Vec2 = Vec2::new(10.0, 5.0);
 const LAST_FOR: Duration = Duration::from_secs(6);
 const FADE: Duration = Duration::from_secs(1);
 const MAX_TOYS: usize = 4;
+const EASE_PER_SECOND: f64 = 14.0;
+const SETTLED: f64 = 0.002;
+const NAME_WIDTH: f32 = 160.0;
 const MAX_WARNINGS: usize = 2;
 
 #[derive(Default)]
 pub struct Hud {
     state: State,
-    theme: Theme
+    theme: Theme,
+    shown: HashMap<String, f64>,
+    last_frame: Option<Instant>
 }
 
 impl Hud {
+    fn ease_toys(&mut self) -> (Vec<ToyRow>, bool) {
+        let now = Instant::now();
+        let elapsed = self.last_frame.map_or(1.0 / 60.0, |last| now.duration_since(last).as_secs_f64());
+        self.last_frame = Some(now);
+        let keep = (-elapsed * EASE_PER_SECOND).exp();
+        let mut easing = false;
+        let toys = self
+            .state
+            .toys
+            .iter()
+            .map(|toy| {
+                let shown = self.shown.entry(toy.name.clone()).or_insert(toy.level);
+                *shown = toy.level + (*shown - toy.level) * keep;
+                if (*shown - toy.level).abs() < SETTLED {
+                    *shown = toy.level;
+                } else {
+                    easing = true;
+                }
+                ToyRow { level: *shown, ..toy.clone() }
+            })
+            .collect();
+        self.shown.retain(|name, _| self.state.toys.iter().any(|toy| &toy.name == name));
+        if !easing {
+            self.last_frame = None;
+        }
+        (toys, easing)
+    }
+
     pub fn set_state(&mut self, state: State) {
         if state.theme != self.state.theme {
             self.theme = Theme::new(&state.theme);
@@ -48,8 +82,9 @@ impl Hud {
     /// Draws the HUD. Returns nothing pressed, and whether to draw again soon (the last action is
     /// fading).
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
+        let (toys, easing) = self.ease_toys();
         let mut touch = Touch::default();
-        let mut cx = Cx { theme: &self.theme, actions: Vec::new(), floating: false, place: None, again: false, clip: None, touch: &mut touch };
+        let mut cx = Cx { theme: &self.theme, actions: Vec::new(), floating: false, place: None, again: easing, clip: None, touch: &mut touch };
         let (state, hud) = (&self.state, &self.state.hud);
         let right = matches!(hud.corner, Corner::BottomRight | Corner::TopRight);
         let bottom = matches!(hud.corner, Corner::BottomLeft | Corner::BottomRight);
@@ -71,7 +106,7 @@ impl Hud {
             rows.push((ROW, 1.0, Row::Leash));
         }
         if hud.toys && !state.toys.is_empty() {
-            rows.push((TOYS_ROW, 1.0, Row::Toys));
+            rows.push((TOYS_ROW, 1.0, Row::Toys(&toys)));
         }
         if hud.warnings {
             let warnings = state.addons.iter().filter(|addon| matches!(addon.state, Status::Warn | Status::Error));
@@ -95,7 +130,7 @@ enum Row<'a> {
     Status,
     Last(&'a Entry, f32),
     Leash,
-    Toys,
+    Toys(&'a [ToyRow]),
     /// An add-on's name and status, and whether it's an error.
     Warning(&'a str, &'a str, bool)
 }
@@ -140,8 +175,8 @@ impl Row<'_> {
                     widgets::bar(ui, cx, rect, pull.stretch, theme.secondary);
                 }
             }
-            Row::Toys => {
-                for toy in state.toys.iter().take(MAX_TOYS) {
+            Row::Toys(toys) => {
+                for toy in toys.iter().take(MAX_TOYS) {
                     toy_ring(ui, cx, toy);
                 }
             }
@@ -251,10 +286,10 @@ fn toy_ring(ui: &mut Ui, cx: &mut Cx, toy: &ToyRow) {
         (false, false, true) => ("Running", theme.muted),
         (false, false, false) => ("Idle", theme.muted)
     };
-    let width = widgets::bold_width(ui, &toy.name, 12.5).min(70.0).max(widgets::bold_width(ui, sub, 11.0));
+    let width = widgets::bold_width(ui, &toy.name, 12.5).min(NAME_WIDTH).max(widgets::bold_width(ui, sub, 11.0));
     let names = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::hover()).0;
-    widgets::bold(ui, names.left_center() + Vec2::new(0.0, 1.0), Align2::LEFT_BOTTOM, &toy.name, 12.5, theme.fg, 70.0);
-    widgets::text(ui, names.left_center() + Vec2::new(0.0, 1.0), Align2::LEFT_TOP, sub, 11.0, sub_color, 70.0);
+    widgets::bold(ui, names.left_center() + Vec2::new(0.0, 1.0), Align2::LEFT_BOTTOM, &toy.name, 12.5, theme.fg, NAME_WIDTH);
+    widgets::text(ui, names.left_center() + Vec2::new(0.0, 1.0), Align2::LEFT_TOP, sub, 11.0, sub_color, NAME_WIDTH);
 }
 
 fn now_ms() -> u64 {
@@ -295,6 +330,18 @@ mod tests {
         let bounds = draw(&mut hud).iter().fold(Rect::NOTHING, |all, rect| all.union(*rect));
         assert!(bounds.right() > HUD_SIZE.x - 2.0 && bounds.top() < 2.0, "{bounds:?}");
         assert!(bounds.height() > ROW * 2.0, "{bounds:?}");
+    }
+
+    #[test]
+    fn a_toy_ring_glides_to_a_new_power() {
+        let mut hud = Hud::default();
+        hud.state.toys = vec![ToyRow { name: "Lush".into(), level: 0.0, touched: false, battery: None }];
+        assert_eq!(hud.ease_toys(), (hud.state.toys.clone(), false));
+        hud.state.toys[0].level = 1.0;
+        let (toys, easing) = hud.ease_toys();
+        assert!(easing && toys[0].level > 0.0 && toys[0].level < 1.0, "{toys:?}");
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(hud.ease_toys().0[0].level, 1.0);
     }
 
     #[test]
