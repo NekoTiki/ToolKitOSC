@@ -66,6 +66,7 @@ pub(super) struct Arbiter {
     /// The actuators haptics has sources for.
     touch: HashMap<Key, TouchSlot>,
     sent: HashMap<Key, f64>,
+    output: HashMap<Key, f64>,
     types: HashMap<Key, String>
 }
 
@@ -78,6 +79,7 @@ impl Arbiter {
             return None;
         }
         self.sent.insert(key.clone(), level);
+        self.output.insert(key.clone(), level);
         Some((key, level))
     }
 
@@ -136,6 +138,7 @@ impl Arbiter {
         self.requested.clear();
         self.touch.clear();
         self.sent.clear();
+        self.output.clear();
     }
 
     fn forget_sent(&mut self) {
@@ -147,6 +150,10 @@ impl Arbiter {
         let mut keys: Vec<Key> = self.touch.iter().filter(|(_, slot)| slot.owns).map(|(key, _)| key.clone()).collect();
         keys.sort_unstable();
         keys
+    }
+
+    pub(super) fn power(&self, server: &str, device: u32) -> f64 {
+        self.output.iter().filter(|((s, d, _), _)| s == server && *d == device).map(|(_, level)| *level).fold(0.0, f64::max)
     }
 
     fn actuator_type(&self, key: &Key) -> String {
@@ -232,6 +239,10 @@ pub fn touched(app: &AppHandle) -> Vec<Touched> {
         .into_iter()
         .map(|(server, device_index, actuator_index)| Touched { server, device_index, actuator_index })
         .collect()
+}
+
+pub fn power(app: &AppHandle, server: &str, device: u32) -> f64 {
+    toys(app).arbiter.lock().unwrap().power(server, device)
 }
 
 /// Stops every connected toy, not only the ones a control drives.
@@ -331,6 +342,22 @@ mod tests {
         arbiter.request(&lush(), 0.3);
         arbiter.touch(&touch(0.6), PRIORITY, Instant::now());
         assert_eq!(arbiter.touch(&[], PRIORITY, Instant::now()), vec![((intiface::THIS_PC.into(), 0, 0), 0.3)]);
+    }
+
+    #[test]
+    fn power_is_what_a_toy_gets_not_what_was_asked() {
+        let mut arbiter = Arbiter::default();
+        let second = ActuatorRef { actuator_index: 1, ..lush() };
+        arbiter.request(&lush(), 0.3);
+        arbiter.request(&second, 0.5);
+        assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.5);
+        arbiter.touch(&[Touch { actuator: lush(), level: 0.9 }, Touch { actuator: second.clone(), level: 0.9 }], PRIORITY, Instant::now());
+        arbiter.request(&second, 0.1);
+        assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.9);
+        arbiter.forget_sent();
+        assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.9);
+        arbiter.stop_all();
+        assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.0);
     }
 
     #[test]

@@ -106,13 +106,14 @@ pub struct AddonRow {
     pub launch: bool
 }
 
-/// A toy control of the avatar you're wearing, with its level now.
+/// A connected toy, with the power it gets now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToyRow {
     pub name: String,
     pub level: f64,
     /// Avatar touch is driving it right now.
-    pub touched: bool
+    pub touched: bool,
+    pub battery: Option<f64>
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

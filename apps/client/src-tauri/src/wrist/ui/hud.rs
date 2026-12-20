@@ -238,13 +238,18 @@ fn arrow(ui: &mut Ui, theme: &Theme, right: f32, forward: f32) -> bool {
 fn toy_ring(ui: &mut Ui, cx: &mut Cx, toy: &ToyRow) {
     let theme = cx.theme;
     let color = if toy.touched { theme.hot } else { theme.secondary };
-    let rect = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover()).0;
-    widgets::arc(ui, cx, rect.center(), 15.0, 3.0, toy.level, color);
-    widgets::bold(ui, rect.center(), Align2::CENTER_CENTER, &format!("{}", (toy.level * 100.0).round()), 10.5, theme.fg, rect.width());
-    let (sub, sub_color) = match (toy.touched, toy.level > 0.0) {
-        (true, _) => ("Touch", theme.hot),
-        (false, true) => ("Running", theme.muted),
-        (false, false) => ("Idle", theme.muted)
+    let rect = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover()).0;
+    widgets::arc(ui, cx, rect.center(), 17.0, 3.0, toy.level, color);
+    let low = toy.battery.is_some_and(|level| level < widgets::LOW_BATTERY);
+    if let Some(battery) = toy.battery {
+        widgets::arc(ui, cx, rect.center(), 12.0, 2.5, battery, if low { theme.hot } else { theme.ok });
+    }
+    widgets::bold(ui, rect.center(), Align2::CENTER_CENTER, &format!("{}", (toy.level * 100.0).round()), 9.5, theme.fg, rect.width());
+    let (sub, sub_color) = match (toy.touched, low, toy.level > 0.0) {
+        (true, _, _) => ("Touch", theme.hot),
+        (false, true, _) => ("Low battery", theme.hot),
+        (false, false, true) => ("Running", theme.muted),
+        (false, false, false) => ("Idle", theme.muted)
     };
     let width = widgets::bold_width(ui, &toy.name, 12.5).min(70.0).max(widgets::bold_width(ui, sub, 11.0));
     let names = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::hover()).0;

@@ -2,7 +2,6 @@
 //! `protocol::State`. A new page gets its section here.
 use std::time::Duration;
 
-use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use super::{overlay, pinned, store};
@@ -71,10 +70,6 @@ fn pinned(app: &AppHandle, by_avatar: &std::collections::BTreeMap<String, Vec<St
     Pinned { avatar: avatar.map(|(_, name)| name), groups, tiles, favorites }
 }
 
-fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    value.get(key).and_then(Value::as_str)
-}
-
 /// The add-ons that are on, as their cards say.
 fn addons(app: &AppHandle) -> Vec<AddonRow> {
     crate::addons::statuses(app)
@@ -95,19 +90,20 @@ fn addons(app: &AppHandle) -> Vec<AddonRow> {
         .collect()
 }
 
-/// A row per toy control, with its level.
+/// A row per connected toy, with the power it gets now, whatever drives it.
 fn toys(app: &AppHandle) -> Vec<ToyRow> {
-    // Only the toys are copied out of the controls.
-    let toys: Vec<(String, String, bool)> = crate::setup::with_groups(app, |groups| {
-        groups
-            .iter()
-            .filter_map(|group| group.get("controls")?.as_array())
-            .flatten()
-            .filter(|control| text(control, "type") == Some("intiface-toy"))
-            .map(|control| (text(control, "name").unwrap_or_default().to_owned(), text(control, "id").unwrap_or_default().to_owned(), control.get("paused").and_then(Value::as_bool).unwrap_or(false)))
-            .collect()
-    });
-    toys.into_iter().map(|(name, id, touched)| ToyRow { name, level: crate::controls::toy_level(&id), touched }).collect()
+    let touched = crate::toys::touched(app);
+    let mut toys: Vec<ToyRow> = crate::intiface::devices(app)
+        .into_iter()
+        .map(|toy| ToyRow {
+            level: crate::toys::power(app, &toy.server, toy.index),
+            touched: touched.iter().any(|t| t.server == toy.server && t.device_index == toy.index),
+            battery: toy.battery,
+            name: toy.name
+        })
+        .collect();
+    toys.sort_by(|a, b| a.name.cmp(&b.name));
+    toys
 }
 
 fn toy_batteries(app: &AppHandle) -> Vec<Battery> {
