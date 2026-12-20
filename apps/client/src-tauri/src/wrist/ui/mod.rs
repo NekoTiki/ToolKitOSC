@@ -23,10 +23,18 @@ const RESUME_HOLD: Duration = Duration::from_millis(1500);
 pub struct Cx<'a> {
     pub theme: &'a Theme,
     pub actions: Vec<ToApp>,
+    pub floating: bool,
+    pub place: Option<Place>,
     /// Draw again soon: a hold is filling.
     pub again: bool,
     pub clip: Option<Rect>,
     touch: &'a mut Touch
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Place {
+    Wrist,
+    Here
 }
 
 /// What's held or dragged, across frames.
@@ -140,6 +148,10 @@ pub trait View: Default {
     fn take_buzz(&mut self) -> bool {
         false
     }
+    fn set_floating(&mut self, _floating: bool) {}
+    fn take_place(&mut self) -> Option<Place> {
+        None
+    }
     /// Draws it. Returns what was pressed, and whether to draw again soon.
     fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool);
 }
@@ -158,6 +170,14 @@ impl View for Panel {
 
     fn take_buzz(&mut self) -> bool {
         std::mem::take(&mut self.touch.buzz)
+    }
+
+    fn set_floating(&mut self, floating: bool) {
+        self.floating = floating;
+    }
+
+    fn take_place(&mut self) -> Option<Place> {
+        self.place.take()
     }
 
     fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
@@ -191,12 +211,14 @@ pub struct Panel {
     theme: Theme,
     pages: Vec<Box<dyn pages::Page>>,
     page: usize,
-    touch: Touch
+    touch: Touch,
+    floating: bool,
+    place: Option<Place>
 }
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default() }
+        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default(), floating: false, place: None }
     }
 }
 
@@ -222,7 +244,7 @@ impl Panel {
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
         #[cfg(test)]
         self.touch.rects.clear();
-        let Self { state, theme, pages, page, touch, .. } = self;
+        let Self { state, theme, pages, page, touch, floating, place, .. } = self;
         // Things act when you let go of them, so a poke that slides off cancels; Stop and holds
         // read the pointer themselves.
         touch.click = None;
@@ -240,7 +262,7 @@ impl Panel {
         });
         touch.pointer = ctx.input(|i| i.pointer.hover_pos());
         touch.over = None;
-        let mut cx = Cx { theme, actions: Vec::new(), again: false, clip: None, touch };
+        let mut cx = Cx { theme, actions: Vec::new(), floating: *floating, place: None, again: false, clip: None, touch };
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
             let below = |above: Rect, height: f32| Rect::from_min_size(above.left_bottom() + Vec2::new(0.0, SPACE), Vec2::new(PANE.x, height));
             let card = Rect::from_min_size(Pos2::ZERO, PANE);
@@ -272,6 +294,9 @@ impl Panel {
                 cx.touch.dragging = None;
             }
         });
+        if cx.place.is_some() {
+            *place = cx.place;
+        }
         (cx.actions, cx.again)
     }
 }
@@ -1048,5 +1073,22 @@ mod tests {
         panel.state.pinned.tiles[0].kind = suit(0);
         panel.state.paused = true;
         assert!(hold(&mut panel).is_empty(), "stopped");
+    }
+
+    #[test]
+    fn the_overlay_page_brings_the_panel_here_and_back() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        frame(&ctx, &mut panel, Vec::new());
+        assert!(!panel.touch.rects.iter().any(|(name, _)| name == "Bring it here"));
+        panel.state.panel.movable = true;
+        assert_eq!(press(&ctx, &mut panel, "Bring it here"), vec![]);
+        assert_eq!(panel.take_place(), Some(Place::Here));
+        assert_eq!(panel.take_place(), None);
+        press(&ctx, &mut panel, "Reset on wrist");
+        assert_eq!(panel.take_place(), Some(Place::Wrist));
+        panel.set_floating(true);
+        press(&ctx, &mut panel, "Back to wrist");
+        assert_eq!(panel.take_place(), Some(Place::Wrist));
     }
 }

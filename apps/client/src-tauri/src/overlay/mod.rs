@@ -214,6 +214,15 @@ pub fn set_panel(app: &AppHandle, width_cm: Option<f32>, opacity: Option<f32>, v
     }
 }
 
+pub fn set_place(app: &AppHandle, at: Option<[[f32; 4]; 3]>, wrist_at: Option<[[f32; 4]; 3]>) {
+    store::with(app, |settings| {
+        let changed = settings.panel.floating_at != at || settings.panel.wrist_at != wrist_at;
+        settings.panel.floating_at = at;
+        settings.panel.wrist_at = wrist_at;
+        ((), changed)
+    });
+}
+
 /// The settings changed: the panel gets them, and may start again after crashing.
 fn settings_changed(app: &AppHandle) {
     overlay(app).panel.lock().unwrap().gave_up = false;

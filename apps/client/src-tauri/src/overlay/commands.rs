@@ -14,9 +14,12 @@ pub fn overlay_settings(app: AppHandle) -> Result<OverlaySettings, String> {
 
 /// Replaces every overlay setting.
 #[tauri::command]
-pub fn overlay_save(app: AppHandle, settings: OverlaySettings) -> Result<(), String> {
+pub fn overlay_save(app: AppHandle, mut settings: OverlaySettings) -> Result<(), String> {
     crate::addons::require(&app, "overlay")?;
     super::store::with(&app, |current| {
+        if settings.panel.hand != current.panel.hand {
+            settings.panel.wrist_at = None;
+        }
         let changed = *current != settings;
         *current = settings;
         ((), changed)

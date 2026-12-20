@@ -5,7 +5,7 @@ use crate::overlay::model::{PANEL_OPACITY, PANEL_WIDTH_CM};
 use crate::wrist::protocol::{State, ToApp};
 use crate::wrist::ui::theme::icon;
 use crate::wrist::ui::widgets;
-use crate::wrist::ui::Cx;
+use crate::wrist::ui::{Cx, Place};
 
 #[derive(Default)]
 pub struct Overlay;
@@ -20,7 +20,18 @@ impl Page for Overlay {
     }
 
     fn show(&mut self, ui: &mut Ui, state: &State, cx: &mut Cx) {
-        widgets::header(ui, cx, "Overlay", "", |_, _| {});
+        widgets::header(ui, cx, "Overlay", "", |ui, cx| {
+            if !state.panel.movable {
+                return;
+            }
+            if widgets::icon_button(ui, cx, "Bring it here", "", "Bring it here", 160.0) {
+                cx.place = Some(Place::Here);
+            }
+            let back = if cx.floating { "Back to wrist" } else { "Reset on wrist" };
+            if widgets::icon_button(ui, cx, back, "", back, 160.0) {
+                cx.place = Some(Place::Wrist);
+            }
+        });
         let on = state.hud.enabled;
         if widgets::switch(ui, cx, "HUD", if on { "Shown in a corner of your view" } else { "Hidden" }, on) {
             cx.actions.push(ToApp::Hud { on: !on });

@@ -216,11 +216,12 @@ pub fn button(ui: &mut Ui, cx: &mut Cx, label: &str, width: f32) -> bool {
 
 pub fn icon_button(ui: &mut Ui, cx: &mut Cx, name: &str, symbol: &str, label: &str, max: f32) -> bool {
     let galley = egui::WidgetText::from(label).into_galley(ui, Some(egui::TextWrapMode::Truncate), max, FontId::proportional(14.0));
-    let width = if label.is_empty() { HEADER_HEIGHT } else { galley.size().x + 50.0 };
+    let indent = if symbol.is_empty() { 16.0 } else { 38.0 };
+    let width = if label.is_empty() { HEADER_HEIGHT } else { galley.size().x + indent + 12.0 };
     let rect = take(ui, width, HEADER_HEIGHT);
     pressable(ui, cx.theme, rect, BUTTON_ROUND);
     icon(ui, rect.left_center() + Vec2::new(21.0, 0.0), symbol, 20.0, cx.theme.fg);
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center() + Vec2::new(38.0, 0.0), galley.size()).min, galley, cx.theme.fg);
+    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center() + Vec2::new(indent, 0.0), galley.size()).min, galley, cx.theme.fg);
     cx.mark(name, rect);
     cx.clicked(rect)
 }

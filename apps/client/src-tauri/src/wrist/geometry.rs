@@ -77,6 +77,35 @@ pub fn wrist_offset(left: bool) -> Matrix34 {
     }
 }
 
+pub fn inverse(m: &Matrix34) -> Matrix34 {
+    let t = position(m);
+    let mut out = Matrix34::default();
+    for r in 0..3 {
+        let axis = column(m, r);
+        out.m[r] = [axis[0], axis[1], axis[2], -dot(axis, t)];
+    }
+    out
+}
+
+pub fn in_front(head: &Matrix34, distance: f32) -> Matrix34 {
+    let eye = position(head);
+    let back = column(head, 2);
+    let ahead = normalize([-back[0], 0.0, -back[2]]);
+    facing([eye[0] + ahead[0] * distance, eye[1] - 0.1, eye[2] + ahead[2] * distance], eye, [0.0, 1.0, 0.0])
+}
+
+pub fn pushed(hold: &Matrix34, by: f32, nearest: f32, farthest: f32) -> Matrix34 {
+    let t = position(hold);
+    let now = length(t);
+    let way = if now > 1e-3 { normalize(t) } else { [0.0, 0.0, -1.0] };
+    let to = (now + by).clamp(nearest.min(now), farthest.max(now));
+    let mut out = *hold;
+    for (r, row) in out.m.iter_mut().enumerate() {
+        row[3] = way[r] * to;
+    }
+    out
+}
+
 /// `m` moved by `x`, `y`, `z` along its own axes.
 pub fn offset(m: &Matrix34, x: f32, y: f32, z: f32) -> Matrix34 {
     multiply(m, &Matrix34 { m: [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z]] })
@@ -181,6 +210,33 @@ mod tests {
         let p = [0.1, -0.2, 0.3];
         let back = into(&panel, point(&panel, p));
         assert!(back.iter().zip(p).all(|(a, b)| (a - b).abs() < 1e-5), "{back:?}");
+    }
+
+    #[test]
+    fn inverse_undoes_multiply() {
+        let hand = Matrix34 { m: [[0.0, -1.0, 0.0, 1.0], [1.0, 0.0, 0.0, 2.0], [0.0, 0.0, 1.0, 3.0]] };
+        let panel = multiply(&hand, &wrist_offset(true));
+        let back = multiply(&hand, &multiply(&inverse(&hand), &panel));
+        assert!(back.m.iter().flatten().zip(panel.m.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-5), "{back:?}");
+    }
+
+    #[test]
+    fn bring_it_here_puts_it_ahead_facing_you() {
+        let head = Matrix34 { m: [[0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.6], [-1.0, 0.0, 0.0, 0.0]] };
+        let at = in_front(&head, 0.6);
+        assert!((position(&at)[0] - 0.4).abs() < 1e-5 && (position(&at)[1] - 1.5).abs() < 1e-5, "{at:?}");
+        assert!(look_angle(&at, position(&head)) < 10.0);
+    }
+
+    #[test]
+    fn pushing_stays_within_reach() {
+        let hold = Matrix34 { m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -1.0]] };
+        assert!((position(&pushed(&hold, 0.5, 0.25, 4.0))[2] + 1.5).abs() < 1e-5);
+        assert!((position(&pushed(&hold, -2.0, 0.25, 4.0))[2] + 0.25).abs() < 1e-5);
+        assert!((position(&pushed(&hold, 9.0, 0.25, 4.0))[2] + 4.0).abs() < 1e-5);
+        let poked = Matrix34 { m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -0.02]] };
+        assert!((position(&pushed(&poked, -0.1, 0.25, 4.0))[2] + 0.02).abs() < 1e-5);
+        assert!((position(&pushed(&poked, 0.1, 0.25, 4.0))[2] + 0.12).abs() < 1e-5);
     }
 
     #[test]

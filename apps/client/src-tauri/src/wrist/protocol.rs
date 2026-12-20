@@ -215,6 +215,8 @@ pub enum ToApp {
     Hud { on: bool },
     #[serde(rename_all = "camelCase")]
     Panel { width_cm: Option<f32>, opacity: Option<f32>, vr_batteries: Option<bool> },
+    #[serde(rename_all = "camelCase")]
+    Placed { at: Option<[[f32; 4]; 3]>, wrist_at: Option<[[f32; 4]; 3]> },
     /// Starts Intiface Central.
     LaunchIntiface,
     #[serde(rename_all = "camelCase")]
