@@ -46,10 +46,14 @@ const POKE_RELEASE: f32 = 0.015;
 const LET_GO_FADE: f32 = 0.5;
 /// Closer than this, the tip hovers and pokes; farther, its laser takes over.
 const POKE_RANGE: f32 = 0.05;
-/// The cursor: a ring this wide, just in front of the panel.
-const CURSOR_SIZE: f32 = 0.012;
+/// The cursor: a dot this wide, just in front of the panel.
+const CURSOR_SMALL: f32 = 0.006;
+const CURSOR_BIG: f32 = 0.014;
+const RING_INNER: f32 = 0.66;
+const GROW_TIME: f32 = 0.15;
 const CURSOR_LIFT: f32 = 0.002;
-const CURSOR_PRESSED: [f32; 3] = [0.65, 0.55, 0.98];
+const BEAM_WIDTH: f32 = 0.004;
+const SCROLL_SPEED: f32 = 700.0;
 const SNAP: f32 = 0.25;
 const BRING_HERE: f32 = 0.6;
 const NEAREST: f32 = 0.25;
@@ -95,10 +99,18 @@ pub fn main(port: u16, token: String) -> Result<(), String> {
         vr.create_overlay("io.github.nekotiki.toolkitosc.hud.back", "ToolKitOSC HUD")?
     ];
     let hud_front = AtomicUsize::new(0);
-    let cursor = vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.cursor", "ToolKitOSC cursor")?;
-    vr.set_width(cursor, CURSOR_SIZE);
-    vr.set_sort_order(cursor, 2);
-    vr.set_raw(cursor, &mut ring(64), 64, 64)?;
+    let cursor = Cursor {
+        dot: vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.cursor", "ToolKitOSC cursor")?,
+        ring: vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.cursor.ring", "ToolKitOSC cursor")?,
+        beam: vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.beam", "ToolKitOSC laser")?
+    };
+    for (overlay, width, order) in [(cursor.dot, CURSOR_SMALL * RING_INNER / 0.94, 4), (cursor.ring, CURSOR_SMALL, 3), (cursor.beam, 1.0, 2)] {
+        vr.set_width(overlay, width);
+        vr.set_sort_order(overlay, order);
+    }
+    vr.set_raw(cursor.dot, &mut circle(64, 0.0, 1.0), 64, 64)?;
+    vr.set_raw(cursor.ring, &mut circle(64, RING_INNER, 0.3), 64, 64)?;
+    vr.set_raw(cursor.beam, &mut beam(64, 64), 64, 64)?;
     tracing::info!("Panel: on the wrist");
     let (to_render, render_rx) = std::sync::mpsc::channel();
     let (to_hud, hud_rx) = std::sync::mpsc::channel();
@@ -114,25 +126,41 @@ pub fn main(port: u16, token: String) -> Result<(), String> {
         let mut hud = Pair::new(huds, &hud_front);
         run(&vr, &link, &actions, &mut panel, cursor, to_render, &mut hud, to_hud, &buzz, &place)
     });
-    vr.destroy_overlay(cursor);
+    [cursor.dot, cursor.ring, cursor.beam].into_iter().for_each(|overlay| vr.destroy_overlay(overlay));
     panels.iter().chain(&huds).for_each(|&overlay| vr.destroy_overlay(overlay));
     result
 }
 
-/// A white ring with a dark edge, `size` pixels square, as RGBA.
-fn ring(size: usize) -> Vec<u8> {
+#[derive(Clone, Copy)]
+struct Cursor {
+    dot: u64,
+    ring: u64,
+    beam: u64
+}
+
+fn circle(size: usize, inner: f32, inside: f32) -> Vec<u8> {
     let mut rgba = vec![0u8; size * size * 4];
     let center = size as f32 / 2.0;
+    let px = 1.0 / center;
     for y in 0..size {
         for x in 0..size {
             let d = ((x as f32 + 0.5 - center).powi(2) + (y as f32 + 0.5 - center).powi(2)).sqrt() / center;
-            let (value, alpha) = match d {
-                d if d < 0.6 => (255, 70),
-                d if d < 0.8 => (255, 255),
-                d if d < 0.95 => (20, 200),
-                _ => (0, 0)
-            };
-            rgba[(y * size + x) * 4..][..4].copy_from_slice(&[value, value, value, alpha]);
+            let border = ((d - inner) / px).clamp(0.0, 1.0);
+            let cover = ((0.94 - d) / px).clamp(0.0, 1.0) * (inside + (1.0 - inside) * border);
+            rgba[(y * size + x) * 4..][..4].copy_from_slice(&[255, 255, 255, (cover * 255.0) as u8]);
+        }
+    }
+    rgba
+}
+
+fn beam(width: usize, height: usize) -> Vec<u8> {
+    let mut rgba = vec![0u8; width * height * 4];
+    for y in 0..height {
+        let along = 1.0 - (y as f32 + 0.5) / height as f32;
+        let ends = (along / 0.03).min(1.0) * (0.8 - 0.65 * along);
+        for x in 0..width {
+            let across = 1.0 - ((x as f32 + 0.5) / width as f32 * 2.0 - 1.0).abs();
+            rgba[(y * width + x) * 4..][..4].copy_from_slice(&[255, 255, 255, (across * across * ends * 255.0) as u8]);
         }
     }
     rgba
@@ -421,7 +449,7 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
 /// Tracks the hands every tick: shows and hides the panel, moves the cursor, and turns pokes and
 /// trigger pulls into presses for `render`.
 #[allow(clippy::too_many_arguments)]
-fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: u64, to_render: std::sync::mpsc::Sender<ToRender>, hud: &mut Pair, to_hud: std::sync::mpsc::Sender<ToRender>, buzz: &AtomicBool, place: &Mutex<Option<ui::Place>>) -> Result<(), String> {
+fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: Cursor, to_render: std::sync::mpsc::Sender<ToRender>, hud: &mut Pair, to_hud: std::sync::mpsc::Sender<ToRender>, buzz: &AtomicBool, place: &Mutex<Option<ui::Place>>) -> Result<(), String> {
     let mut settings = crate::overlay::model::PanelSettings::default();
     let mut hud_settings = HudSettings::default();
     let mut hud_place = HudPlace::default();
@@ -436,6 +464,9 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
     let mut looked_away = false;
     let mut events: Vec<egui::Event> = Vec::new();
     let mut cursor_shown = false;
+    let mut beam_shown = false;
+    let mut grow = 0.0f32;
+    let mut cursor_size = 0.0f32;
     let mut floating: Option<Matrix34> = None;
     let mut placed: Option<Matrix34> = None;
     let mut grab: Option<Grab> = None;
@@ -662,6 +693,7 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         let other = vr.pointer(actions, aiming);
         let click = vr.click(actions, aiming);
         looked_away = click && (looked_away || (was_down && !poking && fade < LET_GO_FADE));
+        let mut beam_at = None;
         let next = match other {
             Some(other) if panel.visible && grab.is_none() => {
                 let tip = geometry::into(&panel_world, position(&other));
@@ -678,8 +710,12 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                 } else {
                     tip_in_front = tip[2] > 0.0 || !inside([tip[0], tip[1]]);
                     poking = false;
-                    match ray_hit(&panel_world, position(&other), geometry::direction(&other, [0.0, 0.0, -1.0])) {
-                        Some((hit, _)) if inside(hit) && !(looked_away && was_down) => Pointer::At(hit, click && !looked_away && (settled || was_down)),
+                    let along = geometry::direction(&other, [0.0, 0.0, -1.0]);
+                    match ray_hit(&panel_world, position(&other), along) {
+                        Some((hit, far)) if inside(hit) && !(looked_away && was_down) => {
+                            beam_at = Some(geometry::beam(position(&other), along, far, position(&hmd.device_to_absolute), BEAM_WIDTH));
+                            Pointer::At(hit, click && !looked_away && (settled || was_down))
+                        }
                         _ => Pointer::None
                     }
                 }
@@ -690,26 +726,77 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                 Pointer::None
             }
         };
+        let eye = position(&hmd.device_to_absolute);
+        let aim = match &grab {
+            Some(held) => vr.pointer(actions, held.left).and_then(|from| {
+                let along = geometry::direction(&from, [0.0, 0.0, -1.0]);
+                ray_hit(&panel_world, position(&from), along).map(|(hit, far)| (hit, Some((held.left, geometry::beam(position(&from), along, far, eye, BEAM_WIDTH)))))
+            }),
+            None => match next {
+                Pointer::At(hit, _) => Some((hit, beam_at.map(|world| (aiming, world)))),
+                Pointer::None => None
+            }
+        };
+        let grabbing = grab.is_some();
         // The cursor follows every move without redrawing the panel.
-        match next {
-            Pointer::At([x, y], down) => {
-                match floating {
-                    Some(at) => vr.place(cursor, &geometry::offset(&at, x, y, CURSOR_LIFT)),
-                    None => vr.attach(cursor, device, &geometry::offset(&spot, x, y, CURSOR_LIFT))
-                }
-                if !cursor_shown || matches!(pointer, Pointer::At(_, was) if was != down) {
-                    vr.set_color(cursor, if down { CURSOR_PRESSED } else { [1.0; 3] });
+        match aim {
+            Some(([x, y], _)) => {
+                let put = |overlay: u64, lift: f32| match floating {
+                    Some(at) => vr.place(overlay, &geometry::offset(&at, x, y, lift)),
+                    None => vr.attach(overlay, device, &geometry::offset(&spot, x, y, lift))
+                };
+                put(cursor.dot, CURSOR_LIFT);
+                put(cursor.ring, CURSOR_LIFT * 0.5);
+                let step = dt / GROW_TIME;
+                grow = (grow + if grabbing { step } else { -step }).clamp(0.0, 1.0);
+                let eased = grow * grow * (3.0 - 2.0 * grow);
+                let size = CURSOR_SMALL + (CURSOR_BIG - CURSOR_SMALL) * eased;
+                if !cursor_shown || size != cursor_size {
+                    cursor_size = size;
+                    vr.set_width(cursor.ring, size);
+                    vr.set_width(cursor.dot, size * RING_INNER / 0.94);
+                    vr.set_alpha(cursor.dot, 1.0 - eased);
                 }
                 if !cursor_shown {
-                    vr.set_visible(cursor, true);
+                    vr.set_visible(cursor.dot, true);
+                    vr.set_visible(cursor.ring, true);
                     cursor_shown = true;
                 }
             }
-            Pointer::None if cursor_shown => {
-                vr.set_visible(cursor, false);
+            None if cursor_shown => {
+                vr.set_visible(cursor.dot, false);
+                vr.set_visible(cursor.ring, false);
                 cursor_shown = false;
+                grow = 0.0;
             }
-            Pointer::None => {}
+            None => {}
+        }
+        match aim.and_then(|(_, beam)| beam) {
+            Some((hand_left, world)) => {
+                let aimer = vr.controller(if hand_left { ROLE_LEFT } else { ROLE_RIGHT });
+                match pose(aimer) {
+                    Some(hand) => vr.attach(cursor.beam, aimer, &multiply(&geometry::inverse(&hand.device_to_absolute), &world)),
+                    None => vr.place(cursor.beam, &world)
+                }
+                if !beam_shown {
+                    vr.set_visible(cursor.beam, true);
+                    beam_shown = true;
+                }
+            }
+            None if beam_shown => {
+                vr.set_visible(cursor.beam, false);
+                beam_shown = false;
+            }
+            None => {}
+        }
+        if let Pointer::At(at, false) = next {
+            let stick = [vr.push(actions, true), vr.push(actions, false)].into_iter().fold(0.0f32, |a, b| if b.abs() > a.abs() { b } else { a });
+            if stick.abs() > PUSH_DEADZONE {
+                let speed = (stick.abs() - PUSH_DEADZONE) / (1.0 - PUSH_DEADZONE) * stick.signum();
+                let pos = Pos2::new((at[0] / width_m + 0.5) * ui::SIZE.x, (0.5 - at[1] / height_m) * ui::SIZE.y);
+                events.push(egui::Event::PointerMoved(pos));
+                events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::Vec2::new(0.0, speed * SCROLL_SPEED * dt), modifiers: Default::default() });
+            }
         }
         if next != pointer {
             let to_points = |p: [f32; 2]| Pos2::new((p[0] / width_m + 0.5) * ui::SIZE.x, (0.5 - p[1] / height_m) * ui::SIZE.y);

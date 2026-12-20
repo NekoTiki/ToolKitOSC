@@ -137,6 +137,15 @@ pub fn facing(at: Vec3, eye: Vec3, up: Vec3) -> Matrix34 {
     Matrix34 { m: [[x[0], y[0], z[0], at[0]], [x[1], y[1], z[1], at[1]], [x[2], y[2], z[2], at[2]]] }
 }
 
+pub fn beam(from: Vec3, along: Vec3, length: f32, eye: Vec3, width: f32) -> Matrix34 {
+    let along = normalize(along);
+    let mid = [from[0] + along[0] * length / 2.0, from[1] + along[1] * length / 2.0, from[2] + along[2] * length / 2.0];
+    let side = normalize(cross(along, sub(eye, mid)));
+    let face = cross(side, along);
+    let (x, y) = (side.map(|v| v * width), along.map(|v| v * length));
+    Matrix34 { m: [[x[0], y[0], face[0], mid[0]], [x[1], y[1], face[1], mid[1]], [x[2], y[2], face[2], mid[2]]] }
+}
+
 /// The angle in degrees between the ways from `eye` to `a` and to `b`.
 pub fn angle_between(eye: Vec3, a: Vec3, b: Vec3) -> f32 {
     let (a, b) = (sub(a, eye), sub(b, eye));
@@ -192,6 +201,15 @@ mod tests {
     use super::*;
 
     const IDENTITY: Matrix34 = Matrix34 { m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]] };
+
+    #[test]
+    fn the_beam_runs_along_the_ray_and_faces_the_eye() {
+        let m = beam([0.0, 0.0, 0.0], [0.0, 0.0, -2.0], 1.0, [0.0, 1.0, 0.0], 0.004);
+        assert_eq!(position(&m), [0.0, 0.0, -0.5]);
+        assert_eq!(column(&m, 1), [0.0, 0.0, -1.0]);
+        assert!((length(column(&m, 0)) - 0.004).abs() < 1e-6);
+        assert!(dot(column(&m, 2), [0.0, 1.0, 0.5]) > 0.0);
+    }
 
     #[test]
     fn the_wrist_offset_is_a_rotation() {

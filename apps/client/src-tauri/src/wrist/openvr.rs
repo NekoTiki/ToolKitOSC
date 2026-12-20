@@ -363,11 +363,6 @@ impl OpenVr {
         unsafe { (self.overlay.set_overlay_alpha)(handle, alpha) };
     }
 
-    /// Tints the overlay; 1, 1, 1 shows it as drawn.
-    pub fn set_color(&self, handle: u64, rgb: [f32; 3]) {
-        unsafe { (self.overlay.set_overlay_color)(handle, rgb[0], rgb[1], rgb[2]) };
-    }
-
     /// Higher draws on top of lower.
     pub fn set_sort_order(&self, handle: u64, order: u32) {
         unsafe { (self.overlay.set_overlay_sort_order)(handle, order) };

@@ -497,6 +497,18 @@ mod tests {
     }
 
     #[test]
+    fn the_stick_scrolls_the_list_under_the_pointer() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        let before = find(&ctx, &mut panel, "Panel size");
+        let wheel = |dy: f32| egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, dy), modifiers: Default::default() };
+        assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(before.center()), wheel(-100.0)]).is_empty());
+        assert_eq!(find(&ctx, &mut panel, "Panel size").top(), before.top() - 100.0);
+        frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(Pos2::new(PANE.x / 2.0, PANE.y + 30.0)), wheel(100.0)]);
+        assert_eq!(find(&ctx, &mut panel, "Panel size").top(), before.top() - 100.0, "only while pointing at it");
+    }
+
+    #[test]
     fn every_setting_is_on_the_overlay_page() {
         let ctx = context();
         let mut panel = on_page("Overlay");

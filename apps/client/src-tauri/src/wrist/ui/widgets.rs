@@ -364,6 +364,10 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
             scroll.dragging = false;
         }
     }
+    let wheel = ui.input(|i| i.raw_scroll_delta.y);
+    if wheel != 0.0 && hovered(ui, area) {
+        scroll.offset -= wheel;
+    }
     // Clamped every frame: the list may have got shorter.
     scroll.offset = scroll.offset.clamp(0.0, max);
 
