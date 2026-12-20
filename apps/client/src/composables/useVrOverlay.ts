@@ -6,7 +6,7 @@ import { api } from '@renderer/lib/tauri-bridge'
 import type { Ref } from 'vue'
 import { ref, watch } from 'vue'
 
-// The controls pinned to your wrist on the avatar you're wearing (overlay.json, in Rust). Shared by
+// Your wrist favorites on the avatar you're wearing (overlay.json, in Rust). Shared by
 // the Controls page's right-click menu and the control editor.
 const wristPins = ref<string[]>([])
 
@@ -48,9 +48,10 @@ export function useVrOverlay(): void {
 
   watch([selectedPrimary, selectedSecondary], () => void api.overlaySetTheme(panelTheme()), { immediate: true })
 
-  // Pins are per avatar.
+  // Favorites are per avatar, and the panel's ★ can change them.
   watch(() => isOn('overlay'), (on) => on && loadWristPins(), { immediate: true })
   useAvatarDetails(() => loadWristPins())
+  void api.onOverlaySettings(() => loadWristPins())
 }
 
 export function useWristPins(): {
@@ -65,7 +66,7 @@ export function useWristPins(): {
     wristPins.value = pinned ? [...before.filter((id) => id !== controlId), controlId] : before.filter((id) => id !== controlId)
     api.overlaySetPinned(controlId, pinned).catch((error) => {
       wristPins.value = before
-      toast.add({ title: 'Could not pin it to your wrist', description: String(error), color: 'error' })
+      toast.add({ title: 'Could not change your wrist favorites', description: String(error), color: 'error' })
     })
   }
 

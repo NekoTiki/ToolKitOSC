@@ -149,6 +149,11 @@ fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
             refresh(app);
         }
         ToApp::Settings { panel, hud, notify } => super::super::set_settings(app, panel, hud, notify),
+        ToApp::Favorite { control_id, on } => {
+            if super::pinned::set_pinned(app, control_id, *on).is_ok() {
+                super::super::settings_changed(app);
+            }
+        }
         ToApp::TestToast => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {

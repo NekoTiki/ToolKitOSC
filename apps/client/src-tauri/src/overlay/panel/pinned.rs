@@ -1,4 +1,4 @@
-//! The panel's Pinned page: the controls pinned on the avatar you're wearing, as tiles. Their state
+//! The panel's Controls page: every control of the avatar you're wearing, by group, as tiles. Their state
 //! comes from the controls in `setup` (with the active profile's locks) and the live
 //! OSC values; a press runs through `controls::run` as you, like a click in the app.
 //!
@@ -14,10 +14,7 @@ use crate::server::limits::{HOST_PATTERN_ID, OFF_ID, PATTERN_MAX_MS, PATTERN_MIN
 use crate::state::AppState;
 use crate::types::{OscArg, OscMessage};
 use crate::voicefx::model::Effect;
-use crate::wrist::protocol::{Part, Pattern, Tile, TileKind};
-
-/// Shown when nothing is pinned on this avatar yet.
-const FIRST: usize = 4;
+use crate::wrist::protocol::{Group, Part, Pattern, Tile, TileKind};
 
 /// The parameters a control sets.
 fn addresses(control: &Value) -> Vec<String> {
@@ -257,30 +254,25 @@ fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
     })
 }
 
-/// The controls with these ids, in that order, each with its group's id;
-/// or the first few when none of them is there. True for the second.
-fn pick(groups: &[Value], ids: &[String]) -> (Vec<(String, Value)>, bool) {
-    let all = || {
-        groups.iter().flat_map(|group| {
+fn all(groups: &[Value]) -> (Vec<Group>, Vec<(String, Value)>) {
+    let named = groups.iter().map(|group| Group { id: text(group, "id").unwrap_or_default().to_owned(), name: text(group, "name").unwrap_or_default().to_owned() }).collect();
+    let controls = groups
+        .iter()
+        .flat_map(|group| {
             let group_id = text(group, "id").unwrap_or_default();
-            group.get("controls").and_then(Value::as_array).into_iter().flatten().map(move |control| (group_id, control))
+            group.get("controls").and_then(Value::as_array).into_iter().flatten().map(move |control| (group_id.to_owned(), control.clone()))
         })
-    };
-    let chosen: Vec<_> = ids.iter().filter_map(|id| all().find(|(_, control)| text(control, "id") == Some(id))).collect();
-    let nothing_pinned = chosen.is_empty();
-    let shown = if nothing_pinned { all().take(FIRST).collect() } else { chosen };
-    (shown.into_iter().map(|(group_id, control)| (group_id.to_owned(), control.clone())).collect(), nothing_pinned)
+        .collect();
+    (named, controls)
 }
 
-/// The tiles for the controls pinned with `ids`, and whether they're the first few because nothing
-/// is pinned.
-pub fn tiles(app: &AppHandle, ids: &[String]) -> (Vec<Tile>, bool) {
+pub fn tiles(app: &AppHandle) -> (Vec<Group>, Vec<Tile>) {
     // Building a tile reads the live parameters, so it happens after the server's lock is let go.
-    let (shown, nothing_pinned) = crate::setup::with_groups(app, |groups| pick(groups, ids));
-    let tiles: Vec<Tile> = shown.iter().filter_map(|(group_id, control)| tile(app, group_id, control)).collect();
+    let (groups, controls) = crate::setup::with_groups(app, all);
+    let tiles: Vec<Tile> = controls.iter().filter_map(|(group_id, control)| tile(app, group_id, control)).collect();
     // What a press showed only matters while its tile is on the page.
     overlay(app).panel.lock().unwrap().expected.retain(|id, _| tiles.iter().any(|tile| &tile.control_id == id));
-    (tiles, nothing_pinned)
+    (groups, tiles)
 }
 
 fn usable(app: &AppHandle, group_id: &str, control_id: &str) -> Option<(Value, Tile)> {
@@ -460,28 +452,12 @@ mod tests {
         vec![json!({ "id": "a", "controls": controls(&["ears", "tail", "lush"]) }), json!({ "id": "b", "controls": controls(&["shock", "wings", "hat", "boots"]) })]
     }
 
-    fn ids(picked: &[(String, Value)]) -> Vec<(&str, &str)> {
-        picked.iter().map(|(group, control)| (group.as_str(), text(control, "id").unwrap())).collect()
-    }
-
     #[test]
-    fn pinned_controls_come_in_pin_order_and_skip_missing_ones() {
-        let (picked, nothing_pinned) = pick(&groups(), &["shock".into(), "gone".into(), "ears".into()]);
-        assert!(!nothing_pinned);
-        assert_eq!(ids(&picked), [("b", "shock"), ("a", "ears")]);
-    }
-
-    #[test]
-    fn any_number_can_be_pinned() {
-        let all: Vec<String> = ["ears", "tail", "lush", "shock", "wings", "hat", "boots"].map(String::from).to_vec();
-        assert_eq!(pick(&groups(), &all).0.len(), 7);
-    }
-
-    #[test]
-    fn nothing_pinned_shows_the_first_four() {
-        let (picked, nothing_pinned) = pick(&groups(), &["gone".into()]);
-        assert!(nothing_pinned);
-        assert_eq!(ids(&picked), [("a", "ears"), ("a", "tail"), ("a", "lush"), ("b", "shock")]);
+    fn every_control_comes_with_its_group() {
+        let (groups, controls) = all(&groups());
+        assert_eq!(groups.iter().map(|group| group.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        let ids: Vec<(&str, &str)> = controls.iter().map(|(group, control)| (group.as_str(), text(control, "id").unwrap())).collect();
+        assert_eq!(ids, [("a", "ears"), ("a", "tail"), ("a", "lush"), ("b", "shock"), ("b", "wings"), ("b", "hat"), ("b", "boots")]);
     }
 
     #[test]

@@ -507,6 +507,44 @@ mod tests {
         assert_eq!(press(&ctx, &mut panel, "HUD"), settings(&panel, |s| s.hud.enabled = false));
     }
 
+    fn grouped() -> Panel {
+        let mut panel = on_page("Controls");
+        let in_group = |id: &str, group: &str| Tile { group_id: group.into(), ..tile(id, TileKind::Toggle { on: false }, false) };
+        panel.state.pinned.tiles = vec![in_group("Ears", "a"), in_group("Tail", "a"), in_group("Shocker", "b")];
+        panel.state.pinned.groups = vec![crate::wrist::protocol::Group { id: "a".into(), name: "Outfit".into() }, crate::wrist::protocol::Group { id: "b".into(), name: "Fun".into() }];
+        panel
+    }
+
+    fn tiles_shown(ctx: &egui::Context, panel: &mut Panel) -> Vec<String> {
+        frame(ctx, panel, Vec::new());
+        panel.touch.rects.iter().map(|(name, _)| name.clone()).filter(|name| ["Ears", "Tail", "Shocker"].contains(&name.as_str())).collect()
+    }
+
+    #[test]
+    fn controls_open_on_favorites_and_switch_groups() {
+        let ctx = context();
+        let mut panel = grouped();
+        assert_eq!(tiles_shown(&ctx, &mut panel), ["Ears", "Tail"], "no favorites: the first group");
+        panel.state.pinned.favorites = vec!["Shocker".into(), "Ears".into()];
+        assert_eq!(tiles_shown(&ctx, &mut panel), ["Shocker", "Ears"]);
+        press(&ctx, &mut panel, "Fun");
+        assert_eq!(tiles_shown(&ctx, &mut panel), ["Shocker"]);
+    }
+
+    #[test]
+    fn the_star_adds_and_removes_favorites_without_pressing_the_control() {
+        let ctx = context();
+        let mut panel = grouped();
+        panel.state.pinned.favorites = vec!["Shocker".into()];
+        press(&ctx, &mut panel, "Outfit");
+        press(&ctx, &mut panel, "Favorites mode");
+        assert_eq!(press(&ctx, &mut panel, "Ears"), vec![ToApp::Favorite { control_id: "Ears".into(), on: true }]);
+        panel.state.pinned.favorites.push("Ears".into());
+        assert_eq!(press(&ctx, &mut panel, "Ears"), vec![ToApp::Favorite { control_id: "Ears".into(), on: false }]);
+        press(&ctx, &mut panel, "Favorites mode");
+        assert_eq!(press(&ctx, &mut panel, "Ears"), vec![ToApp::Control { group_id: "a".into(), control_id: "Ears".into(), level: None, pick: None, time: None }]);
+    }
+
     #[test]
     fn the_stick_scrolls_the_list_under_the_pointer() {
         let ctx = context();
@@ -623,20 +661,26 @@ mod tests {
     }
 
     #[test]
-    fn pinned_controls_go_nine_a_page() {
+    fn controls_scroll_past_nine() {
         let ctx = context();
         let mut panel = on_page("Controls");
         panel.state.pinned.tiles = (1..=11).map(|i| tile(&format!("c{i}"), TileKind::Press, false)).collect();
-        let shown = |panel: &mut Panel| {
-            frame(&ctx, panel, Vec::new());
-            panel.touch.rects.iter().filter(|(name, _)| name.starts_with('c')).map(|(name, _)| name.clone()).collect::<Vec<_>>()
-        };
-        assert_eq!(shown(&mut panel), ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9"]);
-        press(&ctx, &mut panel, "Next page");
-        assert_eq!(shown(&mut panel), ["c10", "c11"]);
+        assert!(find(&ctx, &mut panel, "c11").bottom() > PANE.y - MARGIN, "below the fold");
+        scroll_to(&ctx, &mut panel, "c11");
         assert_eq!(press(&ctx, &mut panel, "c11"), vec![control("c11", None)]);
-        press(&ctx, &mut panel, "Next page");
-        assert_eq!(shown(&mut panel)[0], "c1", "wraps around");
+    }
+
+    #[test]
+    fn scrolling_across_a_hold_never_fires_it() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = (1..=11).map(|i| tile(&format!("c{i}"), TileKind::Hold { wait: 0 }, false)).collect();
+        let from = find(&ctx, &mut panel, "c4").center();
+        assert!(press_down(&ctx, &mut panel, from).is_empty());
+        assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(from - Vec2::new(0.0, 40.0))]).is_empty());
+        std::thread::sleep(pages::FIRE_HOLD + Duration::from_millis(100));
+        assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(from - Vec2::new(0.0, 41.0))]).is_empty());
+        assert!(frame(&ctx, &mut panel, vec![button(from - Vec2::new(0.0, 41.0), false)]).is_empty());
     }
 
     #[test]

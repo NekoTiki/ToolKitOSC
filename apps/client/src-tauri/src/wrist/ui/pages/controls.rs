@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use egui::{Align2, Color32, Rect, Rounding, Sense, Ui, Vec2};
+use egui::{Align, Align2, Color32, Layout, Rect, Rounding, Sense, Stroke, Ui, UiBuilder, Vec2};
 
 use super::body::Body;
 use super::recorder::Recorder;
 use super::Page;
-use crate::wrist::protocol::{Pattern, State, Tile, TileKind, ToApp};
+use crate::wrist::protocol::{Pinned, Pattern, State, Tile, TileKind, ToApp};
 use crate::wrist::ui::theme::{icon, GAP, LINE_HEIGHT, LIST_GAP, ROW_HEIGHT, SMALL, TEXT, TILE_ROUND};
 use crate::wrist::ui::widgets::{self, Scroll};
 use crate::wrist::ui::Cx;
@@ -28,10 +28,37 @@ struct Choice {
     pick: usize
 }
 
+#[derive(Clone, PartialEq)]
+enum View {
+    Favorites,
+    Group(String)
+}
+
+impl View {
+    fn tiles<'a>(&self, pinned: &'a Pinned) -> Vec<&'a Tile> {
+        if pinned.groups.is_empty() {
+            return pinned.tiles.iter().collect();
+        }
+        match self {
+            View::Favorites => pinned.favorites.iter().filter_map(|id| pinned.tiles.iter().find(|tile| &tile.control_id == id)).collect(),
+            View::Group(id) => pinned.tiles.iter().filter(|tile| &tile.group_id == id).collect()
+        }
+    }
+
+    fn name<'a>(&self, pinned: &'a Pinned) -> &'a str {
+        match self {
+            View::Favorites => "★ Favorites",
+            View::Group(id) => pinned.groups.iter().find(|group| &group.id == id).map_or("", |group| group.name.as_str())
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Controls {
-    /// Which 9 it shows.
-    page: usize,
+    view: Option<View>,
+    grid_scroll: Scroll,
+    group_row: Scroll,
+    starring: bool,
     /// The control whose own page is open, instead of the tiles.
     menu: Option<String>,
     menu_scroll: Scroll,
@@ -56,6 +83,7 @@ impl Page for Controls {
         self.menu = None;
         self.recording = false;
         self.picking_profile = false;
+        self.starring = false;
     }
 
     fn show(&mut self, ui: &mut Ui, state: &State, cx: &mut Cx) {
@@ -63,6 +91,7 @@ impl Page for Controls {
             return self.profiles(ui, state, cx);
         }
         let pinned = &state.pinned;
+        let view = self.view(pinned);
         // Gone since, or locked: back to the tiles.
         let open = self.menu.as_ref().and_then(|id| pinned.tiles.iter().find(|tile| &tile.control_id == id && !tile.locked));
         match open {
@@ -92,10 +121,7 @@ impl Page for Controls {
                 self.recording = false;
             }
         }
-        let per_page = COLUMNS * ROWS;
-        let pages = pinned.tiles.len().div_ceil(per_page).max(1);
-        // Unpinned or another avatar since: back to a page that's there.
-        self.page = self.page.min(pages - 1);
+        let shown = view.tiles(pinned);
         let home = &state.home;
         widgets::header(ui, cx, "Controls", pinned.avatar.as_deref().unwrap_or("No avatar"), |ui, cx| {
             if !home.profiles.is_empty() {
@@ -105,33 +131,61 @@ impl Page for Controls {
                     self.profile_scroll = Scroll::default();
                 }
             }
-            if pages > 1 {
-                if widgets::icon_button(ui, cx, "Next page", icon::NEXT, "", 0.0) {
-                    self.page = (self.page + 1) % pages;
-                }
-                widgets::note(ui, cx, &format!("{} / {pages}", self.page + 1));
-                if widgets::icon_button(ui, cx, "Previous page", icon::BACK, "", 0.0) {
-                    self.page = (self.page + pages - 1) % pages;
-                }
+            if !pinned.tiles.is_empty() && widgets::icon_button(ui, cx, "Favorites mode", "", if self.starring { "Done" } else { "★" }, 60.0) {
+                self.starring = !self.starring;
             }
         });
         if pinned.tiles.is_empty() {
             return widgets::empty(ui, cx, "This avatar has no controls yet");
         }
-        let hint = if pinned.nothing_pinned { HINT_HEIGHT + GAP } else { 0.0 };
-        let grid = ui.allocate_exact_size(Vec2::new(ui.available_width(), ui.available_height() - hint), Sense::hover()).0;
-        let size = Vec2::new((grid.width() - GAP * (COLUMNS - 1) as f32) / COLUMNS as f32, (grid.height() - GAP * (ROWS - 1) as f32) / ROWS as f32);
-        for (i, tile) in pinned.tiles.iter().skip(self.page * per_page).take(per_page).enumerate() {
-            let at = grid.min + Vec2::new((i % COLUMNS) as f32, (i / COLUMNS) as f32) * (size + Vec2::splat(GAP));
-            if show_tile(ui, cx, Rect::from_min_size(at, size), tile) {
-                self.menu = Some(tile.control_id.clone());
-                self.menu_scroll = menu_start(tile);
-                self.body.open(&tile.control_id);
+        let below = if self.starring { HINT_HEIGHT + GAP } else { 0.0 } + if pinned.groups.is_empty() { 0.0 } else { LINE_HEIGHT + GAP };
+        let grid = ui.allocate_exact_size(Vec2::new(ui.available_width(), ui.available_height() - below), Sense::hover()).0;
+        let mut grid_ui = ui.new_child(UiBuilder::new().max_rect(grid).layout(Layout::top_down(Align::Min)));
+        let height = (grid.height() - LIST_GAP * (ROWS - 1) as f32) / ROWS as f32;
+        let rows: Vec<&[&Tile]> = shown.chunks(COLUMNS).collect();
+        let starring = self.starring;
+        let mut opened = None;
+        let empty = if view == View::Favorites { "No favorites yet: press ★, then the controls you want here" } else { "Nothing in this group" };
+        widgets::scroll_list(&mut grid_ui, cx, &mut self.grid_scroll, &rows, |_| height, empty, |ui, cx, row| {
+            let rect = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover()).0;
+            let width = (rect.width() - GAP * (COLUMNS - 1) as f32) / COLUMNS as f32;
+            for (i, tile) in row.iter().enumerate() {
+                let rect = Rect::from_min_size(rect.min + Vec2::new(i as f32 * (width + GAP), 0.0), Vec2::new(width, height));
+                let before = cx.actions.len();
+                let open = show_tile(ui, cx, rect, tile);
+                if starring {
+                    cx.actions.truncate(before);
+                    let favorite = pinned.favorites.contains(&tile.control_id);
+                    if favorite {
+                        ui.painter().rect_stroke(rect.shrink(1.25), Rounding::same(TILE_ROUND), Stroke::new(2.5_f32, cx.theme.hot));
+                        widgets::text(ui, rect.right_bottom() - Vec2::new(14.0, 10.0), Align2::RIGHT_BOTTOM, "★", 20.0, cx.theme.hot, 30.0);
+                    } else {
+                        ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), Color32::from_black_alpha(120));
+                    }
+                    if cx.clicked(rect) {
+                        cx.actions.push(ToApp::Favorite { control_id: tile.control_id.clone(), on: !favorite });
+                    }
+                } else if open {
+                    opened = Some(*tile);
+                }
             }
+        });
+        if let Some(tile) = opened {
+            self.menu = Some(tile.control_id.clone());
+            self.menu_scroll = menu_start(tile);
+            self.body.open(&tile.control_id);
         }
-        if pinned.nothing_pinned {
+        if self.starring {
             let rect = ui.allocate_exact_size(Vec2::new(ui.available_width(), HINT_HEIGHT), Sense::hover()).0;
-            widgets::text(ui, rect.left_center(), Align2::LEFT_CENTER, "Pin your own: right-click a control, Pin › To your wrist", SMALL, cx.theme.muted, rect.width());
+            widgets::text(ui, rect.left_center(), Align2::LEFT_CENTER, "Press a control to add it to Favorites or take it out", SMALL, cx.theme.muted, rect.width());
+        }
+        if !pinned.groups.is_empty() {
+            let views: Vec<View> = std::iter::once(View::Favorites).chain(pinned.groups.iter().map(|group| View::Group(group.id.clone()))).collect();
+            let chips: Vec<(&str, bool)> = views.iter().map(|each| (each.name(pinned), *each == view)).collect();
+            if let Some(picked) = widgets::scroll_row(ui, cx, &mut self.group_row, &chips) {
+                self.view = Some(views[picked].clone());
+                self.grid_scroll = Scroll::default();
+            }
         }
     }
 }
@@ -281,6 +335,16 @@ impl Controls {
         }
     }
 
+    fn view(&self, pinned: &Pinned) -> View {
+        let first = || pinned.groups.first().map(|group| View::Group(group.id.clone()));
+        let auto = || if pinned.favorites.is_empty() { first().unwrap_or(View::Favorites) } else { View::Favorites };
+        match &self.view {
+            Some(View::Group(id)) if !pinned.groups.iter().any(|group| &group.id == id) => auto(),
+            Some(view) => view.clone(),
+            None => auto()
+        }
+    }
+
     fn profiles(&mut self, ui: &mut Ui, state: &State, cx: &mut Cx) {
         let home = &state.home;
         let back = widgets::back_header(ui, cx, "Profile", "");
@@ -339,10 +403,13 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
     if usable && !waiting {
         cx.pressable(rect);
     }
+    if usable && matches!(tile.kind, TileKind::Level { .. }) {
+        cx.slider(rect);
+    }
     let detail = |label: &str| widgets::text(ui, rect.left_bottom() + Vec2::new(14.0, -12.0), Align2::LEFT_BOTTOM, label, SMALL, if on { theme.fg } else { theme.muted }, rect.width() - 28.0);
     let corner = rect.right_top() + Vec2::new(-20.0, 21.0);
     // A hold lets go when the pointer slides off; a level keeps following it.
-    let down = |inside: bool| if usable && !waiting { cx.held(ui, rect, inside) } else { None };
+    let down = |inside: bool| if usable && !waiting && !cx.scrolling() { cx.held(ui, rect, inside) } else { None };
     let press = |level: Option<f64>| ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level, pick: None, time: None };
     let mut open = false;
     match &tile.kind {
