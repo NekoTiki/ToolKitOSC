@@ -18,6 +18,7 @@ use theme::{Theme, BAR_HEIGHT, GAP, MARGIN, PANE, PANE_ROUND, SPACE, STRIP_HEIGH
 
 /// Resume takes a hold, so a stray poke can't undo a Stop.
 const RESUME_HOLD: Duration = Duration::from_millis(1500);
+const WHEEL_QUIET: Duration = Duration::from_millis(300);
 
 /// What a page gets besides the state: the theme, and where it puts what was pressed.
 pub struct Cx<'a> {
@@ -54,6 +55,7 @@ struct Touch {
     sliders: Vec<Rect>,
     last_sliders: Vec<Rect>,
     last_over: Option<Rect>,
+    wheel_at: Option<Instant>,
     buzz: bool,
     /// A press that ended this frame: where it began and where it ended.
     click: Option<(Pos2, Pos2)>,
@@ -277,6 +279,9 @@ impl Panel {
             }
         });
         touch.pointer = ctx.input(|i| i.pointer.hover_pos());
+        if ctx.input(|i| i.raw_scroll_delta.y != 0.0) {
+            touch.wheel_at = Some(Instant::now());
+        }
         touch.over = None;
         touch.last_sliders = std::mem::take(&mut touch.sliders);
         let mut cx = Cx { theme, actions: Vec::new(), floating: *floating, place: None, again: false, clip: None, touch };
@@ -308,7 +313,8 @@ impl Panel {
                 let clip = cx.touch.over_clip.map_or(Rect::EVERYTHING, |clip| clip.expand(4.0));
                 ui.painter().with_clip_rect(clip).rect_stroke(rect.expand(2.0), Rounding::same(round + 2.0), Stroke::new(2.5_f32, cx.theme.primary));
             }
-            cx.touch.buzz |= over.is_some() && over != cx.touch.last_over && !down;
+            let wheeling = cx.touch.wheel_at.is_some_and(|at| at.elapsed() < WHEEL_QUIET);
+            cx.touch.buzz |= over.is_some() && over != cx.touch.last_over && !down && !wheeling;
             cx.touch.last_over = over;
             // Nothing held any more: a hold or a drag ends.
             if !down {
@@ -865,6 +871,23 @@ mod tests {
         assert!(glass < 0.5);
         assert!(lit > glass && lit < 0.8, "{lit}");
         assert!(alpha(of("STOP").center_top() + Vec2::new(0.0, 6.0)) < 0.8);
+    }
+
+    #[test]
+    fn scrolling_with_the_stick_doesnt_buzz() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        let size = find(&ctx, &mut panel, "Panel size");
+        frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(size.center())]);
+        panel.take_buzz();
+        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, -20.0), modifiers: Default::default() };
+        for _ in 0..10 {
+            frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(size.center()), wheel.clone()]);
+            assert!(!panel.take_buzz(), "rows sliding under the pointer");
+        }
+        std::thread::sleep(WHEEL_QUIET);
+        frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(Pos2::new(PANE.x / 2.0, PANE.y + BAR_HEIGHT / 2.0 + SPACE))]);
+        assert!(panel.take_buzz(), "moving to the bar afterwards does");
     }
 
     #[test]
