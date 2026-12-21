@@ -23,10 +23,18 @@ const RESUME_HOLD: Duration = Duration::from_millis(1500);
 pub struct Cx<'a> {
     pub theme: &'a Theme,
     pub actions: Vec<ToApp>,
+    pub floating: bool,
+    pub place: Option<Place>,
     /// Draw again soon: a hold is filling.
     pub again: bool,
     pub clip: Option<Rect>,
     touch: &'a mut Touch
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Place {
+    Wrist,
+    Here
 }
 
 /// What's held or dragged, across frames.
@@ -42,6 +50,9 @@ struct Touch {
     scrolled: bool,
     pointer: Option<Pos2>,
     over: Option<Rect>,
+    over_clip: Option<Rect>,
+    sliders: Vec<Rect>,
+    last_sliders: Vec<Rect>,
     last_over: Option<Rect>,
     buzz: bool,
     /// A press that ended this frame: where it began and where it ended.
@@ -101,12 +112,25 @@ impl Cx<'_> {
     pub fn pressable(&mut self, rect: Rect) {
         if self.touch.pointer.is_some_and(|pos| rect.contains(pos) && self.clip.map_or(true, |clip| clip.contains(pos))) {
             self.touch.over = Some(rect);
+            self.touch.over_clip = self.clip;
         }
     }
 
     /// The press held now scrolled something, so letting go isn't a click.
     pub fn cancel_click(&mut self) {
         self.touch.scrolled = true;
+    }
+
+    pub fn scrolling(&self) -> bool {
+        self.touch.scrolled
+    }
+
+    pub fn slider(&mut self, rect: Rect) {
+        self.touch.sliders.push(self.clip.map_or(rect, |clip| clip.intersect(rect)));
+    }
+
+    pub fn sliding(&self) -> bool {
+        self.touch.origin.is_some_and(|origin| self.touch.last_sliders.iter().any(|rect| rect.contains(origin)))
     }
 
     /// Where the pointer holds down a press that began on `rect`, so a hold or a drag never picks
@@ -140,6 +164,10 @@ pub trait View: Default {
     fn take_buzz(&mut self) -> bool {
         false
     }
+    fn set_floating(&mut self, _floating: bool) {}
+    fn take_place(&mut self) -> Option<Place> {
+        None
+    }
     /// Draws it. Returns what was pressed, and whether to draw again soon.
     fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool);
 }
@@ -158,6 +186,14 @@ impl View for Panel {
 
     fn take_buzz(&mut self) -> bool {
         std::mem::take(&mut self.touch.buzz)
+    }
+
+    fn set_floating(&mut self, floating: bool) {
+        self.floating = floating;
+    }
+
+    fn take_place(&mut self) -> Option<Place> {
+        self.place.take()
     }
 
     fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
@@ -191,12 +227,14 @@ pub struct Panel {
     theme: Theme,
     pages: Vec<Box<dyn pages::Page>>,
     page: usize,
-    touch: Touch
+    touch: Touch,
+    floating: bool,
+    place: Option<Place>
 }
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default() }
+        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default(), floating: false, place: None }
     }
 }
 
@@ -222,7 +260,7 @@ impl Panel {
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
         #[cfg(test)]
         self.touch.rects.clear();
-        let Self { state, theme, pages, page, touch, .. } = self;
+        let Self { state, theme, pages, page, touch, floating, place, .. } = self;
         // Things act when you let go of them, so a poke that slides off cancels; Stop and holds
         // read the pointer themselves.
         touch.click = None;
@@ -240,7 +278,8 @@ impl Panel {
         });
         touch.pointer = ctx.input(|i| i.pointer.hover_pos());
         touch.over = None;
-        let mut cx = Cx { theme, actions: Vec::new(), again: false, clip: None, touch };
+        touch.last_sliders = std::mem::take(&mut touch.sliders);
+        let mut cx = Cx { theme, actions: Vec::new(), floating: *floating, place: None, again: false, clip: None, touch };
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
             let below = |above: Rect, height: f32| Rect::from_min_size(above.left_bottom() + Vec2::new(0.0, SPACE), Vec2::new(PANE.x, height));
             let card = Rect::from_min_size(Pos2::ZERO, PANE);
@@ -264,6 +303,11 @@ impl Panel {
             pages[*page].show(&mut ui, state, &mut cx);
             let down = ui.input(|i| i.pointer.primary_down());
             let over = cx.touch.over;
+            if let Some(rect) = over {
+                let round = if rect.width() > PANE.x - 2.0 * MARGIN { PANE_ROUND } else { TILE_ROUND.min(rect.height() / 2.0) };
+                let clip = cx.touch.over_clip.map_or(Rect::EVERYTHING, |clip| clip.expand(4.0));
+                ui.painter().with_clip_rect(clip).rect_stroke(rect.expand(2.0), Rounding::same(round + 2.0), Stroke::new(2.5_f32, cx.theme.primary));
+            }
             cx.touch.buzz |= over.is_some() && over != cx.touch.last_over && !down;
             cx.touch.last_over = over;
             // Nothing held any more: a hold or a drag ends.
@@ -272,6 +316,9 @@ impl Panel {
                 cx.touch.dragging = None;
             }
         });
+        if cx.place.is_some() {
+            *place = cx.place;
+        }
         (cx.actions, cx.again)
     }
 }
@@ -300,9 +347,7 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     }
 
     let fill = theme.stop.gamma_multiply(if widgets::hovered(ui, stop) { 0.6 } else { 0.38 });
-    ui.painter().rect_filled(stop, Rounding::same(TILE_ROUND), theme.base);
     ui.painter().rect_filled(stop, Rounding::same(TILE_ROUND), fill);
-    ui.painter().rect_stroke(stop.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, theme.stop));
     ui.painter().rect_filled(Rect::from_center_size(stop.left_center() + Vec2::new(27.0, 0.0), Vec2::splat(14.0)), Rounding::same(3.5), theme.fg);
     widgets::bold(ui, stop.left_center() + Vec2::new(44.0, 0.0), Align2::LEFT_CENTER, "Stop", 16.0, theme.fg, f32::INFINITY);
     cx.mark("STOP", stop);
@@ -325,9 +370,7 @@ fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     let watching = state.home.watching.to_string();
     let (label_width, count_width) = (widgets::bold_width(ui, label, 14.0), widgets::bold_width(ui, &watching, 16.0));
     let pill = inner.with_max_x(inner.left() + 34.0 + label_width + 8.0 + count_width + 18.0);
-    ui.painter().rect_filled(pill, Rounding::same(TILE_ROUND), theme.base);
     ui.painter().rect_filled(pill, Rounding::same(TILE_ROUND), color.gamma_multiply(0.16));
-    ui.painter().rect_stroke(pill.shrink(0.5), Rounding::same(TILE_ROUND), Stroke::new(1.0_f32, color.gamma_multiply(0.6)));
     ui.painter().circle_filled(pill.left_center() + Vec2::new(20.0, 0.0), 4.5, color);
     widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
     widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
@@ -354,12 +397,10 @@ fn resume(ui: &egui::Ui, cx: &mut Cx, card: Rect) {
     if done {
         cx.actions.push(ToApp::Resume);
     }
-    ui.painter().rect_filled(card, Rounding::same(PANE_ROUND), theme.base);
     ui.painter().rect_filled(card, Rounding::same(PANE_ROUND), theme.stop.gamma_multiply(0.16));
     let mut fill = card;
     fill.set_width(card.width() * progress);
     ui.painter().with_clip_rect(fill).rect_filled(card, Rounding::same(PANE_ROUND), theme.ok.gamma_multiply(0.45));
-    ui.painter().rect_stroke(card.shrink(0.75), Rounding::same(PANE_ROUND), Stroke::new(1.5_f32, if held { theme.ok } else { theme.stop }));
     widgets::text(ui, card.center() - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, "Stopped · hold to resume", 17.0, theme.fg, card.width() - 24.0);
     widgets::text(ui, card.center() + Vec2::new(0.0, 13.0), Align2::CENTER_CENTER, "Viewers can't use your controls", 12.5, theme.muted, card.width() - 24.0);
     cx.mark("Resume", card);
@@ -438,13 +479,69 @@ mod tests {
         assert_eq!(press(&ctx, &mut panel, "Launch"), vec![ToApp::LaunchIntiface]);
     }
 
+    fn settings(panel: &Panel, edit: impl FnOnce(&mut State)) -> Vec<ToApp> {
+        let mut state = panel.state.clone();
+        edit(&mut state);
+        vec![ToApp::Settings { panel: state.panel, hud: state.hud, notify: state.notify }]
+    }
+
+    fn scroll_to(ctx: &egui::Context, panel: &mut Panel, label: &str) {
+        let bottom = PANE.y - MARGIN;
+        while find(ctx, panel, label).bottom() > bottom {
+            let from = Pos2::new(PANE.x - MARGIN - 4.0, bottom - 30.0);
+            assert!(press_down(ctx, panel, from).is_empty());
+            for step in 1..=4 {
+                assert!(frame(ctx, panel, vec![egui::Event::PointerMoved(from - Vec2::new(0.0, 50.0 * step as f32))]).is_empty());
+            }
+            assert!(frame(ctx, panel, vec![button(from - Vec2::new(0.0, 200.0), false)]).is_empty(), "scrolling presses nothing");
+        }
+    }
+
     #[test]
     fn the_overlay_page_shows_and_hides_the_hud() {
         let ctx = context();
         let mut panel = on_page("Overlay");
-        assert_eq!(press(&ctx, &mut panel, "HUD"), vec![ToApp::Hud { on: true }]);
+        scroll_to(&ctx, &mut panel, "HUD");
+        assert_eq!(press(&ctx, &mut panel, "HUD"), settings(&panel, |s| s.hud.enabled = true));
         panel.state.hud.enabled = true;
-        assert_eq!(press(&ctx, &mut panel, "HUD"), vec![ToApp::Hud { on: false }]);
+        assert_eq!(press(&ctx, &mut panel, "HUD"), settings(&panel, |s| s.hud.enabled = false));
+    }
+
+    #[test]
+    fn the_stick_scrolls_the_list_under_the_pointer() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        let before = find(&ctx, &mut panel, "Panel size");
+        let wheel = |dy: f32| egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, dy), modifiers: Default::default() };
+        assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(before.center()), wheel(-100.0)]).is_empty());
+        assert_eq!(find(&ctx, &mut panel, "Panel size").top(), before.top() - 100.0);
+        frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(Pos2::new(PANE.x / 2.0, PANE.y + 30.0)), wheel(100.0)]);
+        assert_eq!(find(&ctx, &mut panel, "Panel size").top(), before.top() - 100.0, "only while pointing at it");
+    }
+
+    #[test]
+    fn a_slider_dragged_up_and_down_doesnt_scroll_the_list() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        let size = find(&ctx, &mut panel, "Panel size");
+        let fader = find(&ctx, &mut panel, "Panel opacity");
+        press_down(&ctx, &mut panel, fader.center());
+        for step in 1..=4 {
+            frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(fader.left_center() + Vec2::new(2.0, -40.0 * step as f32))]);
+        }
+        assert_eq!(frame(&ctx, &mut panel, vec![button(fader.left_center() + Vec2::new(2.0, -160.0), false)]), settings(&panel, |s| s.panel.opacity = 0.3));
+        assert_eq!(find(&ctx, &mut panel, "Panel size"), size);
+    }
+
+    #[test]
+    fn every_setting_is_on_the_overlay_page() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        panel.state.hud.enabled = true;
+        scroll_to(&ctx, &mut panel, "Off");
+        assert_eq!(press(&ctx, &mut panel, "Off"), settings(&panel, |s| s.notify.to = crate::overlay::model::Target::Off));
+        scroll_to(&ctx, &mut panel, "Send a test toast");
+        assert_eq!(press(&ctx, &mut panel, "Send a test toast"), vec![ToApp::TestToast]);
     }
 
     #[test]
@@ -452,9 +549,10 @@ mod tests {
         let ctx = context();
         let mut panel = on_page("Overlay");
         let switch = "Controller and tracker batteries";
-        assert_eq!(press(&ctx, &mut panel, switch), vec![ToApp::Panel { width_cm: None, opacity: None, vr_batteries: Some(true) }]);
+        scroll_to(&ctx, &mut panel, switch);
+        assert_eq!(press(&ctx, &mut panel, switch), settings(&panel, |s| s.panel.vr_batteries = true));
         panel.state.panel.vr_batteries = true;
-        assert_eq!(press(&ctx, &mut panel, switch), vec![ToApp::Panel { width_cm: None, opacity: None, vr_batteries: Some(false) }]);
+        assert_eq!(press(&ctx, &mut panel, switch), settings(&panel, |s| s.panel.vr_batteries = false));
     }
 
     #[test]
@@ -465,14 +563,14 @@ mod tests {
         assert!(press_down(&ctx, &mut panel, fader.center()).is_empty());
         let end = fader.right_center() - Vec2::new(2.0, 0.0);
         assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(end)]).is_empty(), "nothing while it's dragged");
-        assert_eq!(frame(&ctx, &mut panel, vec![button(end, false)]), vec![ToApp::Panel { width_cm: Some(45.0), opacity: None, vr_batteries: None }]);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(end, false)]), settings(&panel, |s| s.panel.dock_width_cm = 45.0));
         assert!(frame(&ctx, &mut panel, Vec::new()).is_empty());
 
         let fader = find(&ctx, &mut panel, "Panel opacity");
         press_down(&ctx, &mut panel, fader.center());
         let start = fader.left_center() + Vec2::new(2.0, 0.0);
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start)]);
-        assert_eq!(frame(&ctx, &mut panel, vec![button(start, false)]), vec![ToApp::Panel { width_cm: None, opacity: Some(0.3), vr_batteries: None }]);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(start, false)]), settings(&panel, |s| s.panel.opacity = 0.3));
     }
 
     #[test]
@@ -700,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn low_opacity_only_thins_the_glass() {
+    fn low_opacity_thins_the_glass_and_the_colors() {
         let ctx = context();
         let mut panel = on_page("Controls");
         let mut state = State::default();
@@ -718,9 +816,11 @@ mod tests {
         raster.draw(&primitives, 1.0, &mut pixels, width, height);
         let alpha = |pos: Pos2| pixels[pos.y as usize * width + pos.x as usize][3];
         let of = |name: &str| panel.touch.rects.iter().find(|(label, _)| label == name).unwrap().1;
-        assert!(alpha(of("Ears").center()) > 0.99);
-        assert!(alpha(of("STOP").center_top() + Vec2::new(0.0, 6.0)) > 0.99);
-        assert!(alpha(Pos2::new(PANE.x / 2.0, PANE.y - 8.0)) < 0.5);
+        let glass = alpha(Pos2::new(PANE.x / 2.0, PANE.y - 8.0));
+        let lit = alpha(of("Ears").left_top() + Vec2::new(8.0, 30.0));
+        assert!(glass < 0.5);
+        assert!(lit > glass && lit < 0.8, "{lit}");
+        assert!(alpha(of("STOP").center_top() + Vec2::new(0.0, 6.0)) < 0.8);
     }
 
     #[test]
@@ -1048,5 +1148,22 @@ mod tests {
         panel.state.pinned.tiles[0].kind = suit(0);
         panel.state.paused = true;
         assert!(hold(&mut panel).is_empty(), "stopped");
+    }
+
+    #[test]
+    fn the_overlay_page_brings_the_panel_here_and_back() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        frame(&ctx, &mut panel, Vec::new());
+        assert!(!panel.touch.rects.iter().any(|(name, _)| name == "Bring it here"));
+        panel.state.panel.movable = true;
+        assert_eq!(press(&ctx, &mut panel, "Bring it here"), vec![]);
+        assert_eq!(panel.take_place(), Some(Place::Here));
+        assert_eq!(panel.take_place(), None);
+        press(&ctx, &mut panel, "Reset on wrist");
+        assert_eq!(panel.take_place(), Some(Place::Wrist));
+        panel.set_floating(true);
+        press(&ctx, &mut panel, "Back to wrist");
+        assert_eq!(panel.take_place(), Some(Place::Wrist));
     }
 }

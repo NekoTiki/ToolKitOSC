@@ -77,6 +77,35 @@ pub fn wrist_offset(left: bool) -> Matrix34 {
     }
 }
 
+pub fn inverse(m: &Matrix34) -> Matrix34 {
+    let t = position(m);
+    let mut out = Matrix34::default();
+    for r in 0..3 {
+        let axis = column(m, r);
+        out.m[r] = [axis[0], axis[1], axis[2], -dot(axis, t)];
+    }
+    out
+}
+
+pub fn in_front(head: &Matrix34, distance: f32) -> Matrix34 {
+    let eye = position(head);
+    let back = column(head, 2);
+    let ahead = normalize([-back[0], 0.0, -back[2]]);
+    facing([eye[0] + ahead[0] * distance, eye[1] - 0.1, eye[2] + ahead[2] * distance], eye, [0.0, 1.0, 0.0])
+}
+
+pub fn pushed(hold: &Matrix34, by: f32, nearest: f32, farthest: f32) -> Matrix34 {
+    let t = position(hold);
+    let now = length(t);
+    let way = if now > 1e-3 { normalize(t) } else { [0.0, 0.0, -1.0] };
+    let to = (now + by).clamp(nearest.min(now), farthest.max(now));
+    let mut out = *hold;
+    for (r, row) in out.m.iter_mut().enumerate() {
+        row[3] = way[r] * to;
+    }
+    out
+}
+
 /// `m` moved by `x`, `y`, `z` along its own axes.
 pub fn offset(m: &Matrix34, x: f32, y: f32, z: f32) -> Matrix34 {
     multiply(m, &Matrix34 { m: [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z]] })
@@ -106,6 +135,15 @@ pub fn facing(at: Vec3, eye: Vec3, up: Vec3) -> Matrix34 {
     let x = normalize(cross(up, z));
     let y = cross(z, x);
     Matrix34 { m: [[x[0], y[0], z[0], at[0]], [x[1], y[1], z[1], at[1]], [x[2], y[2], z[2], at[2]]] }
+}
+
+pub fn beam(from: Vec3, along: Vec3, length: f32, eye: Vec3, width: f32) -> Matrix34 {
+    let along = normalize(along);
+    let mid = [from[0] + along[0] * length / 2.0, from[1] + along[1] * length / 2.0, from[2] + along[2] * length / 2.0];
+    let side = normalize(cross(along, sub(eye, mid)));
+    let face = cross(side, along);
+    let (x, y) = (side.map(|v| v * width), along.map(|v| v * length));
+    Matrix34 { m: [[x[0], y[0], face[0], mid[0]], [x[1], y[1], face[1], mid[1]], [x[2], y[2], face[2], mid[2]]] }
 }
 
 /// The angle in degrees between the ways from `eye` to `a` and to `b`.
@@ -165,6 +203,15 @@ mod tests {
     const IDENTITY: Matrix34 = Matrix34 { m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]] };
 
     #[test]
+    fn the_beam_runs_along_the_ray_and_faces_the_eye() {
+        let m = beam([0.0, 0.0, 0.0], [0.0, 0.0, -2.0], 1.0, [0.0, 1.0, 0.0], 0.004);
+        assert_eq!(position(&m), [0.0, 0.0, -0.5]);
+        assert_eq!(column(&m, 1), [0.0, 0.0, -1.0]);
+        assert!((length(column(&m, 0)) - 0.004).abs() < 1e-6);
+        assert!(dot(column(&m, 2), [0.0, 1.0, 0.5]) > 0.0);
+    }
+
+    #[test]
     fn the_wrist_offset_is_a_rotation() {
         for left in [true, false] {
             let m = wrist_offset(left);
@@ -181,6 +228,33 @@ mod tests {
         let p = [0.1, -0.2, 0.3];
         let back = into(&panel, point(&panel, p));
         assert!(back.iter().zip(p).all(|(a, b)| (a - b).abs() < 1e-5), "{back:?}");
+    }
+
+    #[test]
+    fn inverse_undoes_multiply() {
+        let hand = Matrix34 { m: [[0.0, -1.0, 0.0, 1.0], [1.0, 0.0, 0.0, 2.0], [0.0, 0.0, 1.0, 3.0]] };
+        let panel = multiply(&hand, &wrist_offset(true));
+        let back = multiply(&hand, &multiply(&inverse(&hand), &panel));
+        assert!(back.m.iter().flatten().zip(panel.m.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-5), "{back:?}");
+    }
+
+    #[test]
+    fn bring_it_here_puts_it_ahead_facing_you() {
+        let head = Matrix34 { m: [[0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 1.6], [-1.0, 0.0, 0.0, 0.0]] };
+        let at = in_front(&head, 0.6);
+        assert!((position(&at)[0] - 0.4).abs() < 1e-5 && (position(&at)[1] - 1.5).abs() < 1e-5, "{at:?}");
+        assert!(look_angle(&at, position(&head)) < 10.0);
+    }
+
+    #[test]
+    fn pushing_stays_within_reach() {
+        let hold = Matrix34 { m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -1.0]] };
+        assert!((position(&pushed(&hold, 0.5, 0.25, 4.0))[2] + 1.5).abs() < 1e-5);
+        assert!((position(&pushed(&hold, -2.0, 0.25, 4.0))[2] + 0.25).abs() < 1e-5);
+        assert!((position(&pushed(&hold, 9.0, 0.25, 4.0))[2] + 4.0).abs() < 1e-5);
+        let poked = Matrix34 { m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -0.02]] };
+        assert!((position(&pushed(&poked, -0.1, 0.25, 4.0))[2] + 0.02).abs() < 1e-5);
+        assert!((position(&pushed(&poked, 0.1, 0.25, 4.0))[2] + 0.12).abs() < 1e-5);
     }
 
     #[test]

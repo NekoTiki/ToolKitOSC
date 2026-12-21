@@ -5,8 +5,9 @@
 //!
 //! It only draws and reports presses. The panel rides on one controller, fades in when the back of
 //! that hand faces your eyes, and takes a poke from the other hand's fingertip or its trigger
-//! while it points at the panel. Every press goes to the app, which acts on it the way its own
-//! window would.
+//! while it points at the panel. A grip on it takes it off the wrist: it floats where it's let go,
+//! and either hand can use it, until it's let go near the wrist or sent back from its Overlay page.
+//! Every press goes to the app, which acts on it the way its own window would.
 mod geometry;
 mod input;
 mod link;
@@ -17,6 +18,7 @@ mod texture;
 mod ui;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use egui::{Pos2, Rect};
@@ -44,10 +46,20 @@ const POKE_RELEASE: f32 = 0.015;
 const LET_GO_FADE: f32 = 0.5;
 /// Closer than this, the tip hovers and pokes; farther, its laser takes over.
 const POKE_RANGE: f32 = 0.05;
-/// The cursor: a ring this wide, just in front of the panel.
-const CURSOR_SIZE: f32 = 0.012;
+/// The cursor: a dot this wide, just in front of the panel.
+const CURSOR_SMALL: f32 = 0.006;
+const CURSOR_BIG: f32 = 0.014;
+const RING_INNER: f32 = 0.66;
+const GROW_TIME: f32 = 0.15;
 const CURSOR_LIFT: f32 = 0.002;
-const CURSOR_PRESSED: [f32; 3] = [0.65, 0.55, 0.98];
+const BEAM_WIDTH: f32 = 0.004;
+const SCROLL_SPEED: f32 = 700.0;
+const SNAP: f32 = 0.25;
+const BRING_HERE: f32 = 0.6;
+const NEAREST: f32 = 0.25;
+const FARTHEST: f32 = 4.0;
+const PUSH_SPEED: f32 = 1.5;
+const PUSH_DEADZONE: f32 = 0.3;
 /// With `SetOverlayRaw` (when Direct3D 11 isn't there), SteamVR swaps a new image into an overlay
 /// asynchronously, and it blanks meanwhile. So the panel is two overlays in one place: a frame goes
 /// to the hidden one, which is shown this long after. A texture is copied right away: it goes
@@ -87,46 +99,76 @@ pub fn main(port: u16, token: String) -> Result<(), String> {
         vr.create_overlay("io.github.nekotiki.toolkitosc.hud.back", "ToolKitOSC HUD")?
     ];
     let hud_front = AtomicUsize::new(0);
-    let cursor = vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.cursor", "ToolKitOSC cursor")?;
-    vr.set_width(cursor, CURSOR_SIZE);
-    vr.set_sort_order(cursor, 2);
-    vr.set_raw(cursor, &mut ring(64), 64, 64)?;
+    let cursor = Cursor {
+        dot: vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.cursor", "ToolKitOSC cursor")?,
+        ring: vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.cursor.ring", "ToolKitOSC cursor")?,
+        beam: vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.beam", "ToolKitOSC laser")?
+    };
+    for (overlay, width, order) in [(cursor.dot, CURSOR_SMALL * RING_INNER / 0.94, 4), (cursor.ring, CURSOR_SMALL, 3), (cursor.beam, 1.0, 2)] {
+        vr.set_width(overlay, width);
+        vr.set_sort_order(overlay, order);
+    }
+    vr.set_raw(cursor.dot, &mut circle(64, 0.0, 1.0), 64, 64)?;
+    vr.set_raw(cursor.ring, &mut circle(64, RING_INNER, 0.3), 64, 64)?;
+    vr.set_raw(cursor.beam, &mut beam(64, 64), 64, 64)?;
     tracing::info!("Panel: on the wrist");
     let (to_render, render_rx) = std::sync::mpsc::channel();
     let (to_hud, hud_rx) = std::sync::mpsc::channel();
     let pressed = link.actions.clone();
     let buzz = AtomicBool::new(false);
+    let place = Mutex::new(None);
     // Drawing runs beside tracking, so the cursor keeps up however long a frame takes. The HUD
     // draws on its own, so neither waits for the other.
     let result = std::thread::scope(|scope| {
-        scope.spawn(|| render::<ui::Panel>(&vr, panels, &front, render_rx, pressed, &buzz));
-        scope.spawn(|| render::<ui::Hud>(&vr, huds, &hud_front, hud_rx, link.actions.clone(), &buzz));
+        scope.spawn(|| render::<ui::Panel>(&vr, panels, &front, render_rx, pressed, &buzz, &place));
+        scope.spawn(|| render::<ui::Hud>(&vr, huds, &hud_front, hud_rx, link.actions.clone(), &buzz, &place));
         let mut panel = Pair::new(panels, &front);
         let mut hud = Pair::new(huds, &hud_front);
-        run(&vr, &link, &actions, &mut panel, cursor, to_render, &mut hud, to_hud, &buzz)
+        run(&vr, &link, &actions, &mut panel, cursor, to_render, &mut hud, to_hud, &buzz, &place)
     });
-    vr.destroy_overlay(cursor);
+    [cursor.dot, cursor.ring, cursor.beam].into_iter().for_each(|overlay| vr.destroy_overlay(overlay));
     panels.iter().chain(&huds).for_each(|&overlay| vr.destroy_overlay(overlay));
     result
 }
 
-/// A white ring with a dark edge, `size` pixels square, as RGBA.
-fn ring(size: usize) -> Vec<u8> {
+#[derive(Clone, Copy)]
+struct Cursor {
+    dot: u64,
+    ring: u64,
+    beam: u64
+}
+
+fn circle(size: usize, inner: f32, inside: f32) -> Vec<u8> {
     let mut rgba = vec![0u8; size * size * 4];
     let center = size as f32 / 2.0;
+    let px = 1.0 / center;
     for y in 0..size {
         for x in 0..size {
             let d = ((x as f32 + 0.5 - center).powi(2) + (y as f32 + 0.5 - center).powi(2)).sqrt() / center;
-            let (value, alpha) = match d {
-                d if d < 0.6 => (255, 70),
-                d if d < 0.8 => (255, 255),
-                d if d < 0.95 => (20, 200),
-                _ => (0, 0)
-            };
-            rgba[(y * size + x) * 4..][..4].copy_from_slice(&[value, value, value, alpha]);
+            let border = ((d - inner) / px).clamp(0.0, 1.0);
+            let cover = ((0.94 - d) / px).clamp(0.0, 1.0) * (inside + (1.0 - inside) * border);
+            rgba[(y * size + x) * 4..][..4].copy_from_slice(&[255, 255, 255, (cover * 255.0) as u8]);
         }
     }
     rgba
+}
+
+fn beam(width: usize, height: usize) -> Vec<u8> {
+    let mut rgba = vec![0u8; width * height * 4];
+    for y in 0..height {
+        let along = 1.0 - (y as f32 + 0.5) / height as f32;
+        let ends = (along / 0.03).min(1.0) * (0.8 - 0.65 * along);
+        for x in 0..width {
+            let across = 1.0 - ((x as f32 + 0.5) / width as f32 * 2.0 - 1.0).abs();
+            rgba[(y * width + x) * 4..][..4].copy_from_slice(&[255, 255, 255, (across * across * ends * 255.0) as u8]);
+        }
+    }
+    rgba
+}
+
+struct Grab {
+    left: bool,
+    hold: Matrix34
 }
 
 #[derive(PartialEq)]
@@ -272,6 +314,7 @@ enum ToRender {
     State(Box<protocol::State>),
     Batteries(Vec<protocol::Battery>),
     Events(Vec<egui::Event>),
+    Floating(bool),
     /// Shown or hidden: nothing is drawn while it's hidden.
     Visible(bool)
 }
@@ -279,7 +322,7 @@ enum ToRender {
 /// Draws the panel or the HUD while it's shown: whenever it gets new state or input, or a hold is
 /// filling, and once a second for "8 s ago". What comes in while it's hidden is drawn when it shows
 /// again. Stops when tracking does.
-fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::sync::mpsc::Receiver<ToRender>, pressed: std::sync::mpsc::Sender<protocol::ToApp>, buzz: &AtomicBool) {
+fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::sync::mpsc::Receiver<ToRender>, pressed: std::sync::mpsc::Sender<protocol::ToApp>, buzz: &AtomicBool, place: &Mutex<Option<ui::Place>>) {
     use std::sync::mpsc::RecvTimeoutError;
 
     let ctx = ui::context();
@@ -320,6 +363,7 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
         let mut apply = |message: ToRender| match message {
             ToRender::State(state) => panel.set_state(*state),
             ToRender::Batteries(batteries) => panel.set_batteries(batteries),
+            ToRender::Floating(floating) => panel.set_floating(floating),
             ToRender::Events(more) => events.extend(more),
             ToRender::Visible(shown) => {
                 visible = shown;
@@ -356,6 +400,11 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
         }
         if panel.take_buzz() {
             buzz.store(true, Ordering::Relaxed);
+        }
+        if let Some(wanted) = panel.take_place() {
+            if let Ok(mut place) = place.lock() {
+                *place = Some(wanted);
+            }
         }
         raster.update_textures(&output.textures_delta);
         let primitives = ctx.tessellate(output.shapes, SCALE);
@@ -400,11 +449,11 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
 /// Tracks the hands every tick: shows and hides the panel, moves the cursor, and turns pokes and
 /// trigger pulls into presses for `render`.
 #[allow(clippy::too_many_arguments)]
-fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: u64, to_render: std::sync::mpsc::Sender<ToRender>, hud: &mut Pair, to_hud: std::sync::mpsc::Sender<ToRender>, buzz: &AtomicBool) -> Result<(), String> {
+fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: Cursor, to_render: std::sync::mpsc::Sender<ToRender>, hud: &mut Pair, to_hud: std::sync::mpsc::Sender<ToRender>, buzz: &AtomicBool, place: &Mutex<Option<ui::Place>>) -> Result<(), String> {
     let mut settings = crate::overlay::model::PanelSettings::default();
     let mut hud_settings = HudSettings::default();
     let mut hud_place = HudPlace::default();
-    let mut attached: Option<(u32, Hand)> = None;
+    let mut attached: Option<(u32, Matrix34)> = None;
     let mut width_set = 0.0f32;
     let mut faded_since: Option<Instant> = None;
     let mut shown_since: Option<Instant> = None;
@@ -415,6 +464,20 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
     let mut looked_away = false;
     let mut events: Vec<egui::Event> = Vec::new();
     let mut cursor_shown = false;
+    let mut beam_shown = false;
+    let mut grow = 0.0f32;
+    let mut cursor_size = 0.0f32;
+    let mut floating: Option<Matrix34> = None;
+    let mut placed: Option<Matrix34> = None;
+    let mut grab: Option<Grab> = None;
+    let mut grips_were = [false; 2];
+    let mut aiming = settings.hand != Hand::Left;
+    let mut last_tick = Instant::now();
+    let mut told_floating = false;
+    let mut restored = false;
+    let mut on_wrist: Option<Matrix34> = None;
+    let mut hand_was = settings.hand;
+    let mut saved: (Option<Matrix34>, Option<Matrix34>) = (None, None);
 
     // What the render threads were last told.
     let mut told_visible = false;
@@ -437,6 +500,13 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
             match link.states.try_recv() {
                 Ok(state) => {
                     settings = state.panel.clone();
+                    if !restored {
+                        restored = true;
+                        floating = settings.floating_at.map(|m| Matrix34 { m });
+                        on_wrist = settings.wrist_at.map(|m| Matrix34 { m });
+                        hand_was = settings.hand;
+                        saved = (floating, on_wrist);
+                    }
                     hud_settings = state.hud.clone();
                     let _ = to_hud.send(ToRender::State(Box::new(state.clone())));
                     let _ = to_render.send(ToRender::State(Box::new(state)));
@@ -471,26 +541,121 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         let left = settings.hand == Hand::Left;
         let role = if left { ROLE_LEFT } else { ROLE_RIGHT };
         let device = vr.controller(role);
-        let (Some(hand_pose), Some(hmd)) = (pose(device), pose(HMD)) else {
+        let hand_pose = pose(device).map(|hand| hand.device_to_absolute);
+        if settings.hand != hand_was {
+            hand_was = settings.hand;
+            on_wrist = None;
+        }
+        let Some(hmd) = pose(HMD) else {
+            panel.set_visible(vr, false);
+            continue;
+        };
+        let now = Instant::now();
+        let dt = now.duration_since(last_tick).as_secs_f32().min(0.1);
+        last_tick = now;
+
+        vr.update_actions(actions);
+        match place.lock().ok().and_then(|mut place| place.take()) {
+            Some(ui::Place::Wrist) => {
+                floating = None;
+                on_wrist = None;
+                grab = None;
+            }
+            Some(ui::Place::Here) => {
+                floating = Some(geometry::in_front(&hmd.device_to_absolute, BRING_HERE));
+                grab = None;
+            }
+            None => {}
+        }
+        if !settings.movable {
+            grab = None;
+        }
+        let grips = [vr.grab(actions, true), vr.grab(actions, false)];
+        let grip = |hand_left: bool| grips[usize::from(!hand_left)];
+        if let Some(held) = &mut grab {
+            match vr.pointer(actions, held.left).filter(|_| grip(held.left)) {
+                Some(hand) => {
+                    let push = vr.push(actions, held.left);
+                    if push.abs() > PUSH_DEADZONE {
+                        held.hold = geometry::pushed(&held.hold, push * PUSH_SPEED * dt, NEAREST, FARTHEST);
+                    }
+                    floating = Some(multiply(&hand, &held.hold));
+                }
+                None => {
+                    grab = None;
+                    if let (Some(hand), Some(at)) = (hand_pose, floating) {
+                        if geometry::distance(position(&multiply(&hand, &wrist_offset(left))), position(&at)) < SNAP {
+                            on_wrist = Some(multiply(&geometry::inverse(&hand), &at));
+                            floating = None;
+                        }
+                    }
+                }
+            }
+        }
+        if grab.is_none() && (floating, on_wrist) != saved {
+            saved = (floating, on_wrist);
+            let _ = link.actions.send(protocol::ToApp::Placed { at: floating.map(|at| at.m), wrist_at: on_wrist.map(|at| at.m) });
+        }
+        let spot = on_wrist.unwrap_or_else(|| wrist_offset(left));
+        let wrist = hand_pose.map(|hand| multiply(&hand, &spot));
+        let Some(panel_world) = floating.or(wrist) else {
             panel.set_visible(vr, false);
             continue;
         };
 
-        if attached != Some((device, settings.hand)) {
-            panel.each(|overlay| vr.attach(overlay, device, &wrist_offset(left)));
-            attached = Some((device, settings.hand));
+        let inside = |p: [f32; 2]| p[0].abs() <= width_m / 2.0 && p[1].abs() <= height_m / 2.0;
+        let touches = |from: &Matrix34| {
+            let tip = geometry::into(&panel_world, position(from));
+            (tip[2] < POKE_RANGE && tip[2] > -0.03 && inside([tip[0], tip[1]]))
+                || ray_hit(&panel_world, position(from), geometry::direction(from, [0.0, 0.0, -1.0])).is_some_and(|(hit, _)| inside(hit))
+        };
+        if grab.is_none() && panel.visible && settings.movable {
+            let hands: &[bool] = if floating.is_some() { &[true, false] } else { &[!left] };
+            for &hand_left in hands {
+                if grip(hand_left) && !grips_were[usize::from(!hand_left)] {
+                    if let Some(from) = vr.pointer(actions, hand_left).filter(|from| touches(from)) {
+                        grab = Some(Grab { left: hand_left, hold: multiply(&geometry::inverse(&from), &panel_world) });
+                        floating = Some(panel_world);
+                        break;
+                    }
+                }
+            }
+        }
+        grips_were = grips;
+
+        match floating {
+            Some(at) => {
+                if placed != Some(at) {
+                    panel.each(|overlay| vr.place(overlay, &at));
+                    placed = Some(at);
+                }
+                attached = None;
+            }
+            None => {
+                placed = None;
+                if attached != Some((device, spot)) {
+                    panel.each(|overlay| vr.attach(overlay, device, &spot));
+                    attached = Some((device, spot));
+                }
+            }
+        }
+        if told_floating != floating.is_some() {
+            told_floating = floating.is_some();
+            let _ = to_render.send(ToRender::Floating(told_floating));
         }
         if width_set != width_m {
             panel.each(|overlay| vr.set_width(overlay, width_m));
             width_set = width_m;
         }
 
-        // Look to show.
-        let panel_world = multiply(&hand_pose.device_to_absolute, &wrist_offset(settings.hand == Hand::Left));
-        let angle = look_angle(&panel_world, position(&hmd.device_to_absolute));
-        let show = settings.show_within_deg.clamp(10.0, 80.0);
-        let fade = (1.0 - (angle - show) / FADE_DEG).clamp(0.0, 1.0);
-        let now = Instant::now();
+        // Look to show, while it's on the wrist.
+        let fade = if floating.is_some() {
+            1.0
+        } else {
+            let angle = look_angle(&panel_world, position(&hmd.device_to_absolute));
+            let show = settings.show_within_deg.clamp(10.0, 80.0);
+            (1.0 - (angle - show) / FADE_DEG).clamp(0.0, 1.0)
+        };
         if fade > 0.0 {
             faded_since = None;
             panel.set_visible(vr, true);
@@ -505,18 +670,30 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         }
         let settled = shown_since.is_some_and(|since| now.duration_since(since) >= SETTLE);
 
-        // The other hand: a poke with its tip up close, its laser from farther away.
-        vr.update_actions(actions);
-        if buzz.swap(false, Ordering::Relaxed) {
-            vr.buzz(actions, !left);
-        }
-        let other = vr.pointer(actions, !left);
-        let click = vr.click(actions, !left);
+        // A poke with a tip up close, its laser from farther away: the other hand's on the wrist,
+        // either hand's while it floats.
         let was_down = matches!(pointer, Pointer::At(_, true));
+        let switch_to = if floating.is_none() {
+            !left
+        } else if !was_down && !vr.pointer(actions, aiming).is_some_and(|from| touches(&from)) && vr.pointer(actions, !aiming).is_some_and(|from| touches(&from)) {
+            !aiming
+        } else {
+            aiming
+        };
+        if switch_to != aiming {
+            aiming = switch_to;
+            tip_in_front = true;
+            poking = false;
+        }
+        if buzz.swap(false, Ordering::Relaxed) {
+            vr.buzz(actions, aiming);
+        }
+        let other = vr.pointer(actions, aiming);
+        let click = vr.click(actions, aiming);
         looked_away = click && (looked_away || (was_down && !poking && fade < LET_GO_FADE));
-        let inside = |p: [f32; 2]| p[0].abs() <= width_m / 2.0 && p[1].abs() <= height_m / 2.0;
+        let mut beam_at = None;
         let next = match other {
-            Some(other) if panel.visible => {
+            Some(other) if panel.visible && grab.is_none() => {
                 let tip = geometry::into(&panel_world, position(&other));
                 let near = tip[2] < POKE_RANGE && tip[2] > -0.03 && inside([tip[0], tip[1]]);
                 if near {
@@ -531,8 +708,12 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                 } else {
                     tip_in_front = tip[2] > 0.0 || !inside([tip[0], tip[1]]);
                     poking = false;
-                    match ray_hit(&panel_world, position(&other), geometry::direction(&other, [0.0, 0.0, -1.0])) {
-                        Some((hit, _)) if inside(hit) && !(looked_away && was_down) => Pointer::At(hit, click && !looked_away && (settled || was_down)),
+                    let along = geometry::direction(&other, [0.0, 0.0, -1.0]);
+                    match ray_hit(&panel_world, position(&other), along) {
+                        Some((hit, far)) if inside(hit) && !(looked_away && was_down) => {
+                            beam_at = Some(geometry::beam(position(&other), along, far, position(&hmd.device_to_absolute), BEAM_WIDTH));
+                            Pointer::At(hit, click && !looked_away && (settled || was_down))
+                        }
                         _ => Pointer::None
                     }
                 }
@@ -543,23 +724,77 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                 Pointer::None
             }
         };
+        let eye = position(&hmd.device_to_absolute);
+        let aim = match &grab {
+            Some(held) => vr.pointer(actions, held.left).and_then(|from| {
+                let along = geometry::direction(&from, [0.0, 0.0, -1.0]);
+                ray_hit(&panel_world, position(&from), along).map(|(hit, far)| (hit, Some((held.left, geometry::beam(position(&from), along, far, eye, BEAM_WIDTH)))))
+            }),
+            None => match next {
+                Pointer::At(hit, _) => Some((hit, beam_at.map(|world| (aiming, world)))),
+                Pointer::None => None
+            }
+        };
+        let grabbing = grab.is_some();
         // The cursor follows every move without redrawing the panel.
-        match next {
-            Pointer::At([x, y], down) => {
-                vr.attach(cursor, device, &geometry::offset(&wrist_offset(left), x, y, CURSOR_LIFT));
-                if !cursor_shown || matches!(pointer, Pointer::At(_, was) if was != down) {
-                    vr.set_color(cursor, if down { CURSOR_PRESSED } else { [1.0; 3] });
+        match aim {
+            Some(([x, y], _)) => {
+                let put = |overlay: u64, lift: f32| match floating {
+                    Some(at) => vr.place(overlay, &geometry::offset(&at, x, y, lift)),
+                    None => vr.attach(overlay, device, &geometry::offset(&spot, x, y, lift))
+                };
+                put(cursor.dot, CURSOR_LIFT);
+                put(cursor.ring, CURSOR_LIFT * 0.5);
+                let step = dt / GROW_TIME;
+                grow = (grow + if grabbing { step } else { -step }).clamp(0.0, 1.0);
+                let eased = grow * grow * (3.0 - 2.0 * grow);
+                let size = CURSOR_SMALL + (CURSOR_BIG - CURSOR_SMALL) * eased;
+                if !cursor_shown || size != cursor_size {
+                    cursor_size = size;
+                    vr.set_width(cursor.ring, size);
+                    vr.set_width(cursor.dot, size * RING_INNER / 0.94);
+                    vr.set_alpha(cursor.dot, 1.0 - eased);
                 }
                 if !cursor_shown {
-                    vr.set_visible(cursor, true);
+                    vr.set_visible(cursor.dot, true);
+                    vr.set_visible(cursor.ring, true);
                     cursor_shown = true;
                 }
             }
-            Pointer::None if cursor_shown => {
-                vr.set_visible(cursor, false);
+            None if cursor_shown => {
+                vr.set_visible(cursor.dot, false);
+                vr.set_visible(cursor.ring, false);
                 cursor_shown = false;
+                grow = 0.0;
             }
-            Pointer::None => {}
+            None => {}
+        }
+        match aim.and_then(|(_, beam)| beam) {
+            Some((hand_left, world)) => {
+                let aimer = vr.controller(if hand_left { ROLE_LEFT } else { ROLE_RIGHT });
+                match pose(aimer) {
+                    Some(hand) => vr.attach(cursor.beam, aimer, &multiply(&geometry::inverse(&hand.device_to_absolute), &world)),
+                    None => vr.place(cursor.beam, &world)
+                }
+                if !beam_shown {
+                    vr.set_visible(cursor.beam, true);
+                    beam_shown = true;
+                }
+            }
+            None if beam_shown => {
+                vr.set_visible(cursor.beam, false);
+                beam_shown = false;
+            }
+            None => {}
+        }
+        if let Pointer::At(at, false) = next {
+            let stick = [vr.push(actions, true), vr.push(actions, false)].into_iter().fold(0.0f32, |a, b| if b.abs() > a.abs() { b } else { a });
+            if stick.abs() > PUSH_DEADZONE {
+                let speed = (stick.abs() - PUSH_DEADZONE) / (1.0 - PUSH_DEADZONE) * stick.signum();
+                let pos = Pos2::new((at[0] / width_m + 0.5) * ui::SIZE.x, (0.5 - at[1] / height_m) * ui::SIZE.y);
+                events.push(egui::Event::PointerMoved(pos));
+                events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::Vec2::new(0.0, speed * SCROLL_SPEED * dt), modifiers: Default::default() });
+            }
         }
         if next != pointer {
             let to_points = |p: [f32; 2]| Pos2::new((p[0] / width_m + 0.5) * ui::SIZE.x, (0.5 - p[1] / height_m) * ui::SIZE.y);

@@ -50,9 +50,12 @@ pub fn bold_width(ui: &Ui, text: &str, size: f32) -> f32 {
 
 pub fn pane(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
     ui.painter().rect_filled(rect, Rounding::same(round), theme.base.gamma_multiply(theme.glass));
+    sheen(ui, rect, round, theme.sheen);
+}
+
+fn sheen(ui: &Ui, rect: Rect, round: f32, [top, bottom]: [Color32; 2]) {
     let mut outline = Vec::new();
-    path::rounded_rectangle(&mut outline, rect.shrink(0.5), Rounding::same(round));
-    let [top, bottom] = theme.sheen;
+    path::rounded_rectangle(&mut outline, rect, Rounding::same(round));
     let vertex = |pos: Pos2| Vertex { pos, uv: WHITE_UV, color: top.lerp_to_gamma(bottom, ((pos.y - rect.top()) / rect.height()).clamp(0.0, 1.0)) };
     let mut mesh = Mesh::default();
     mesh.vertices.push(vertex(rect.center() + Vec2::new(0.137, 0.271)));
@@ -60,25 +63,22 @@ pub fn pane(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
     let count = outline.len() as u32;
     (0..count).for_each(|i| mesh.add_triangle(0, 1 + i, 1 + (i + 1) % count));
     ui.painter().add(Shape::mesh(mesh));
-    ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(round), Stroke::new(1.0_f32, theme.rim));
 }
 
 pub fn well(ui: &Ui, theme: &Theme, rect: Rect) {
     ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.well);
-    ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(TILE_ROUND), Stroke::new(1.0_f32, theme.line));
 }
 
 pub fn lit(ui: &Ui, theme: &Theme, rect: Rect, round: f32, color: Color32) {
     ui.painter().add(RectShape::filled(rect.expand(2.0), Rounding::same(round + 2.0), color.gamma_multiply(0.22)).with_blur_width(12.0));
-    ui.painter().rect_filled(rect, Rounding::same(round), theme.base);
     ui.painter().rect_filled(rect, Rounding::same(round), color.gamma_multiply(0.42));
-    ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(round), Stroke::new(1.2_f32, color));
+    sheen(ui, rect, round, theme.sheen);
 }
 
 pub fn pressable(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
     let fill = if hovered(ui, rect) { theme.raised.gamma_multiply(1.8) } else { theme.raised };
     ui.painter().rect_filled(rect, Rounding::same(round), fill);
-    ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(round), Stroke::new(1.0_f32, theme.line.gamma_multiply(1.6)));
+    sheen(ui, rect, round, theme.sheen);
 }
 
 /// Takes the page's full width, `height` tall.
@@ -204,7 +204,7 @@ pub fn choice(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, on: bool, right: im
     cx.clicked(rect)
 }
 
-const BUTTON_ROUND: f32 = 14.0;
+const BUTTON_ROUND: f32 = TILE_ROUND;
 
 pub fn button(ui: &mut Ui, cx: &mut Cx, label: &str, width: f32) -> bool {
     let rect = take(ui, width, HEADER_HEIGHT);
@@ -216,11 +216,12 @@ pub fn button(ui: &mut Ui, cx: &mut Cx, label: &str, width: f32) -> bool {
 
 pub fn icon_button(ui: &mut Ui, cx: &mut Cx, name: &str, symbol: &str, label: &str, max: f32) -> bool {
     let galley = egui::WidgetText::from(label).into_galley(ui, Some(egui::TextWrapMode::Truncate), max, FontId::proportional(14.0));
-    let width = if label.is_empty() { HEADER_HEIGHT } else { galley.size().x + 50.0 };
+    let indent = if symbol.is_empty() { 16.0 } else { 38.0 };
+    let width = if label.is_empty() { HEADER_HEIGHT } else { galley.size().x + indent + 12.0 };
     let rect = take(ui, width, HEADER_HEIGHT);
     pressable(ui, cx.theme, rect, BUTTON_ROUND);
     icon(ui, rect.left_center() + Vec2::new(21.0, 0.0), symbol, 20.0, cx.theme.fg);
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center() + Vec2::new(38.0, 0.0), galley.size()).min, galley, cx.theme.fg);
+    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center() + Vec2::new(indent, 0.0), galley.size()).min, galley, cx.theme.fg);
     cx.mark(name, rect);
     cx.clicked(rect)
 }
@@ -271,13 +272,11 @@ pub fn hold_action(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, hint: &str, co
     let theme = cx.theme;
     let held = wait == 0 && cx.held(ui, rect, true).is_some();
     let (progress, fired) = cx.hold(label, held, length);
-    ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.base);
     ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), color.gamma_multiply(if wait > 0 { 0.10 } else { 0.28 }));
     if progress > 0.0 {
         let filled = rect.with_max_x(rect.left() + rect.width() * progress);
         ui.painter().with_clip_rect(filled).rect_filled(rect, Rounding::same(TILE_ROUND), color.gamma_multiply(0.55));
     }
-    ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, color.gamma_multiply(if wait > 0 { 0.4 } else { 1.0 })));
     let ready = format!("Ready in {wait} s");
     two_lines(ui, theme, rect, if wait > 0 { &ready } else if progress > 0.0 { "Keep holding" } else { label }, hint, if wait > 0 { theme.muted } else { theme.fg });
     cx.mark(label, rect);
@@ -299,13 +298,13 @@ pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::
     let rect = take(ui, ui.available_width(), FADER_HEIGHT);
     let (least, most) = (*range.start(), *range.end());
     let at = |level: f64| ((least + (most - least) * level as f32) / step).round() * step;
-    let held = cx.held(ui, rect, false).map(|pos| track_level(rect, pos.x));
+    let held = cx.held(ui, rect, false).filter(|_| !cx.scrolling()).map(|pos| track_level(rect, pos.x));
     let picked = match held {
         Some(level) => {
             cx.drag(name, level, 0.0);
             None
         }
-        None => cx.dropped(name).map(at)
+        None => cx.dropped(name).filter(|_| !cx.scrolling()).map(at)
     };
     let shown = held.map(at).or(picked).unwrap_or(value);
     well(ui, cx.theme, rect);
@@ -314,6 +313,7 @@ pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::
     track(ui, cx, rect, rect.bottom() - 22.0, f64::from((shown - least) / (most - least).max(f32::EPSILON)));
     cx.mark(name, rect);
     cx.pressable(rect);
+    cx.slider(rect);
     picked
 }
 
@@ -351,7 +351,7 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
     let area = take(ui, ui.available_width(), ui.available_height());
     let content = items.iter().map(|item| height(item) + LIST_GAP).sum::<f32>() - LIST_GAP;
     let max = (content - area.height()).max(0.0);
-    match cx.held(ui, area, false).filter(|_| max > 0.0) {
+    match cx.held(ui, area, false).filter(|_| max > 0.0 && !cx.sliding()) {
         Some(pos) => {
             let (from, offset) = *scroll.grab.get_or_insert((pos.y, scroll.offset));
             scroll.dragging |= (pos.y - from).abs() > SCROLL_SLOP;
@@ -364,6 +364,10 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
             scroll.grab = None;
             scroll.dragging = false;
         }
+    }
+    let wheel = ui.input(|i| i.raw_scroll_delta.y);
+    if wheel != 0.0 && hovered(ui, area) {
+        scroll.offset -= wheel;
     }
     // Clamped every frame: the list may have got shorter.
     scroll.offset = scroll.offset.clamp(0.0, max);

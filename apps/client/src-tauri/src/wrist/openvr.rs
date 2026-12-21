@@ -57,6 +57,18 @@ struct DigitalActionData {
 
 #[repr(C)]
 #[derive(Default)]
+struct AnalogActionData {
+    active: bool,
+    origin: u64,
+    x: f32,
+    y: f32,
+    z: f32,
+    delta: [f32; 3],
+    update_time: f32
+}
+
+#[repr(C)]
+#[derive(Default)]
 struct PoseActionData {
     active: bool,
     origin: u64,
@@ -145,7 +157,7 @@ struct InputFnTable {
     get_input_source_handle: unsafe extern "system" fn(*mut c_char, *mut u64) -> i32,
     update_action_state: unsafe extern "system" fn(*mut ActiveActionSet, u32, u32) -> i32,
     get_digital_action_data: unsafe extern "system" fn(u64, *mut DigitalActionData, u32, u64) -> i32,
-    _a: [*const c_void; 1],
+    get_analog_action_data: unsafe extern "system" fn(u64, *mut AnalogActionData, u32, u64) -> i32,
     get_pose_action_data_relative_to_now: unsafe extern "system" fn(u64, i32, f32, *mut PoseActionData, u32, u64) -> i32,
     _b: [*const c_void; 15],
     trigger_haptic_vibration_action: unsafe extern "system" fn(u64, f32, f32, f32, f32, u64) -> i32
@@ -166,6 +178,8 @@ pub struct OpenVr {
 pub struct Actions {
     set: u64,
     click: u64,
+    grab: u64,
+    push: u64,
     pointer: u64,
     haptic: u64,
     /// `/user/hand/left` and `/user/hand/right`.
@@ -262,6 +276,8 @@ impl OpenVr {
             Ok(Actions {
                 set: handle(self.input.get_action_set_handle, "/actions/wrist")?,
                 click: handle(self.input.get_action_handle, "/actions/wrist/in/click")?,
+                grab: handle(self.input.get_action_handle, "/actions/wrist/in/grab")?,
+                push: handle(self.input.get_action_handle, "/actions/wrist/in/push")?,
                 pointer: handle(self.input.get_action_handle, "/actions/wrist/in/pointer")?,
                 haptic: handle(self.input.get_action_handle, "/actions/wrist/out/haptic")?,
                 hands: [
@@ -280,10 +296,29 @@ impl OpenVr {
 
     /// Whether the click (the trigger, by default) is held on that hand.
     pub fn click(&self, actions: &Actions, left: bool) -> bool {
+        self.digital(actions.click, actions, left)
+    }
+
+    pub fn grab(&self, actions: &Actions, left: bool) -> bool {
+        self.digital(actions.grab, actions, left)
+    }
+
+    fn digital(&self, action: u64, actions: &Actions, left: bool) -> bool {
         let mut data = DigitalActionData::default();
         let hand = actions.hands[usize::from(!left)];
-        let error = unsafe { (self.input.get_digital_action_data)(actions.click, &mut data, std::mem::size_of::<DigitalActionData>() as u32, hand) };
+        let error = unsafe { (self.input.get_digital_action_data)(action, &mut data, std::mem::size_of::<DigitalActionData>() as u32, hand) };
         error == 0 && data.active && data.state
+    }
+
+    pub fn push(&self, actions: &Actions, left: bool) -> f32 {
+        let mut data = AnalogActionData::default();
+        let hand = actions.hands[usize::from(!left)];
+        let error = unsafe { (self.input.get_analog_action_data)(actions.push, &mut data, std::mem::size_of::<AnalogActionData>() as u32, hand) };
+        if error == 0 && data.active {
+            data.y
+        } else {
+            0.0
+        }
     }
 
     /// Where that hand points from, and which way: SteamVR's tip pose for the controller.
@@ -326,11 +361,6 @@ impl OpenVr {
 
     pub fn set_alpha(&self, handle: u64, alpha: f32) {
         unsafe { (self.overlay.set_overlay_alpha)(handle, alpha) };
-    }
-
-    /// Tints the overlay; 1, 1, 1 shows it as drawn.
-    pub fn set_color(&self, handle: u64, rgb: [f32; 3]) {
-        unsafe { (self.overlay.set_overlay_color)(handle, rgb[0], rgb[1], rgb[2]) };
     }
 
     /// Higher draws on top of lower.
@@ -462,9 +492,11 @@ mod tests {
         assert_eq!(std::mem::offset_of!(OverlayFnTable, is_dashboard_visible), 68 * ptr);
         assert_eq!(std::mem::size_of::<Texture>(), 16);
         assert_eq!(std::mem::size_of::<TrackedDevicePose>(), 80);
+        assert_eq!(std::mem::offset_of!(InputFnTable, get_analog_action_data), 6 * ptr);
         assert_eq!(std::mem::offset_of!(InputFnTable, get_pose_action_data_relative_to_now), 7 * ptr);
         assert_eq!(std::mem::offset_of!(InputFnTable, trigger_haptic_vibration_action), 23 * ptr);
         assert_eq!(std::mem::size_of::<DigitalActionData>(), 24);
+        assert_eq!(std::mem::size_of::<AnalogActionData>(), 48);
         assert_eq!(std::mem::size_of::<PoseActionData>(), 96);
         assert_eq!(std::mem::size_of::<ActiveActionSet>(), 32);
         assert_eq!(std::mem::size_of::<Event>(), 64);

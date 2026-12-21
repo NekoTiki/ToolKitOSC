@@ -12,7 +12,6 @@ pub struct Theme {
     pub well: Color32,
     pub line: Color32,
     pub raised: Color32,
-    pub rim: Color32,
     pub sheen: [Color32; 2],
     pub fg: Color32,
     pub muted: Color32,
@@ -34,13 +33,12 @@ impl Theme {
     pub fn new(colors: &protocol::Theme) -> Self {
         let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
         Self {
-            bg: Color32::from_rgba_unmultiplied(18, 24, 40, 232),
-            base: Color32::from_rgb(18, 24, 40),
+            bg: Color32::from_rgba_unmultiplied(10, 13, 24, 232),
+            base: Color32::from_rgb(10, 13, 24),
             glass: protocol::State::default().panel.opacity,
-            well: Color32::from_black_alpha(72),
+            well: Color32::from_black_alpha(110),
             line: white(28),
             raised: white(26),
-            rim: white(52),
             sheen: [white(34), white(5)],
             fg: Color32::from_rgb(0xee, 0xf0, 0xf7),
             muted: Color32::from_rgb(0xb4, 0xba, 0xcb),

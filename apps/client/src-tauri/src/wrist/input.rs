@@ -1,5 +1,6 @@
-//! The panel's SteamVR Input actions: `click` (the trigger by default) and `pointer` (each
-//! controller's tip pose, which SteamVR places where that controller model points from). Written
+//! The panel's SteamVR Input actions: `click` (the trigger by default), `grab` (the grip), `push`
+//! (the stick, or the trackpad on Vive wands) and `pointer` (each controller's tip pose, which
+//! SteamVR places where that controller model points from). Written
 //! to the app's data folder at start, so SteamVR's controller settings can rebind them.
 use std::path::PathBuf;
 
@@ -11,6 +12,8 @@ const MANIFEST: &str = r#"{
   ],
   "actions": [
     { "name": "/actions/wrist/in/click", "type": "boolean" },
+    { "name": "/actions/wrist/in/grab", "type": "boolean" },
+    { "name": "/actions/wrist/in/push", "type": "vector2" },
     { "name": "/actions/wrist/in/pointer", "type": "pose" },
     { "name": "/actions/wrist/out/haptic", "type": "vibration" }
   ],
@@ -19,14 +22,23 @@ const MANIFEST: &str = r#"{
     "language_tag": "en_US",
     "/actions/wrist": "ToolKitOSC wrist panel",
     "/actions/wrist/in/click": "Press on the panel",
+    "/actions/wrist/in/grab": "Grab the panel",
+    "/actions/wrist/in/push": "Push or pull the panel you hold",
     "/actions/wrist/in/pointer": "Point at the panel",
     "/actions/wrist/out/haptic": "Buzz over what you can press"
   }]
 }"#;
 
 fn bindings(controller_type: &str) -> String {
+    let (grip_mode, grip_input, stick, stick_mode) = match controller_type {
+        "knuckles" => ("grab", "grab", "thumbstick", "joystick"),
+        "oculus_touch" => ("button", "click", "joystick", "joystick"),
+        _ => ("button", "click", "trackpad", "trackpad")
+    };
     let hand = |side: &str| {
-        format!(r#"{{ "path": "/user/hand/{side}/input/trigger", "mode": "trigger", "inputs": {{ "click": {{ "output": "/actions/wrist/in/click" }} }} }}"#)
+        format!(
+            r#"{{ "path": "/user/hand/{side}/input/trigger", "mode": "trigger", "inputs": {{ "click": {{ "output": "/actions/wrist/in/click" }} }} }}, {{ "path": "/user/hand/{side}/input/grip", "mode": "{grip_mode}", "inputs": {{ "{grip_input}": {{ "output": "/actions/wrist/in/grab" }} }} }}, {{ "path": "/user/hand/{side}/input/{stick}", "mode": "{stick_mode}", "inputs": {{ "position": {{ "output": "/actions/wrist/in/push" }} }} }}"#
+        )
     };
     let pose = |side: &str| format!(r#"{{ "output": "/actions/wrist/in/pointer", "path": "/user/hand/{side}/pose/tip" }}"#);
     let haptic = |side: &str| format!(r#"{{ "output": "/actions/wrist/out/haptic", "path": "/user/hand/{side}/output/haptic" }}"#);
@@ -63,5 +75,8 @@ mod tests {
         let bindings: serde_json::Value = serde_json::from_str(&bindings("knuckles")).unwrap();
         assert_eq!(bindings.pointer("/bindings/~1actions~1wrist/poses/1/path").unwrap(), "/user/hand/right/pose/tip");
         assert_eq!(bindings.pointer("/bindings/~1actions~1wrist/haptics/0/path").unwrap(), "/user/hand/left/output/haptic");
+        assert_eq!(bindings.pointer("/bindings/~1actions~1wrist/sources/1/mode").unwrap(), "grab");
+        let wand: serde_json::Value = serde_json::from_str(&super::bindings("vive_controller")).unwrap();
+        assert_eq!(wand.pointer("/bindings/~1actions~1wrist/sources/5/path").unwrap(), "/user/hand/right/input/trackpad");
     }
 }

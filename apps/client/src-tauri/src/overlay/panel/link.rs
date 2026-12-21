@@ -148,14 +148,22 @@ fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
             super::pinned::press(app, group_id, control_id, *level, *pick, *time);
             refresh(app);
         }
-        ToApp::Hud { on } => super::super::set_hud(app, *on),
-        ToApp::Panel { width_cm, opacity, vr_batteries } => super::super::set_panel(app, *width_cm, *opacity, *vr_batteries),
+        ToApp::Settings { panel, hud, notify } => super::super::set_settings(app, panel, hud, notify),
+        ToApp::TestToast => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(err) = super::super::notify::send(&app, "ToolKitOSC", "Viewer actions will show up here").await {
+                    tracing::warn!("Panel: test toast: {err}");
+                }
+            });
+        }
         // The connection picks it up once its server starts.
         ToApp::LaunchIntiface => {
             if let Err(err) = crate::intiface::launch_now() {
                 tracing::warn!("Panel: couldn't start Intiface Central: {err}");
             }
         }
+        ToApp::Placed { at, wrist_at } => super::super::set_place(app, *at, *wrist_at),
         ToApp::Stop => crate::setup::stop::stop_now(app),
         ToApp::Resume => crate::setup::stop::resume(app),
         // A profile deleted since is ignored.

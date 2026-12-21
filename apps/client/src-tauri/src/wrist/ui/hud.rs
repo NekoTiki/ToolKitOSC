@@ -48,7 +48,7 @@ impl Hud {
     /// fading).
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
         let mut touch = Touch::default();
-        let mut cx = Cx { theme: &self.theme, actions: Vec::new(), again: false, clip: None, touch: &mut touch };
+        let mut cx = Cx { theme: &self.theme, actions: Vec::new(), floating: false, place: None, again: false, clip: None, touch: &mut touch };
         let (state, hud) = (&self.state, &self.state.hud);
         let right = matches!(hud.corner, Corner::BottomRight | Corner::TopRight);
         let bottom = matches!(hud.corner, Corner::BottomLeft | Corner::BottomRight);
@@ -159,7 +159,6 @@ fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, right: bool, alpha: f32
     let left = if right { HUD_SIZE.x - EDGE - width } else { EDGE };
     let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, height));
     ui.painter().rect_filled(rect, Rounding::same(ROUND), cx.theme.bg.gamma_multiply(alpha));
-    ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(ROUND), Stroke::new(1.0_f32, cx.theme.line.gamma_multiply(alpha)));
     let mut inner = line(ui, rect.shrink2(PAD), UiBuilder::new());
     add(&mut inner, cx);
 }

@@ -60,12 +60,15 @@ pub struct PanelSettings {
     /// Fully shown within this angle between the panel's face and your eyes; it fades out over the
     /// next 15°.
     pub show_within_deg: f32,
-    pub vr_batteries: bool
+    pub vr_batteries: bool,
+    pub movable: bool,
+    pub floating_at: Option<[[f32; 4]; 3]>,
+    pub wrist_at: Option<[[f32; 4]; 3]>
 }
 
 impl Default for PanelSettings {
     fn default() -> Self {
-        Self { enabled: true, hand: Hand::Left, dock_width_cm: 24.0, opacity: 0.9, show_within_deg: 35.0, vr_batteries: false }
+        Self { enabled: true, hand: Hand::Left, dock_width_cm: 24.0, opacity: 0.9, show_within_deg: 35.0, vr_batteries: false, movable: false, floating_at: None, wrist_at: None }
     }
 }
 

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use egui::{Align2, Color32, Rect, Rounding, Sense, Stroke, Ui, Vec2};
+use egui::{Align2, Color32, Rect, Rounding, Sense, Ui, Vec2};
 
 use super::body::Body;
 use super::recorder::Recorder;
@@ -328,9 +328,7 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
     if on {
         widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
     } else if hold {
-        ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.base);
         ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.stop.gamma_multiply(0.24));
-        ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, theme.stop.gamma_multiply(0.7)));
     } else {
         widgets::well(ui, theme, rect);
         if usable && !waiting && widgets::hovered(ui, rect) {

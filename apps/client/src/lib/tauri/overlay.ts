@@ -23,6 +23,7 @@ export interface OverlayPanel {
   opacity: number
   showWithinDeg: number
   vrBatteries: boolean
+  movable: boolean
 }
 
 export type OverlayCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right'

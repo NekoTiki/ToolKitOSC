@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::bhaptics::model::Position;
-use crate::overlay::model::{HudSettings, PanelSettings};
+use crate::overlay::model::{HudSettings, NotifySettings, PanelSettings};
 use crate::owo::model::Muscle;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,6 +178,7 @@ pub struct State {
     pub paused: bool,
     pub panel: PanelSettings,
     pub hud: HudSettings,
+    pub notify: NotifySettings,
     pub theme: Theme,
     pub home: Home,
     /// What viewers did, newest first, at most 20: Home's Last and Viewers' Activity.
@@ -211,10 +212,10 @@ pub enum ToApp {
     /// Only after the hold on Resume.
     Resume,
     Profile { id: Option<String> },
-    /// Shows or hides the HUD.
-    Hud { on: bool },
+    Settings { panel: PanelSettings, hud: HudSettings, notify: NotifySettings },
+    TestToast,
     #[serde(rename_all = "camelCase")]
-    Panel { width_cm: Option<f32>, opacity: Option<f32>, vr_batteries: Option<bool> },
+    Placed { at: Option<[[f32; 4]; 3]>, wrist_at: Option<[[f32; 4]; 3]> },
     /// Starts Intiface Central.
     LaunchIntiface,
     #[serde(rename_all = "camelCase")]
