@@ -95,9 +95,14 @@ const setOtherAvatars = (ids: string[]): void => {
   if (draft.value && avatarDetails.value) draft.value.sharedWith = ids.length ? [avatarDetails.value.id, ...ids] : []
 }
 
-const addAvatar = (id: string | undefined): void => {
-  if (id) setOtherAvatars([...otherAvatars.value, id])
-}
+const adding = ref<string>()
+
+watch(adding, (id) => {
+  if (!id) return
+
+  setOtherAvatars([...otherAvatars.value, id])
+  void nextTick(() => (adding.value = undefined))
+})
 
 const removeAvatar = (id: string): void => setOtherAvatars(otherAvatars.value.filter((other) => other !== id))
 
@@ -491,14 +496,13 @@ onBeforeRouteLeave(async () => {
           Only this avatar has this preset.
         </p>
         <USelectMenu
-          :model-value="undefined"
+          v-model="adding"
           :items="addableItems"
           value-key="value"
           icon="i-lucide-plus"
           placeholder="Add an avatar…"
           class="w-full sm:w-80"
           virtualize
-          @update:model-value="addAvatar"
         />
       </FormSection>
 
