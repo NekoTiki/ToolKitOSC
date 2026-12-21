@@ -134,6 +134,10 @@ pub fn viewers_changed(app: &AppHandle) {
     panel::refresh(app);
 }
 
+pub fn remotes_changed(app: &AppHandle) {
+    panel::refresh(app);
+}
+
 pub fn location_changed(app: &AppHandle) {
     panel::refresh(app);
 }

@@ -71,7 +71,8 @@ struct Engine {
     touched: HashMap<String, Instant>,
     written: HashMap<String, f64>,
     pressed: HashMap<String, Instant>,
-    fired: HashMap<String, Value>
+    fired: HashMap<String, Value>,
+    last: Option<(String, f64, u64)>
 }
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
@@ -247,6 +248,7 @@ pub fn avatar_changed(app: &AppHandle) {
         engine.written.clear();
         engine.pressed.clear();
         engine.fired.clear();
+        engine.last = None;
     });
     let _ = app.emit("remote-radial", view(app));
     sync_all(app);
@@ -294,12 +296,14 @@ pub fn on_parameter(app: &AppHandle, msg: &OscMessage) {
         }
         engine.written.remove(&slot.key);
         engine.touched.insert(slot.key.clone(), Instant::now());
+        engine.last = Some((slot.key.clone(), value, crate::setup::viewers::now_ms()));
         false
     });
     if echo {
         return;
     }
     let _ = app.emit("remote-slot", json!({ "key": slot.key, "value": value }));
+    crate::overlay::remotes_changed(app);
     if !crate::addons::is_on(app, "remotes") {
         return;
     }
@@ -417,6 +421,82 @@ pub fn sync(app: &AppHandle, remote: &str) {
             tracing::debug!("Couldn't write a radial slot: {err}");
         }
     }
+}
+
+pub fn bind(app: &AppHandle, slot: &str, to: Option<(String, String)>) -> Result<(), String> {
+    let mut bindings = view(app).bindings;
+    match to {
+        Some((group_id, control_id)) => bindings.slots.insert(slot.to_owned(), Binding { group_id, control_id }),
+        None => bindings.slots.remove(slot)
+    };
+    save(app, bindings)
+}
+
+fn kinds_for(control_type: &str) -> Vec<String> {
+    [Kind::Toggle, Kind::Slider, Kind::Button, Kind::Option].into_iter().filter(|kind| accepts(*kind, control_type)).map(|kind| format!("{kind:?}")).collect()
+}
+
+pub fn panel(app: &AppHandle) -> crate::wrist::protocol::Remote {
+    use crate::wrist::protocol::{Remote, RemoteAsk, RemoteChoice, RemoteFolder, RemoteLast, RemoteSlot};
+    let asking = crate::server::remote_waiting(app).into_iter().map(|(peer_id, discord_id, name)| RemoteAsk { peer_id, discord_id, name }).collect();
+    let current = view(app);
+    let last = with(app, |engine| engine.last.clone()).map(|(key, value, at)| RemoteLast { key, value, at });
+    let mut people: Vec<u8> = current.slots.iter().map(|slot| slot.person).collect();
+    people.dedup();
+    let remotes = super::list(app);
+    let folders = people
+        .into_iter()
+        .map(|person| {
+            let remote = current.bindings.folders.get(&person.to_string()).and_then(|id| remotes.iter().find(|remote| &remote.record.id == id));
+            let online = remote.is_some_and(|remote| remote.status == super::Status::Online);
+            let controls = remote.filter(|_| online).map(|remote| remote.controls.clone()).unwrap_or(Value::Null);
+            let args = remote.map(|remote| remote.args.clone()).unwrap_or_default();
+            let slots = current
+                .slots
+                .iter()
+                .filter(|slot| slot.person == person)
+                .map(|slot| {
+                    let binding = current.bindings.slots.get(&slot.key);
+                    let control = binding.and_then(|binding| find(&controls, &binding.group_id, &binding.control_id));
+                    RemoteSlot {
+                        key: slot.key.clone(),
+                        kind: format!("{:?}", slot.kind),
+                        index: slot.index,
+                        control: control.and_then(|control| text(control, "name")).map(str::to_owned).or_else(|| binding.map(|_| "Not shared now".to_owned())),
+                        value: control.and_then(|control| value_for(slot.kind, control, &args))
+                    }
+                })
+                .collect();
+            let choices = controls
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|group| {
+                    let group_id = text(group, "id").unwrap_or_default().to_owned();
+                    group.get("controls").and_then(Value::as_array).into_iter().flatten().filter_map(move |control| {
+                        let kinds = kinds_for(text(control, "type")?);
+                        if kinds.is_empty() {
+                            return None;
+                        }
+                        Some(RemoteChoice { group_id: group_id.clone(), control_id: text(control, "id")?.to_owned(), name: text(control, "name")?.to_owned(), kinds })
+                    })
+                })
+                .collect();
+            RemoteFolder {
+                person,
+                who: remote.map(|remote| remote.record.name.clone().unwrap_or_else(|| remote.record.code.clone())),
+                status: match remote {
+                    None => "Nobody picked".to_owned(),
+                    Some(remote) if remote.status == super::Status::Online && !remote.host_online => "Their app is closed".to_owned(),
+                    Some(remote) => remote.status.label().to_owned(),
+                },
+                online,
+                slots,
+                choices
+            }
+        })
+        .collect();
+    Remote { folders, last, asking }
 }
 
 pub fn find<'a>(controls: &'a Value, group_id: &str, control_id: &str) -> Option<&'a Value> {

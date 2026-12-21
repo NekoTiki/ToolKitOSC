@@ -55,6 +55,23 @@ impl Default for Theme {
     }
 }
 
+pub const SLOT_INK: Color32 = Color32::from_rgb(0x04, 0x21, 0x1f);
+
+const RAINBOW: [Color32; 8] = [
+    Color32::from_rgb(0xff, 0x6b, 0x6b),
+    Color32::from_rgb(0xff, 0x9f, 0x43),
+    Color32::from_rgb(0xff, 0xd9, 0x3d),
+    Color32::from_rgb(0x6b, 0xdc, 0x6b),
+    Color32::from_rgb(0x2d, 0xd4, 0xbf),
+    Color32::from_rgb(0x54, 0xa8, 0xff),
+    Color32::from_rgb(0xa7, 0x8b, 0xfa),
+    Color32::from_rgb(0xff, 0x7a, 0xc6)
+];
+
+pub fn slot_color(n: u32) -> Color32 {
+    RAINBOW[n.saturating_sub(1) as usize % RAINBOW.len()]
+}
+
 pub const BOLD: &str = "bold";
 pub const ICONS: &str = "icons";
 

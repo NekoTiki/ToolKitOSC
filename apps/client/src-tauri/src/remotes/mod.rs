@@ -36,6 +36,22 @@ pub enum Status {
 }
 
 impl Status {
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::Off => "Off",
+            Status::SignedOut => "Sign in first",
+            Status::Connecting => "Connecting",
+            Status::Waiting => "Waiting to be let in",
+            Status::Online => "Connected",
+            Status::Lost => "Reconnecting",
+            Status::Refused => "Remote control off",
+            Status::Declined => "Said no",
+            Status::Rejected => "Sign-in refused",
+            Status::Full => "Room full",
+            Status::Outdated => "Server needs an update"
+        }
+    }
+
     fn retry_after(self) -> Option<Duration> {
         matches!(self, Status::Refused | Status::Full | Status::Outdated).then_some(REFUSED_RETRY)
     }
@@ -125,6 +141,7 @@ fn emit_one(app: &AppHandle, id: &str) {
     if let Some(view) = view(app, id) {
         let _ = app.emit("remote-update", view);
     }
+    crate::overlay::remotes_changed(app);
 }
 
 fn emit_list(app: &AppHandle) {

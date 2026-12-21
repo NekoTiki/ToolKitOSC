@@ -65,6 +65,7 @@ struct Inner {
     client_list: Option<String>,
     /// The viewers connected now, from the last `client-list`, with names kept up to date.
     clients: Vec<serde_json::Value>,
+    remote_waiting: Vec<serde_json::Value>,
     /// The rules viewer commands are checked against (see `policy`). Kept across
     /// reconnects and webview reloads.
     policy: Option<policy::Policy>
@@ -99,6 +100,7 @@ pub fn connect(app: &AppHandle, url: String, protocol_version: u32) {
             inner.auth_success = None;
             inner.client_list = None;
             inner.clients.clear();
+            inner.remote_waiting.clear();
 
             let id = inner.next_id;
             let app_version = app.package_info().version.to_string();
@@ -140,6 +142,7 @@ pub fn disconnect(app: &AppHandle) {
         inner.auth_success = None;
         inner.client_list = None;
         inner.clients.clear();
+        inner.remote_waiting.clear();
         inner.link.take()
     };
 
@@ -206,6 +209,21 @@ fn policy_and_client(app: &AppHandle, peer_id: &str) -> Option<(policy::Policy, 
         .find(|client| client.get("peerId").and_then(serde_json::Value::as_str) == Some(peer_id))?
         .clone();
     Some((inner.policy.clone()?, client))
+}
+
+pub fn remote_waiting(app: &AppHandle) -> Vec<(String, String, String)> {
+    let text = |entry: &serde_json::Value, key: &str| entry.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+    server(app).inner.lock().unwrap().remote_waiting.iter().map(|entry| (text(entry, "peerId"), text(entry, "discordId"), text(entry, "name"))).collect()
+}
+
+pub fn answer_remote(app: &AppHandle, peer_id: &str, discord_id: &str, let_in: bool) {
+    if !let_in {
+        send_message(app, "viewer-declined", serde_json::json!({ "peerId": peer_id }));
+        return;
+    }
+    if let Err(err) = crate::setup::viewers::add_to_group(app, &format!("discord:{discord_id}"), crate::setup::viewers::REMOTE, None) {
+        tracing::warn!("Couldn't let {discord_id} in: {err}");
+    }
 }
 
 /// Sends a `{type, message}` envelope Rust built itself.
@@ -282,6 +300,7 @@ fn set_status(app: &AppHandle, id: u64, status: Status) {
             inner.auth_success = None;
             inner.client_list = None;
             inner.clients.clear();
+            inner.remote_waiting.clear();
         }
         if inner.status == Some(status) {
             return;
@@ -326,6 +345,10 @@ fn on_message(app: &AppHandle, id: u64, text: String) -> After {
                 watching = clients.len();
                 inner.clients = clients;
             }
+            Some("viewers-waiting") => {
+                let list = value.get("message").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
+                inner.remote_waiting = list.into_iter().filter(|entry| entry.get("via").and_then(serde_json::Value::as_str) == Some("app")).collect();
+            }
             Some("update-username") => {
                 let from = value.get("from").and_then(serde_json::Value::as_str);
                 let name = value.pointer("/message/displayName").cloned();
@@ -357,6 +380,9 @@ fn on_message(app: &AppHandle, id: u64, text: String) -> After {
         }
         crate::overlay::viewers_changed(app);
         crate::setup::sync(app, false);
+    }
+    if kind.as_deref() == Some("viewers-waiting") {
+        crate::overlay::remotes_changed(app);
     }
     if kind.as_deref() == Some("auth-success") {
         crate::setup::sync(app, true);
