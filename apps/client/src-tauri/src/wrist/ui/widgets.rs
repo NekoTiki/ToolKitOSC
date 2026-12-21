@@ -342,21 +342,13 @@ impl Scroll {
     }
 }
 
-/// One row per item, as tall as `height` says, in the rest of the page, dragged up and down to
-/// scroll, with a thin bar on the right while it doesn't all fit.
-pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T], height: impl Fn(&T) -> f32, empty_label: &str, mut each: impl FnMut(&mut Ui, &mut Cx, &T)) {
-    if items.is_empty() {
-        return empty(ui, cx, empty_label);
-    }
-    let area = take(ui, ui.available_width(), ui.available_height());
-    let content = items.iter().map(|item| height(item) + LIST_GAP).sum::<f32>() - LIST_GAP;
-    let max = (content - area.height()).max(0.0);
+fn drag_scroll(ui: &Ui, cx: &mut Cx, scroll: &mut Scroll, area: Rect, max: f32, along: impl Fn(Pos2) -> f32) {
     match cx.held(ui, area, false).filter(|_| max > 0.0 && !cx.sliding()) {
         Some(pos) => {
-            let (from, offset) = *scroll.grab.get_or_insert((pos.y, scroll.offset));
-            scroll.dragging |= (pos.y - from).abs() > SCROLL_SLOP;
+            let (from, offset) = *scroll.grab.get_or_insert((along(pos), scroll.offset));
+            scroll.dragging |= (along(pos) - from).abs() > SCROLL_SLOP;
             if scroll.dragging {
-                scroll.offset = offset + from - pos.y;
+                scroll.offset = offset + from - along(pos);
                 cx.cancel_click();
             }
         }
@@ -371,6 +363,38 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
     }
     // Clamped every frame: the list may have got shorter.
     scroll.offset = scroll.offset.clamp(0.0, max);
+}
+
+pub fn scroll_row(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, chips: &[(&str, bool)]) -> Option<usize> {
+    let area = take(ui, ui.available_width(), LINE_HEIGHT);
+    let widths: Vec<f32> = chips.iter().map(|(label, _)| egui::WidgetText::from(*label).into_galley(ui, None, f32::INFINITY, FontId::proportional(TEXT)).size().x + 30.0).collect();
+    let content = widths.iter().map(|width| width + GAP).sum::<f32>() - GAP;
+    drag_scroll(ui, cx, scroll, area, (content - area.width()).max(0.0), |pos| pos.x);
+    let mut row = ui.new_child(UiBuilder::new().max_rect(area));
+    row.set_clip_rect(area.expand(4.0).intersect(ui.clip_rect()));
+    let clip = cx.clip.replace(area);
+    let mut x = area.left() - scroll.offset;
+    let mut picked = None;
+    for (i, ((label, on), width)) in chips.iter().zip(&widths).enumerate() {
+        if line_in(&row, cx, Rect::from_min_size(Pos2::new(x, area.top()), Vec2::new(*width, area.height())), label, "", *on) {
+            picked = Some(i);
+        }
+        x += width + GAP;
+    }
+    cx.clip = clip;
+    picked
+}
+
+/// One row per item, as tall as `height` says, in the rest of the page, dragged up and down to
+/// scroll, with a thin bar on the right while it doesn't all fit.
+pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T], height: impl Fn(&T) -> f32, empty_label: &str, mut each: impl FnMut(&mut Ui, &mut Cx, &T)) {
+    if items.is_empty() {
+        return empty(ui, cx, empty_label);
+    }
+    let area = take(ui, ui.available_width(), ui.available_height());
+    let content = items.iter().map(|item| height(item) + LIST_GAP).sum::<f32>() - LIST_GAP;
+    let max = (content - area.height()).max(0.0);
+    drag_scroll(ui, cx, scroll, area, max, |pos| pos.y);
 
     let bar = if max > 0.0 { 12.0 } else { 0.0 };
     let rows = Rect::from_min_size(area.min - Vec2::new(0.0, scroll.offset), Vec2::new(area.width() - bar, content));

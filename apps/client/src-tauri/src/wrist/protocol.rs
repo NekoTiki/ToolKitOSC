@@ -165,10 +165,16 @@ pub struct Home {
 pub struct Pinned {
     /// The avatar you're wearing.
     pub avatar: Option<String>,
-    /// The controls pinned on that avatar, or its first 4 when nothing is pinned yet. The panel
-    /// shows them a page at a time.
+    /// Every control of that avatar, group after group.
     pub tiles: Vec<Tile>,
-    pub nothing_pinned: bool
+    pub groups: Vec<Group>,
+    pub favorites: Vec<String>
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: String,
+    pub name: String
 }
 
 /// Everything the panel shows, grouped by the page that shows it.
@@ -213,6 +219,8 @@ pub enum ToApp {
     Resume,
     Profile { id: Option<String> },
     Settings { panel: PanelSettings, hud: HudSettings, notify: NotifySettings },
+    #[serde(rename_all = "camelCase")]
+    Favorite { control_id: String, on: bool },
     TestToast,
     #[serde(rename_all = "camelCase")]
     Placed { at: Option<[[f32; 4]; 3]>, wrist_at: Option<[[f32; 4]; 3]> },

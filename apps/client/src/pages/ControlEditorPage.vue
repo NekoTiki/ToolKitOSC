@@ -70,7 +70,7 @@ interface TypeChoice {
 
 const { offAddonForControlType, isOn } = useAddons()
 
-// Pin to your wrist: the VR overlay panel's Pinned page, per avatar, saved right away (not with Save).
+// Wrist favorite: Favorites on the VR overlay panel, per avatar, saved right away (not with Save).
 const { wristPins, setWristPin } = useWristPins()
 const wristPinned = computed(() => !!controlId && wristPins.value.includes(controlId))
 const setWristPinned = (pinned: boolean): void => {
@@ -378,10 +378,10 @@ onBeforeRouteLeave(async () => {
                 <UCheckbox
                   v-if="isOn('overlay')"
                   :model-value="wristPinned"
-                  label="To your wrist"
+                  label="Wrist favorite"
                   :description="
                     controlId
-                      ? 'On the Pinned page of the VR overlay panel for this avatar. Applies right away.'
+                      ? 'In Favorites on the VR overlay panel for this avatar. Applies right away.'
                       : 'Save the control first.'
                   "
                   :disabled="!controlId"

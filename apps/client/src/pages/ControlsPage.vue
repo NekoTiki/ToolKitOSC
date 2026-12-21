@@ -29,7 +29,7 @@ import { useRoute, useRouter } from 'vue-router'
 // drag handles, and group checkboxes for bulk actions - so nothing can be moved or deleted by
 // accident while in use.
 const PINNED = 'pinned'
-// The controls pinned to your wrist (the VR overlay panel's Pinned page), while that add-on is on.
+// Your wrist favorites (Favorites on the VR overlay panel), while that add-on is on.
 const WRIST = 'wrist'
 // Every preset of the current avatar as a tile, so applying one is a single tap - without having
 // to make a Preset control for each of them first.
@@ -156,7 +156,7 @@ const wristCount = computed(() => {
 
 const builtInViews = computed(() => [
   { id: PINNED, label: 'Pinned', icon: 'i-lucide-star', count: pinnedCount.value, hint: `${pinnedCount.value} pinned from any group` },
-  ...(isOn('overlay') ? [{ id: WRIST, label: 'On your wrist', icon: 'i-lucide-watch', count: wristCount.value, hint: `${wristCount.value} on the VR overlay panel` }] : []),
+  ...(isOn('overlay') ? [{ id: WRIST, label: 'Wrist favorites', icon: 'i-lucide-watch', count: wristCount.value, hint: `${wristCount.value} in Favorites on the VR overlay panel` }] : []),
   { id: PRESETS, label: 'Presets', icon: 'i-lucide-layers', count: presetTiles.value.length, hint: `${presetTiles.value.length} presets for this avatar` }
 ])
 
@@ -367,7 +367,7 @@ const togglePinned = ({ control, groupId }: ShownControl): void => {
   toast.add({ title: control.pinned ? `Unpinned ${control.name}` : `Pinned ${control.name}`, icon: 'i-lucide-pin' })
 }
 
-// With the VR overlay on, Pin opens a submenu: in the app, or to your wrist (the panel's Pinned page).
+// With the VR overlay on, Pin opens a submenu: in the app, or as a wrist favorite (the panel's Favorites).
 const pinItem = (item: ShownControl): ContextMenuItem => {
   if (!isOn('overlay')) return { label: item.control.pinned ? 'Unpin' : 'Pin', icon: 'i-lucide-pin', onSelect: () => togglePinned(item) }
 
@@ -378,7 +378,7 @@ const pinItem = (item: ShownControl): ContextMenuItem => {
     icon: 'i-lucide-pin',
     children: [
       { type: 'checkbox', label: 'In the app', checked: !!item.control.pinned, onUpdateChecked: () => togglePinned(item) },
-      { type: 'checkbox', label: 'To your wrist', checked: onWrist, onUpdateChecked: (checked: boolean) => setWristPin(item.control.id, checked) }
+      { type: 'checkbox', label: 'Wrist favorite', checked: onWrist, onUpdateChecked: (checked: boolean) => setWristPin(item.control.id, checked) }
     ]
   }
 }
@@ -431,7 +431,7 @@ const activeProfile = computed(() => lockedControlGroups.value.find((group) => g
 const title = computed(() => {
   if (search.value) return 'Search'
   if (selectedId.value === PINNED) return 'Pinned'
-  if (selectedId.value === WRIST) return 'On your wrist'
+  if (selectedId.value === WRIST) return 'Wrist favorites'
   if (selectedId.value === PRESETS) return 'Presets'
 
   return selectedGroup.value?.name ?? 'Controls'
@@ -441,7 +441,7 @@ const meta = computed(() => {
   if (search.value) return `${shown.value.length} controls match "${query.value.trim()}"`
 
   if (selectedId.value === PRESETS) return `${presetTiles.value.length} ${presetTiles.value.length === 1 ? 'preset' : 'presets'} for this avatar`
-  if (selectedId.value === WRIST) return `${shown.value.length} ${shown.value.length === 1 ? 'control' : 'controls'} · in the order the VR overlay panel shows them, 6 a page`
+  if (selectedId.value === WRIST) return `${shown.value.length} ${shown.value.length === 1 ? 'control' : 'controls'} · in the order the VR overlay panel's Favorites shows them`
 
   const count = `${shown.value.length} ${shown.value.length === 1 ? 'control' : 'controls'}`
 
@@ -879,8 +879,8 @@ const mode = computed<'use' | 'edit'>({
       <EmptyState
         v-else-if="selectedId === WRIST"
         icon="i-lucide-watch"
-        title="Nothing on your wrist yet"
-        description="Until you pin some, the panel shows this avatar's first 4 controls. Right-click a tile, then Pin › To your wrist."
+        title="No wrist favorites yet"
+        description="Until you add some, the panel opens on your first group. Right-click a tile, then Pin › Wrist favorite, or press ★ on the panel's Controls page."
       />
       <EmptyState
         v-else-if="selectedGroup"

@@ -66,8 +66,9 @@ fn viewers(app: &AppHandle) -> Vec<Viewer> {
 fn pinned(app: &AppHandle, by_avatar: &std::collections::BTreeMap<String, Vec<String>>) -> Pinned {
     let avatar = app.state::<crate::state::AppState>().avatar_details.lock().unwrap().as_ref().map(|details| (details.id.clone(), details.name.clone()));
     let ids = avatar.as_ref().and_then(|(id, _)| by_avatar.get(id)).map_or(&[][..], Vec::as_slice);
-    let (tiles, nothing_pinned) = pinned::tiles(app, ids);
-    Pinned { avatar: avatar.map(|(_, name)| name), tiles, nothing_pinned }
+    let (groups, tiles) = pinned::tiles(app);
+    let favorites = ids.iter().filter(|id| tiles.iter().any(|tile| &tile.control_id == *id)).cloned().collect();
+    Pinned { avatar: avatar.map(|(_, name)| name), groups, tiles, favorites }
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
