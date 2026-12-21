@@ -157,6 +157,10 @@ pub fn send(app: &AppHandle, text: String) {
     }
 }
 
+pub fn url(app: &AppHandle) -> Option<String> {
+    server(app).inner.lock().unwrap().link.as_ref().map(|link| link.url.clone())
+}
+
 /// The webview's rules, for checking viewer commands.
 pub fn set_policy(app: &AppHandle, policy: policy::Policy) {
     server(app).inner.lock().unwrap().policy = Some(policy);

@@ -17,7 +17,7 @@ const { boards } = useBoards()
 const { installed: intifaceInstalled, launch: launchIntiface } = useIntiface()
 const router = useRouter()
 
-const GROUPS: Record<string, string> = { shockers: 'Shockers', toys: 'Toys', avatar: 'Your avatar', voice: 'Voice', gear: 'Haptic gear', vr: 'In VR', assistants: 'AI assistants' }
+const GROUPS: Record<string, string> = { shockers: 'Shockers', toys: 'Toys', avatar: 'Your avatar', voice: 'Voice', gear: 'Haptic gear', vr: 'In VR', assistants: 'AI assistants', remote: 'Remote control' }
 
 const BADGES: Record<string, { label: string; color: 'error' | 'warning' | 'info' | 'neutral' }> = {
   shocks: { label: 'Shocks', color: 'error' },

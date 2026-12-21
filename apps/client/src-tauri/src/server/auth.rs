@@ -99,6 +99,7 @@ pub fn start(app: AppHandle) {
         load(&app);
         emit(&app);
         super::refresh(&app);
+        crate::remotes::refresh(&app);
     });
 }
 
@@ -155,6 +156,7 @@ pub fn set_token(app: &AppHandle, url: &str, token: Option<String>) -> Result<()
     save_index(app, servers);
     emit(app);
     super::refresh(app);
+    crate::remotes::refresh(app);
     Ok(())
 }
 
@@ -297,13 +299,13 @@ pub struct Response {
     body: Value
 }
 
-fn client() -> &'static reqwest::Client {
+pub(crate) fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| reqwest::Client::builder().timeout(Duration::from_secs(60)).build().unwrap_or_default())
 }
 
 /// `ws://host` -> `http://host`, `wss://host` -> `https://host`.
-fn http_url(url: &str) -> String {
+pub(crate) fn http_url(url: &str) -> String {
     match url.strip_prefix("ws") {
         Some(rest) => format!("http{rest}"),
         None => url.to_owned()
