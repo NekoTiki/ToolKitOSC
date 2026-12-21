@@ -26,10 +26,10 @@ fn vrchat_data_dir() -> Option<PathBuf> {
 /// a Steam install somewhere unusual...). Points at VRChat's data folder, the one holding `OSC`.
 const DATA_DIR_ENV: &str = "VRCHAT_DATA_DIR";
 
-fn vrchat_osc_dir() -> Option<PathBuf> {
+pub fn data_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os(DATA_DIR_ENV).map(PathBuf::from) {
         if dir.is_dir() {
-            return Some(dir.join("OSC"));
+            return Some(dir);
         }
         tracing::warn!("{DATA_DIR_ENV} is set to {dir:?}, which isn't a directory - ignoring it");
     }
@@ -38,7 +38,11 @@ fn vrchat_osc_dir() -> Option<PathBuf> {
     if dir.is_none() {
         tracing::warn!("VRChat's data folder wasn't found - avatar details won't be available");
     }
-    Some(dir?.join("OSC"))
+    dir
+}
+
+fn vrchat_osc_dir() -> Option<PathBuf> {
+    Some(data_dir()?.join("OSC"))
 }
 
 pub fn get_avatar_details(avatar_id: &str) -> Option<AvatarDetails> {

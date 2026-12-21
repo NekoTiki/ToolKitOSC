@@ -1,0 +1,195 @@
+use std::collections::HashSet;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use chrono::{Local, NaiveDateTime, TimeZone};
+use tauri::AppHandle;
+
+use crate::wrist::protocol::Location;
+
+const TICK: Duration = Duration::from_secs(2);
+const FRIENDS_EVERY: Duration = Duration::from_secs(60);
+
+static SHOWN: Mutex<Option<Location>> = Mutex::new(None);
+static FRIENDS_STALE: AtomicBool = AtomicBool::new(false);
+
+pub fn current() -> Option<Location> {
+    SHOWN.lock().unwrap().clone()
+}
+
+pub fn friends_changed() {
+    FRIENDS_STALE.store(true, Ordering::Relaxed);
+}
+
+pub fn start(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut log = Log::default();
+        let mut friends: Option<HashSet<String>> = None;
+        let mut friends_at: Option<Instant> = None;
+        loop {
+            let hud = crate::overlay::hud_settings(&app);
+            let location = if hud.enabled && hud.location {
+                let joined = log.poll();
+                let stale = FRIENDS_STALE.swap(false, Ordering::Relaxed) || joined || friends_at.is_none_or(|at| at.elapsed() >= FRIENDS_EVERY);
+                if log.room.is_some() && stale {
+                    friends_at = Some(Instant::now());
+                    friends = (crate::vrcx::friends::read_data(&app) == Some(true))
+                        .then(|| crate::vrcx::friends::friend_ids().inspect_err(|err| tracing::debug!("VRCX friends: {err}")).ok())
+                        .flatten();
+                }
+                log.room.as_ref().map(|room| room.location(friends.as_ref(), now_ms()))
+            } else {
+                log = Log::default();
+                friends = None;
+                friends_at = None;
+                None
+            };
+            let changed = {
+                let mut shown = SHOWN.lock().unwrap();
+                let changed = *shown != location;
+                *shown = location;
+                changed
+            };
+            if changed {
+                crate::overlay::location_changed(&app);
+            }
+            std::thread::sleep(TICK);
+        }
+    });
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Room {
+    joined_at_ms: u64,
+    players: HashSet<String>
+}
+
+impl Room {
+    fn location(&self, friends: Option<&HashSet<String>>, now_ms: u64) -> Location {
+        Location {
+            minutes: now_ms.saturating_sub(self.joined_at_ms) / 60_000,
+            people: self.players.len(),
+            friends: friends.map(|friends| self.players.iter().filter(|id| friends.contains(*id)).count())
+        }
+    }
+}
+
+#[derive(Default)]
+struct Log {
+    path: Option<PathBuf>,
+    offset: u64,
+    partial: Vec<u8>,
+    room: Option<Room>
+}
+
+impl Log {
+    fn poll(&mut self) -> bool {
+        let Some(newest) = newest_log() else { return false };
+        if self.path.as_ref() != Some(&newest) {
+            *self = Log { path: Some(newest.clone()), ..Default::default() };
+        }
+        let Ok(mut file) = std::fs::File::open(&newest) else { return false };
+        let length = file.metadata().map_or(0, |meta| meta.len());
+        if length < self.offset {
+            *self = Log { path: Some(newest), ..Default::default() };
+        }
+        if length == self.offset || file.seek(SeekFrom::Start(self.offset)).is_err() {
+            return false;
+        }
+        let mut bytes = std::mem::take(&mut self.partial);
+        let Ok(read) = file.read_to_end(&mut bytes) else { return false };
+        self.offset += read as u64;
+        let end = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |at| at + 1);
+        self.partial = bytes.split_off(end);
+        let mut joined = false;
+        for line in String::from_utf8_lossy(&bytes).lines() {
+            joined |= read_line(&mut self.room, line);
+        }
+        joined
+    }
+}
+
+fn newest_log() -> Option<PathBuf> {
+    std::fs::read_dir(crate::avatar::data_dir()?)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.starts_with("output_log_") && name.ends_with(".txt")))
+        .max_by_key(|entry| entry.metadata().and_then(|meta| meta.modified()).unwrap_or(UNIX_EPOCH))
+        .map(|entry| entry.path())
+}
+
+fn read_line(room: &mut Option<Room>, line: &str) -> bool {
+    if line.contains("[Behaviour] Joining wrld_") {
+        *room = Some(Room { joined_at_ms: timestamp(line).unwrap_or_else(now_ms), players: HashSet::new() });
+        return true;
+    }
+    if line.contains("[Behaviour] OnLeftRoom") || line.contains("VRCApplication: HandleApplicationQuit") {
+        *room = None;
+    } else if let Some(room) = room {
+        if line.contains("[Behaviour] OnPlayerJoined ") {
+            room.players.extend(user_id(line));
+        } else if line.contains("[Behaviour] OnPlayerLeft ") {
+            user_id(line).map(|id| room.players.remove(&id));
+        }
+    }
+    false
+}
+
+fn user_id(line: &str) -> Option<String> {
+    let id = line.trim_end().strip_suffix(')')?;
+    Some(id[id.rfind('(')? + 1..].to_string()).filter(|id| !id.is_empty())
+}
+
+fn timestamp(line: &str) -> Option<u64> {
+    let at = NaiveDateTime::parse_from_str(line.get(..19)?, "%Y.%m.%d %H:%M:%S").ok()?;
+    Some(Local.from_local_datetime(&at).earliest()?.timestamp_millis() as u64)
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOG: &str = "\
+2026.12.20 22:09:54 Debug      -  [Behaviour] Entering Room: Somewhere
+2026.12.20 22:09:54 Debug      -  [Behaviour] Joining wrld_a:1~private(usr_me)~region(eu)
+2026.12.20 22:10:04 Debug      -  [Behaviour] OnPlayerJoined Me (usr_me)
+2026.12.20 22:10:04 Debug      -  [PlayerLog] OnPlayerJoined: Me (VR=True)
+2026.12.20 22:10:05 Debug      -  [Behaviour] OnPlayerJoined Sam (Tall) (usr_sam)
+2026.12.20 22:10:06 Debug      -  [Behaviour] OnPlayerJoined Alex (usr_alex)
+2026.12.20 22:10:07 Debug      -  [Behaviour] OnPlayerJoined Old Timer (lAwh4huAC9)
+2026.12.20 22:10:30 Debug      -  [Behaviour] OnPlayerLeft Alex (usr_alex)
+";
+
+    #[test]
+    fn it_follows_who_is_in_the_room() {
+        let mut room = None;
+        let joined = LOG.lines().map(|line| read_line(&mut room, line)).filter(|&joined| joined).count() == 1;
+        let room = room.unwrap();
+        assert!(joined);
+        assert_eq!(room.players, HashSet::from(["usr_me".to_string(), "usr_sam".to_string(), "lAwh4huAC9".to_string()]));
+        assert_eq!(room.joined_at_ms, timestamp("2026.12.20 22:09:54").unwrap());
+
+        let friends = HashSet::from(["usr_sam".to_string(), "usr_alex".to_string()]);
+        let location = room.location(Some(&friends), room.joined_at_ms + 12 * 60_000 + 5_000);
+        assert_eq!(location, Location { minutes: 12, people: 3, friends: Some(1) });
+        assert_eq!(room.location(None, room.joined_at_ms).friends, None);
+    }
+
+    #[test]
+    fn leaving_or_quitting_ends_the_room() {
+        for end in ["2026.12.20 22:10:34 Debug      -  [Behaviour] OnLeftRoom", "2026.12.20 22:11:00 Debug      -  VRCApplication: HandleApplicationQuit at 8449.102"] {
+            let mut room = None;
+            for line in LOG.lines().chain([end]) {
+                read_line(&mut room, line);
+            }
+            assert_eq!(room, None);
+        }
+    }
+}

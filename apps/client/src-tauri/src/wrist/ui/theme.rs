@@ -72,8 +72,10 @@ pub mod icon {
     pub const CONTROLLER: &str = "\u{e0df}";
     pub const TOY: &str = "\u{e223}";
     pub const TRACKER: &str = "\u{e345}";
+    pub const PIN: &str = "\u{e111}";
+    pub const FRIEND: &str = "\u{e1a0}";
     #[cfg(test)]
-    pub const ALL: [&str; 13] = [USERS, CONTROLS, DEVICES, ACTIVITY, OVERLAY, BACK, NEXT, LOCK, SHOCK, PROFILE, CONTROLLER, TOY, TRACKER];
+    pub const ALL: [&str; 15] = [USERS, CONTROLS, DEVICES, ACTIVITY, OVERLAY, BACK, NEXT, LOCK, SHOCK, PROFILE, CONTROLLER, TOY, TRACKER, PIN, FRIEND];
 }
 
 pub fn fonts() -> FontDefinitions {

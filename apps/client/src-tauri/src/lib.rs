@@ -8,6 +8,7 @@ mod controls;
 mod haptics;
 mod leash;
 mod voicefx;
+mod instance;
 mod intiface;
 mod logging;
 mod mcp;
@@ -139,6 +140,8 @@ pub fn run() {
             vrcx::commands::vrcx_available,
             vrcx::commands::vrcx_set_auto_launch,
             vrcx::commands::vrcx_get_auto_launch,
+            vrcx::commands::vrcx_get_read_data,
+            vrcx::commands::vrcx_set_read_data,
             app::set_minimize_to_tray,
             app::updater_check_tag,
             // OSC and presets
@@ -327,6 +330,7 @@ pub fn run() {
             // The added ESP32 boards are known even while their add-on is off, for automations.
             boards::load(app.handle());
             automations::start(app.handle().clone());
+            instance::start(app.handle().clone());
             setup::stop::load(app.handle());
             tauri::async_runtime::spawn(setup::viewers::watch_expiry(app.handle().clone()));
             // Tokens a launch with no password store had to put in a file go to the store first,

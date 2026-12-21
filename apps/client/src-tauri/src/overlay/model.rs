@@ -119,7 +119,8 @@ pub struct HudSettings {
     pub last_action: bool,
     pub toys: bool,
     pub leash: bool,
-    pub warnings: bool
+    pub warnings: bool,
+    pub location: bool
 }
 
 impl Default for HudSettings {
@@ -139,7 +140,8 @@ impl Default for HudSettings {
             last_action: true,
             toys: false,
             leash: false,
-            warnings: true
+            warnings: true,
+            location: false
         }
     }
 }

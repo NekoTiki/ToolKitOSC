@@ -16,3 +16,15 @@ pub fn vrcx_set_auto_launch(enable: bool) -> Result<(), String> {
 pub fn vrcx_get_auto_launch() -> bool {
     super::get_auto_launch()
 }
+
+#[tauri::command]
+pub fn vrcx_get_read_data(app: tauri::AppHandle) -> Option<bool> {
+    super::friends::read_data(&app)
+}
+
+#[tauri::command]
+pub fn vrcx_set_read_data(app: tauri::AppHandle, allow: bool) -> Result<(), String> {
+    super::friends::set_read_data(&app, allow)?;
+    crate::instance::friends_changed();
+    Ok(())
+}
