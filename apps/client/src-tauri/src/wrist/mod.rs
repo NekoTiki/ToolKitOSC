@@ -39,7 +39,7 @@ const FRAME: Duration = Duration::from_millis(16);
 const FADE_DEG: f32 = 15.0;
 /// Fully faded for this long before it's hidden, so a glance away doesn't flicker it.
 const HIDE_AFTER: Duration = Duration::from_millis(400);
-/// Presses count only once it's been fully shown this long.
+/// Presses count only once it's been at least half shown (`LET_GO_FADE`) this long.
 const SETTLE: Duration = Duration::from_millis(300);
 /// A poke ends once the fingertip is back out this far.
 const POKE_RELEASE: f32 = 0.015;
@@ -663,7 +663,7 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
             panel.set_visible(vr, false);
         }
         panel.set_alpha(vr, fade);
-        if fade >= 1.0 {
+        if fade >= LET_GO_FADE {
             shown_since.get_or_insert(now);
         } else {
             shown_since = None;

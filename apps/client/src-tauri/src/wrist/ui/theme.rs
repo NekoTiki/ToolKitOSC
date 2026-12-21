@@ -6,7 +6,6 @@ use egui::{Color32, FontData, FontDefinitions, FontFamily};
 use crate::wrist::protocol;
 
 pub struct Theme {
-    pub bg: Color32,
     pub base: Color32,
     pub glass: f32,
     pub well: Color32,
@@ -33,7 +32,6 @@ impl Theme {
     pub fn new(colors: &protocol::Theme) -> Self {
         let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
         Self {
-            bg: Color32::from_rgba_unmultiplied(10, 13, 24, 232),
             base: Color32::from_rgb(10, 13, 24),
             glass: protocol::State::default().panel.opacity,
             well: Color32::from_black_alpha(110),

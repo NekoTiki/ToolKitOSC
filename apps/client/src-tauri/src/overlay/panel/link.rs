@@ -15,7 +15,7 @@ use crate::wrist::protocol::{State, ToApp};
 
 /// While the panel is connected, its state is checked this often: toy levels, the leash and touch
 /// change without an event of their own, and the count of the last minute goes down by itself.
-const LIVE_EVERY: Duration = Duration::from_millis(250);
+const LIVE_EVERY: Duration = Duration::from_millis(100);
 
 const FOLLOW_GAP: Duration = Duration::from_millis(400);
 

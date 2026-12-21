@@ -141,14 +141,17 @@ pub fn dot_row(ui: &mut Ui, cx: &mut Cx, dot: Color32, title: &str, sub: &str, r
 }
 
 pub fn initial_row(ui: &mut Ui, cx: &mut Cx, title: &str, sub: &str, right: impl FnOnce(&mut Ui, &mut Cx)) {
-    const COLORS: [[u8; 3]; 6] = [[0x9d, 0xe9, 0xd8], [0xc4, 0xc2, 0xff], [0xff, 0xcf, 0xa0], [0xff, 0xbd, 0xd9], [0xff, 0xec, 0xa1], [0xa9, 0xdc, 0xff]];
     let rect = take(ui, ui.available_width(), ROW_HEIGHT);
     row_in(ui, cx, rect, 58.0, title, sub, right);
-    let [r, g, b] = COLORS[title.bytes().map(usize::from).sum::<usize>() % COLORS.len()];
-    let center = rect.left_center() + Vec2::new(30.0, 0.0);
-    ui.painter().circle_filled(center, 18.0, Color32::from_rgb(r, g, b));
-    let initial: String = title.chars().find(|c| c.is_alphanumeric()).into_iter().flat_map(char::to_uppercase).collect();
-    bold(ui, center, Align2::CENTER_CENTER, &initial, 16.0, Color32::from_rgb(16, 22, 36), 36.0);
+    initial(ui, rect.left_center() + Vec2::new(30.0, 0.0), 18.0, title);
+}
+
+pub fn initial(ui: &Ui, center: Pos2, radius: f32, name: &str) {
+    const COLORS: [[u8; 3]; 6] = [[0x9d, 0xe9, 0xd8], [0xc4, 0xc2, 0xff], [0xff, 0xcf, 0xa0], [0xff, 0xbd, 0xd9], [0xff, 0xec, 0xa1], [0xa9, 0xdc, 0xff]];
+    let [r, g, b] = COLORS[name.bytes().map(usize::from).sum::<usize>() % COLORS.len()];
+    ui.painter().circle_filled(center, radius, Color32::from_rgb(r, g, b));
+    let letter: String = name.chars().find(|c| c.is_alphanumeric()).into_iter().flat_map(char::to_uppercase).collect();
+    bold(ui, center, Align2::CENTER_CENTER, &letter, radius * 0.9, Color32::from_rgb(16, 22, 36), radius * 2.0);
 }
 
 pub fn row_in(ui: &mut Ui, cx: &mut Cx, rect: Rect, indent: f32, title: &str, sub: &str, right: impl FnOnce(&mut Ui, &mut Cx)) {
