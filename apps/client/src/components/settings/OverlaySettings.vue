@@ -53,7 +53,7 @@ const FOLLOWS: { value: OverlayHud['follow']; label: string }[] = [
   { value: 'glued', label: 'Glued' }
 ]
 
-type HudElement = 'status' | 'viewers' | 'lastAction' | 'toys' | 'leash' | 'warnings' | 'location'
+type HudElement = 'status' | 'viewers' | 'lastAction' | 'toys' | 'leash' | 'warnings' | 'location' | 'radialHelper' | 'remotes' | 'controlledBy'
 
 const HUD_ELEMENTS: { key: HudElement; label: string; description: string }[] = [
   { key: 'status', label: 'Sharing or Stopped', description: 'Whether viewers can use your controls right now' },
@@ -62,7 +62,10 @@ const HUD_ELEMENTS: { key: HudElement; label: string; description: string }[] = 
   { key: 'toys', label: 'Toys', description: "Each toy's level, amber while touch drives it" },
   { key: 'leash', label: 'Leash', description: 'Who pulls, where and how hard. Only while someone pulls.' },
   { key: 'warnings', label: 'Warnings', description: 'An add-on that needs you. Only while there is one.' },
-  { key: 'location', label: 'Location', description: 'Time in this instance, how many people and friends are here' }
+  { key: 'location', label: 'Location', description: 'Time in this instance, how many people and friends are here' },
+  { key: 'radialHelper', label: 'Radial helper', description: 'The avatar remote slot you just touched and what it does, for a few seconds' },
+  { key: 'remotes', label: 'Remotes', description: "A person in your radial who isn't connected right now" },
+  { key: 'controlledBy', label: 'Controlling you', description: 'Who asks to control you from their app. Let them in on your wrist.' }
 ]
 
 const EVENTS: { key: Exclude<keyof OverlayNotify, 'to'>; label: string; description: string }[] = [

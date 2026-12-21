@@ -225,7 +225,9 @@ pub struct RemoteSlot {
     pub kind: String,
     pub index: u32,
     pub control: Option<String>,
-    pub value: Option<f64>
+    pub value: Option<f64>,
+    #[serde(default)]
+    pub hold: bool
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
