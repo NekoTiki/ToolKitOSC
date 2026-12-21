@@ -76,6 +76,12 @@ export const router = createRouter({
       component: () => import('@renderer/pages/LeashSetupPage.vue'),
       meta: { addon: 'leash' }
     },
+    {
+      path: '/remotes/radial',
+      name: 'remote-radial',
+      component: () => import('@renderer/pages/RadialPage.vue'),
+      meta: { addon: 'remotes', instance: 'remote-radial' }
+    },
     { path: '/remotes/add', name: 'remote-add', component: () => import('@renderer/pages/RemotesPage.vue'), meta: { addon: 'remotes', instance: 'remotes' } },
     {
       path: '/remotes/:id?/:group?',

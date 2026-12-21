@@ -35,6 +35,7 @@ export interface RadialBinding {
 export interface RadialBindings {
   folders: Record<string, string>
   slots: Record<string, RadialBinding>
+  name?: string
 }
 
 export interface RadialView {
@@ -42,7 +43,7 @@ export interface RadialView {
   avatarName: string | null
   slots: RadialSlot[]
   bindings: RadialBindings
-  others: string[]
+  others: { id: string; name: string | null }[]
 }
 
 export interface RemoteMessage {

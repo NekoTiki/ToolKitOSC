@@ -129,6 +129,14 @@ const toneClass: Record<string, string> = { success: 'bg-success', warning: 'bg-
       >
         <template #actions>
           <UButton
+            icon="i-lucide-gamepad-2"
+            color="neutral"
+            variant="subtle"
+            to="/remotes/radial"
+          >
+            Radial bindings
+          </UButton>
+          <UButton
             v-if="status?.retry"
             icon="i-lucide-rotate-cw"
             color="neutral"
