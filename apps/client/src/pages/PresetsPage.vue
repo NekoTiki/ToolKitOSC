@@ -87,12 +87,19 @@ const avatarItems = computed(() => {
   }))
 })
 
-const otherAvatars = computed({
-  get: () => draft.value?.sharedWith.filter((id) => id !== avatarDetails.value?.id) ?? [],
-  set: (ids: string[]) => {
-    if (draft.value && avatarDetails.value) draft.value.sharedWith = ids.length ? [avatarDetails.value.id, ...ids] : []
-  }
-})
+const otherAvatars = computed(() => draft.value?.sharedWith.filter((id) => id !== avatarDetails.value?.id) ?? [])
+const sharedItems = computed(() => avatarItems.value.filter((item) => otherAvatars.value.includes(item.value)))
+const addableItems = computed(() => avatarItems.value.filter((item) => !otherAvatars.value.includes(item.value)))
+
+const setOtherAvatars = (ids: string[]): void => {
+  if (draft.value && avatarDetails.value) draft.value.sharedWith = ids.length ? [avatarDetails.value.id, ...ids] : []
+}
+
+const addAvatar = (id: string | undefined): void => {
+  if (id) setOtherAvatars([...otherAvatars.value, id])
+}
+
+const removeAvatar = (id: string): void => setOtherAvatars(otherAvatars.value.filter((other) => other !== id))
 
 // The preset list loads asynchronously per avatar, so a direct link can arrive before it does.
 watch(preset, (value) => {
@@ -449,14 +456,49 @@ onBeforeRouteLeave(async () => {
         title="Shared with"
         description="Other avatars that have this preset too. Editing it here changes it for all of them. Applying it only sets the parameters an avatar has."
       >
+        <div
+          v-if="sharedItems.length"
+          class="grid gap-2"
+        >
+          <div
+            v-for="item in sharedItems"
+            :key="item.value"
+            class="flex items-center gap-2.5 rounded-2xl bg-(--aurora-well) px-3 py-2"
+          >
+            <span class="grid size-8.5 shrink-0 place-items-center rounded-xl bg-(--aurora-glass) text-muted">
+              <UIcon
+                name="i-lucide-user-round"
+                class="size-4.5"
+              />
+            </span>
+            <span class="grid min-w-0 flex-1">
+              <b class="truncate font-semibold text-highlighted">{{ item.label }}</b>
+              <small class="truncate text-xs text-muted">{{ item.description ?? 'No matching parameters' }}</small>
+            </span>
+            <UButton
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              :aria-label="`Stop sharing with ${item.label}`"
+              @click="removeAvatar(item.value)"
+            />
+          </div>
+        </div>
+        <p
+          v-else
+          class="text-sm text-muted"
+        >
+          Only this avatar has this preset.
+        </p>
         <USelectMenu
-          v-model="otherAvatars"
-          :items="avatarItems"
+          :model-value="undefined"
+          :items="addableItems"
           value-key="value"
-          multiple
-          placeholder="Only this avatar"
-          class="w-full"
+          icon="i-lucide-plus"
+          placeholder="Add an avatar…"
+          class="w-full sm:w-80"
           virtualize
+          @update:model-value="addAvatar"
         />
       </FormSection>
 
