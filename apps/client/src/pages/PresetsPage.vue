@@ -60,17 +60,31 @@ const initial = (): Draft | null => {
   return { name: preset.value.name, icon: preset.value.icon, parameters: _.cloneDeep(preset.value.parameters), sharedWith: [...(preset.value.sharedWith ?? [])] }
 }
 
-const avatars = ref<{ id: string; name: string }[]>([])
+const draft = ref<Draft | null>(initial())
+let snapshot = JSON.stringify(draft.value)
 
-onMounted(() => void api.listAvatars().then((list) => (avatars.value = list)))
+const avatars = ref<{ id: string; name: string; matches: number }[]>([])
+
+watch(
+  () => draft.value?.parameters.length,
+  _.debounce(() => {
+    if (draft.value) void api.listAvatars(draft.value.parameters.map((param) => param.address)).then((list) => (avatars.value = list))
+  }, 300),
+  { immediate: true }
+)
 
 const avatarItems = computed(() => {
   const others = avatars.value.filter((avatar) => avatar.id !== avatarDetails.value?.id)
   const missing = (draft.value?.sharedWith ?? [])
     .filter((id) => id !== avatarDetails.value?.id && !others.some((avatar) => avatar.id === id))
-    .map((id) => ({ id, name: 'Unknown avatar' }))
+    .map((id) => ({ id, name: 'Unknown avatar', matches: 0 }))
+  const total = draft.value?.parameters.length ?? 0
 
-  return [...others, ...missing].map((avatar) => ({ value: avatar.id, label: avatar.name }))
+  return [...others, ...missing].map((avatar) => ({
+    value: avatar.id,
+    label: avatar.name,
+    description: avatar.matches ? `${avatar.matches} of ${total} parameters` : undefined
+  }))
 })
 
 const otherAvatars = computed({
@@ -79,9 +93,6 @@ const otherAvatars = computed({
     if (draft.value && avatarDetails.value) draft.value.sharedWith = ids.length ? [avatarDetails.value.id, ...ids] : []
   }
 })
-
-const draft = ref<Draft | null>(initial())
-let snapshot = JSON.stringify(draft.value)
 
 // The preset list loads asynchronously per avatar, so a direct link can arrive before it does.
 watch(preset, (value) => {
