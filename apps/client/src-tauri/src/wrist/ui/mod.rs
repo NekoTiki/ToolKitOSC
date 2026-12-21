@@ -957,4 +957,96 @@ mod tests {
         press(&ctx, &mut panel, "outfit");
         assert_eq!(shaky_press(&ctx, &mut panel, "Option 3").len(), 1, "a list that scrolls");
     }
+
+    fn vest() -> TileKind {
+        use crate::bhaptics::model::Position;
+        use crate::wrist::protocol::Part;
+        let part = |position, name: &str| Part { position, name: name.into(), columns: 4, cells: (0..20).map(|motor| vec![motor]).collect() };
+        TileKind::Body { parts: vec![part(Position::VestFront, "Front"), part(Position::VestBack, "Back")], effects: vec!["Heartbeat".into(), "Rain".into()], longest: 2000 }
+    }
+
+    fn touches(sent: &[ToApp]) -> Vec<(crate::bhaptics::model::Position, Vec<usize>, bool)> {
+        sent.iter().map(|action| match action { ToApp::Touch { position, motors, hold, .. } => (*position, motors.clone(), hold.is_some()), other => panic!("{other:?}") }).collect()
+    }
+
+    #[test]
+    fn a_vest_is_tapped_and_drawn_on() {
+        use crate::bhaptics::model::Position;
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = vec![tile("vest", vest(), false)];
+        assert!(press(&ctx, &mut panel, "vest").is_empty());
+        assert_eq!(touches(&press(&ctx, &mut panel, "Motor 5")), [(Position::VestFront, vec![5], false)]);
+        press(&ctx, &mut panel, "Back");
+        panel.state.pinned.tiles = vec![tile("vest", vest(), false)];
+        press(&ctx, &mut panel, "vest");
+        let from = find(&ctx, &mut panel, "Motor 0").center();
+        let to = find(&ctx, &mut panel, "Motor 7").center();
+        let sent = touches(&hold_for(&ctx, &mut panel, from, 450));
+        assert!((2..=4).contains(&sent.len()) && sent.iter().all(|sent| *sent == (Position::VestFront, vec![0], true)), "{sent:?}");
+        std::thread::sleep(Duration::from_millis(110));
+        assert_eq!(touches(&frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(to)])), [(Position::VestFront, vec![7], true)]);
+        assert_eq!(touches(&frame(&ctx, &mut panel, vec![button(to, false)])), [(Position::VestFront, vec![], true)]);
+        assert!(frame(&ctx, &mut panel, Vec::new()).is_empty());
+        assert_eq!(press(&ctx, &mut panel, "Rain"), vec![ToApp::Control { group_id: "g".into(), control_id: "vest".into(), level: None, pick: Some(1), time: None }]);
+    }
+
+    #[test]
+    fn drawing_on_a_vest_stops_when_its_cut_off() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = vec![tile("vest", vest(), false)];
+        press(&ctx, &mut panel, "vest");
+        let pos = find(&ctx, &mut panel, "Motor 0").center();
+        let ended = |sent: Vec<ToApp>| matches!(&sent[..], [ToApp::Touch { motors, hold: Some(_), .. }] if motors.is_empty());
+
+        press_down(&ctx, &mut panel, pos);
+        assert!(frame(&ctx, &mut panel, vec![button(Pos2::ZERO, false), egui::Event::PointerGone]).is_empty(), "a tap that left the panel");
+
+        hold_for(&ctx, &mut panel, pos, 300);
+        std::thread::sleep(Duration::from_millis(350));
+        assert!(ended(frame(&ctx, &mut panel, Vec::new())), "nothing was drawn for a while");
+        assert!(hold_for(&ctx, &mut panel, pos, 0).is_empty());
+        frame(&ctx, &mut panel, vec![button(pos, false)]);
+
+        hold_for(&ctx, &mut panel, pos, 300);
+        panel.state.paused = true;
+        assert!(ended(frame(&ctx, &mut panel, Vec::new())), "stopped");
+        panel.state.paused = false;
+        assert!(frame(&ctx, &mut panel, Vec::new()).is_empty(), "resuming needs a new press");
+        frame(&ctx, &mut panel, vec![button(pos, false)]);
+
+        let sent = hold_for(&ctx, &mut panel, pos, 2300);
+        assert!(matches!(sent.last(), Some(ToApp::Touch { motors, .. }) if motors.is_empty()), "past the longest hold");
+    }
+
+    #[test]
+    fn muscles_are_picked_then_played_after_a_hold() {
+        use crate::owo::model::Muscle;
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        let suit = |wait| TileKind::Muscles { muscles: vec![Muscle::PectoralR, Muscle::ArmL, Muscle::DorsalL], sensations: vec!["Tap".into(), "Punch".into()], power: 0.4, wait };
+        panel.state.pinned.tiles = vec![tile("owo", suit(0), false)];
+        assert!(press(&ctx, &mut panel, "owo").is_empty());
+        let hold = |panel: &mut Panel| {
+            let pos = find(&ctx, panel, "Hold to play").center();
+            press_down(&ctx, panel, pos);
+            std::thread::sleep(pages::FIRE_HOLD);
+            let sent = frame(&ctx, panel, Vec::new());
+            frame(&ctx, panel, vec![button(pos, false)]);
+            sent
+        };
+        assert!(hold(&mut panel).is_empty(), "no muscle picked");
+        for label in ["Right chest", "Left arm", "Punch", "Left arm", "Back", "Upper left"] {
+            let at = if label == "Back" { panel.touch.rects.iter().filter(|(name, _)| name == "Back").last().unwrap().1.center() } else { find(&ctx, &mut panel, label).center() };
+            assert!(press_down(&ctx, &mut panel, at).is_empty());
+            assert!(frame(&ctx, &mut panel, vec![button(at, false)]).is_empty(), "{label} only picks");
+        }
+        assert_eq!(hold(&mut panel), vec![ToApp::Sensation { group_id: "g".into(), control_id: "owo".into(), sensation: 1, muscles: vec![Muscle::PectoralR, Muscle::DorsalL] }]);
+        panel.state.pinned.tiles[0].kind = suit(2);
+        assert!(hold(&mut panel).is_empty(), "cooling down");
+        panel.state.pinned.tiles[0].kind = suit(0);
+        panel.state.paused = true;
+        assert!(hold(&mut panel).is_empty(), "stopped");
+    }
 }

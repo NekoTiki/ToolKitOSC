@@ -8,7 +8,7 @@ use crate::wrist::ui::theme::{GAP, SMALL, TEXT, TILE_ROUND};
 use crate::wrist::ui::widgets;
 use crate::wrist::ui::Cx;
 
-const LONGEST_GAP: Duration = Duration::from_millis(300);
+pub const LONGEST_GAP: Duration = Duration::from_millis(300);
 const FIRST_SPAN_MS: f64 = 10_000.0;
 const ACTION_HEIGHT: f32 = 64.0;
 const EDGE: f32 = 26.0;

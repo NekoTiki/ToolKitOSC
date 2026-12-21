@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use egui::{Align2, Color32, Rect, Rounding, Sense, Stroke, Ui, Vec2};
 
+use super::body::Body;
 use super::recorder::Recorder;
 use super::Page;
 use crate::wrist::protocol::{Pattern, State, Tile, TileKind, ToApp};
@@ -36,6 +37,7 @@ pub struct Controls {
     menu_scroll: Scroll,
     choices: HashMap<String, Choice>,
     recorder: Recorder,
+    body: Body,
     recording: bool,
     picking_profile: bool,
     profile_scroll: Scroll
@@ -68,6 +70,16 @@ impl Page for Controls {
                 return match &tile.kind {
                     TileKind::Shock { .. } => self.shock(ui, cx, tile),
                     TileKind::VoicePick { .. } => self.voice(ui, cx, tile),
+                    TileKind::Body { .. } => {
+                        if self.body.draw_on(ui, cx, tile, state.paused) {
+                            self.menu = None;
+                        }
+                    }
+                    TileKind::Muscles { .. } => {
+                        if self.body.pick_muscles(ui, cx, tile, state.paused) {
+                            self.menu = None;
+                        }
+                    }
                     TileKind::Pattern { mine, .. } if self.recording => {
                         self.recording = !self.recorder.show(ui, cx, tile, *mine, state.paused);
                     }
@@ -114,6 +126,7 @@ impl Page for Controls {
             if show_tile(ui, cx, Rect::from_min_size(at, size), tile) {
                 self.menu = Some(tile.control_id.clone());
                 self.menu_scroll = menu_start(tile);
+                self.body.open(&tile.control_id);
             }
         }
         if pinned.nothing_pinned {
@@ -304,7 +317,7 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
     let key = format!("{}/{}", tile.group_id, tile.control_id);
     let waiting = matches!(tile.kind, TileKind::Voice { timed: true, left: 1.., .. } | TileKind::Hold { wait: 1.. });
     let usable = !tile.locked && tile.kind != TileKind::AppOnly;
-    let hold = usable && matches!(tile.kind, TileKind::Hold { .. } | TileKind::Shock { .. });
+    let hold = usable && matches!(tile.kind, TileKind::Hold { .. } | TileKind::Shock { .. } | TileKind::Muscles { .. });
     let on = usable && match &tile.kind {
         TileKind::Toggle { on } => *on,
         TileKind::Level { value } => *value > 0.0,
@@ -344,6 +357,16 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
         }
         TileKind::Menu { options, current } => {
             detail(current.and_then(|at| options.get(at)).map_or("Press for the list", String::as_str));
+            widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
+            open = cx.clicked(rect);
+        }
+        TileKind::Body { parts, .. } => {
+            detail(&parts.iter().map(|part| part.name.as_str()).collect::<Vec<_>>().join(", "));
+            widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
+            open = cx.clicked(rect);
+        }
+        TileKind::Muscles { power, wait, .. } => {
+            detail(&if *wait > 0 { format!("Ready in {wait} s") } else { format!("Up to {:.0} %", power * 100.0) });
             widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
             open = cx.clicked(rect);
         }
