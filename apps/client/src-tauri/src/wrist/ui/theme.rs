@@ -7,6 +7,8 @@ use crate::wrist::protocol;
 
 pub struct Theme {
     pub bg: Color32,
+    pub base: Color32,
+    pub glass: f32,
     pub well: Color32,
     pub line: Color32,
     pub raised: Color32,
@@ -33,6 +35,8 @@ impl Theme {
         let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
         Self {
             bg: Color32::from_rgba_unmultiplied(18, 24, 40, 232),
+            base: Color32::from_rgb(18, 24, 40),
+            glass: protocol::State::default().panel.opacity,
             well: Color32::from_black_alpha(72),
             line: white(28),
             raised: white(26),
@@ -69,8 +73,11 @@ pub mod icon {
     pub const LOCK: &str = "\u{e10b}";
     pub const SHOCK: &str = "\u{e1b4}";
     pub const PROFILE: &str = "\u{e342}";
+    pub const CONTROLLER: &str = "\u{e0df}";
+    pub const TOY: &str = "\u{e223}";
+    pub const TRACKER: &str = "\u{e345}";
     #[cfg(test)]
-    pub const ALL: [&str; 10] = [USERS, CONTROLS, DEVICES, ACTIVITY, OVERLAY, BACK, NEXT, LOCK, SHOCK, PROFILE];
+    pub const ALL: [&str; 13] = [USERS, CONTROLS, DEVICES, ACTIVITY, OVERLAY, BACK, NEXT, LOCK, SHOCK, PROFILE, CONTROLLER, TOY, TRACKER];
 }
 
 pub fn fonts() -> FontDefinitions {

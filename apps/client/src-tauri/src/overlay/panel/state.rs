@@ -6,7 +6,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 use super::{overlay, pinned, store};
-use crate::wrist::protocol::{AddonRow, Home, Pinned, Profile, Pull, State, ToyRow, Viewer};
+use crate::wrist::protocol::{AddonRow, Battery, BatteryKind, Home, Pinned, Profile, Pull, State, ToyRow, Viewer};
 
 const RECENT: Duration = Duration::from_secs(60);
 
@@ -34,6 +34,7 @@ pub fn build(app: &AppHandle) -> State {
         pinned,
         addons,
         toys,
+        batteries: toy_batteries(app),
         leash: pull(app),
         hud: settings.hud
     }
@@ -105,4 +106,8 @@ fn toys(app: &AppHandle) -> Vec<ToyRow> {
             .collect()
     });
     toys.into_iter().map(|(name, id, touched)| ToyRow { name, level: crate::controls::toy_level(&id), touched }).collect()
+}
+
+fn toy_batteries(app: &AppHandle) -> Vec<Battery> {
+    crate::intiface::devices(app).into_iter().filter_map(|toy| Some(Battery { level: toy.battery?, name: toy.name, kind: BatteryKind::Toy, charging: false })).collect()
 }

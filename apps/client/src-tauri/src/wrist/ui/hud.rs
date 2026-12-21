@@ -48,7 +48,7 @@ impl Hud {
     /// fading).
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
         let mut touch = Touch::default();
-        let mut cx = Cx { theme: &self.theme, actions: Vec::new(), again: false, touch: &mut touch };
+        let mut cx = Cx { theme: &self.theme, actions: Vec::new(), again: false, clip: None, touch: &mut touch };
         let (state, hud) = (&self.state, &self.state.hud);
         let right = matches!(hud.corner, Corner::BottomRight | Corner::TopRight);
         let bottom = matches!(hud.corner, Corner::BottomLeft | Corner::BottomRight);

@@ -16,7 +16,7 @@ pub mod protocol;
 mod texture;
 mod ui;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use egui::{Pos2, Rect};
@@ -29,6 +29,7 @@ use ui::View;
 /// Pixels per egui point: the panel is drawn at twice its layout size.
 const SCALE: f32 = 2.0;
 const TICK: Duration = Duration::from_millis(11);
+const BATTERIES_EVERY: Duration = Duration::from_secs(10);
 /// Redraws at most this often: about 60 a second while something moves. A frame takes 5 to 10 ms
 /// to draw on the CPU.
 const FRAME: Duration = Duration::from_millis(16);
@@ -93,14 +94,15 @@ pub fn main(port: u16, token: String) -> Result<(), String> {
     let (to_render, render_rx) = std::sync::mpsc::channel();
     let (to_hud, hud_rx) = std::sync::mpsc::channel();
     let pressed = link.actions.clone();
+    let buzz = AtomicBool::new(false);
     // Drawing runs beside tracking, so the cursor keeps up however long a frame takes. The HUD
     // draws on its own, so neither waits for the other.
     let result = std::thread::scope(|scope| {
-        scope.spawn(|| render::<ui::Panel>(&vr, panels, &front, render_rx, pressed));
-        scope.spawn(|| render::<ui::Hud>(&vr, huds, &hud_front, hud_rx, link.actions.clone()));
+        scope.spawn(|| render::<ui::Panel>(&vr, panels, &front, render_rx, pressed, &buzz));
+        scope.spawn(|| render::<ui::Hud>(&vr, huds, &hud_front, hud_rx, link.actions.clone(), &buzz));
         let mut panel = Pair::new(panels, &front);
         let mut hud = Pair::new(huds, &hud_front);
-        run(&vr, &link, &actions, &mut panel, cursor, to_render, &mut hud, to_hud)
+        run(&vr, &link, &actions, &mut panel, cursor, to_render, &mut hud, to_hud, &buzz)
     });
     vr.destroy_overlay(cursor);
     panels.iter().chain(&huds).for_each(|&overlay| vr.destroy_overlay(overlay));
@@ -263,6 +265,7 @@ impl FrameTimes {
 
 enum ToRender {
     State(Box<protocol::State>),
+    Batteries(Vec<protocol::Battery>),
     Events(Vec<egui::Event>),
     /// Shown or hidden: nothing is drawn while it's hidden.
     Visible(bool)
@@ -271,7 +274,7 @@ enum ToRender {
 /// Draws the panel or the HUD while it's shown: whenever it gets new state or input, or a hold is
 /// filling, and once a second for "8 s ago". What comes in while it's hidden is drawn when it shows
 /// again. Stops when tracking does.
-fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::sync::mpsc::Receiver<ToRender>, pressed: std::sync::mpsc::Sender<protocol::ToApp>) {
+fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::sync::mpsc::Receiver<ToRender>, pressed: std::sync::mpsc::Sender<protocol::ToApp>, buzz: &AtomicBool) {
     use std::sync::mpsc::RecvTimeoutError;
 
     let ctx = ui::context();
@@ -311,6 +314,7 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
         };
         let mut apply = |message: ToRender| match message {
             ToRender::State(state) => panel.set_state(*state),
+            ToRender::Batteries(batteries) => panel.set_batteries(batteries),
             ToRender::Events(more) => events.extend(more),
             ToRender::Visible(shown) => visible = shown
         };
@@ -339,6 +343,9 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
         let output = ctx.run(input, |ctx| (actions, again) = panel.show(ctx));
         for action in actions {
             let _ = pressed.send(action);
+        }
+        if panel.take_buzz() {
+            buzz.store(true, Ordering::Relaxed);
         }
         raster.update_textures(&output.textures_delta);
         let primitives = ctx.tessellate(output.shapes, SCALE);
@@ -383,7 +390,7 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
 /// Tracks the hands every tick: shows and hides the panel, moves the cursor, and turns pokes and
 /// trigger pulls into presses for `render`.
 #[allow(clippy::too_many_arguments)]
-fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: u64, to_render: std::sync::mpsc::Sender<ToRender>, hud: &mut Pair, to_hud: std::sync::mpsc::Sender<ToRender>) -> Result<(), String> {
+fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: u64, to_render: std::sync::mpsc::Sender<ToRender>, hud: &mut Pair, to_hud: std::sync::mpsc::Sender<ToRender>, buzz: &AtomicBool) -> Result<(), String> {
     let mut settings = crate::overlay::model::PanelSettings::default();
     let mut hud_settings = HudSettings::default();
     let mut hud_place = HudPlace::default();
@@ -401,6 +408,9 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
     // What the render threads were last told.
     let mut told_visible = false;
     let mut told_hud = false;
+    let mut batteries = Vec::new();
+    let mut batteries_shown = false;
+    let mut batteries_read: Option<Instant> = None;
 
     loop {
         std::thread::sleep(TICK);
@@ -422,6 +432,15 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(())
+            }
+        }
+        if batteries_shown != settings.vr_batteries || !batteries_read.is_some_and(|at| at.elapsed() < BATTERIES_EVERY) {
+            batteries_shown = settings.vr_batteries;
+            batteries_read = Some(Instant::now());
+            let now = if batteries_shown { vr.batteries() } else { Vec::new() };
+            if now != batteries {
+                batteries.clone_from(&now);
+                let _ = to_render.send(ToRender::Batteries(now));
             }
         }
         let poses = vr.poses();
@@ -460,7 +479,6 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         let angle = look_angle(&panel_world, position(&hmd.device_to_absolute));
         let show = settings.show_within_deg.clamp(10.0, 80.0);
         let fade = (1.0 - (angle - show) / FADE_DEG).clamp(0.0, 1.0);
-        let opacity = settings.opacity.clamp(0.3, 1.0);
         let now = Instant::now();
         if fade > 0.0 {
             faded_since = None;
@@ -468,7 +486,7 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         } else if panel.visible && now.duration_since(*faded_since.get_or_insert(now)) >= HIDE_AFTER {
             panel.set_visible(vr, false);
         }
-        panel.set_alpha(vr, fade * opacity);
+        panel.set_alpha(vr, fade);
         if fade >= 1.0 {
             shown_since.get_or_insert(now);
         } else {
@@ -478,6 +496,9 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
 
         // The other hand: a poke with its tip up close, its laser from farther away.
         vr.update_actions(actions);
+        if buzz.swap(false, Ordering::Relaxed) {
+            vr.buzz(actions, !left);
+        }
         let other = vr.pointer(actions, !left);
         let click = vr.click(actions, !left);
         let inside = |p: [f32; 2]| p[0].abs() <= width_m / 2.0 && p[1].abs() <= height_m / 2.0;

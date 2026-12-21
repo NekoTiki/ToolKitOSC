@@ -423,8 +423,8 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
           <span
             v-if="device.battery !== null"
             class="rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums"
-            :class="batteryTone(device.battery)"
-          >{{ device.battery }}%</span>
+            :class="batteryTone(device.battery * 100)"
+          >{{ Math.round(device.battery * 100) }}%</span>
         </div>
         <p
           v-if="!deviceList.length"

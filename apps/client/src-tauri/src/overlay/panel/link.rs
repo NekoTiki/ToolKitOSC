@@ -91,7 +91,7 @@ fn act(app: &AppHandle, action: ToApp) {
             refresh(app);
         }
         ToApp::Hud { on } => super::super::set_hud(app, *on),
-        ToApp::Panel { width_cm, opacity } => super::super::set_panel(app, *width_cm, *opacity),
+        ToApp::Panel { width_cm, opacity, vr_batteries } => super::super::set_panel(app, *width_cm, *opacity, *vr_batteries),
         // The connection picks it up once its server starts.
         ToApp::LaunchIntiface => {
             if let Err(err) = crate::intiface::launch_now() {

@@ -12,7 +12,7 @@ use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Round
 
 use super::theme::*;
 use super::Cx;
-use crate::wrist::protocol::Entry;
+use crate::wrist::protocol::{Battery, BatteryKind, Entry};
 
 /// Pressed this frame on `rect`: a poke going in or a trigger pull. Only for Stop: everything else
 /// acts when it's let go (`Cx::clicked`).
@@ -49,7 +49,7 @@ pub fn bold_width(ui: &Ui, text: &str, size: f32) -> f32 {
 }
 
 pub fn pane(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
-    ui.painter().rect_filled(rect, Rounding::same(round), theme.bg);
+    ui.painter().rect_filled(rect, Rounding::same(round), theme.base.gamma_multiply(theme.glass));
     let mut outline = Vec::new();
     path::rounded_rectangle(&mut outline, rect.shrink(0.5), Rounding::same(round));
     let [top, bottom] = theme.sheen;
@@ -68,9 +68,10 @@ pub fn well(ui: &Ui, theme: &Theme, rect: Rect) {
     ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(TILE_ROUND), Stroke::new(1.0_f32, theme.line));
 }
 
-pub fn lit(ui: &Ui, rect: Rect, round: f32, color: Color32) {
+pub fn lit(ui: &Ui, theme: &Theme, rect: Rect, round: f32, color: Color32) {
     ui.painter().add(RectShape::filled(rect.expand(2.0), Rounding::same(round + 2.0), color.gamma_multiply(0.22)).with_blur_width(12.0));
-    ui.painter().rect_filled(rect, Rounding::same(round), color.gamma_multiply(0.24));
+    ui.painter().rect_filled(rect, Rounding::same(round), theme.base);
+    ui.painter().rect_filled(rect, Rounding::same(round), color.gamma_multiply(0.42));
     ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(round), Stroke::new(1.2_f32, color));
 }
 
@@ -165,7 +166,7 @@ pub fn line(ui: &mut Ui, cx: &mut Cx, label: &str, right: &str, on: bool) -> boo
     let theme = cx.theme;
     let rect = take(ui, ui.available_width(), LINE_HEIGHT);
     if on {
-        lit(ui, rect, TILE_ROUND, theme.primary);
+        lit(ui, theme, rect, TILE_ROUND, theme.primary);
     } else {
         well(ui, theme, rect);
     }
@@ -241,6 +242,7 @@ pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::
     bold(ui, rect.right_top() + Vec2::new(-14.0, 10.0), Align2::RIGHT_TOP, &show(shown), TEXT, cx.theme.fg, 100.0);
     track(ui, cx, rect, rect.bottom() - 22.0, f64::from((shown - least) / (most - least)));
     cx.mark(name, rect);
+    cx.pressable(rect);
     picked
 }
 
@@ -298,9 +300,11 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
     let mut list = ui.new_child(UiBuilder::new().max_rect(rows).layout(Layout::top_down(Align::Min)));
     list.set_clip_rect(area.expand(2.0).intersect(ui.clip_rect()));
     list.spacing_mut().item_spacing.y = LIST_GAP;
+    cx.clip = Some(area);
     for item in items {
         each(&mut list, cx, item);
     }
+    cx.clip = None;
     if max > 0.0 {
         let track = Rect::from_min_max(Pos2::new(area.right() - 4.0, area.top()), area.right_bottom());
         let thumb = (area.height() * area.height() / content).max(16.0);
@@ -320,8 +324,26 @@ pub fn section(ui: &mut Ui, cx: &mut Cx, title: &str, height: f32) {
 /// A ring filled clockwise from the top to `level`, 0–1, with the percent in it.
 pub fn ring(ui: &mut Ui, cx: &mut Cx, level: f64, color: Color32) {
     let rect = take(ui, 34.0, 34.0);
-    let (center, radius) = (rect.center(), 14.0);
-    ui.painter().circle_stroke(center, radius, egui::Stroke::new(4.0_f32, cx.theme.line));
+    arc(ui, cx, rect.center(), 14.0, 4.0, level, color);
+    text(ui, rect.center(), Align2::CENTER_CENTER, &format!("{}", (level * 100.0).round()), 10.0, cx.theme.fg, rect.width());
+}
+
+pub const LOW_BATTERY: f64 = 0.25;
+
+pub fn battery_color(theme: &Theme, battery: &Battery) -> Color32 {
+    if battery.level < LOW_BATTERY { theme.hot } else { theme.ok }
+}
+
+pub fn battery_icon(kind: BatteryKind) -> &'static str {
+    match kind {
+        BatteryKind::Toy => icon::TOY,
+        BatteryKind::Controller => icon::CONTROLLER,
+        BatteryKind::Tracker => icon::TRACKER
+    }
+}
+
+pub fn arc(ui: &Ui, cx: &Cx, center: Pos2, radius: f32, stroke: f32, level: f64, color: Color32) {
+    ui.painter().circle_stroke(center, radius, egui::Stroke::new(stroke, cx.theme.line));
     let level = level.clamp(0.0, 1.0) as f32;
     if level > 0.0 {
         let steps = (48.0 * level).ceil().max(2.0) as usize;
@@ -331,9 +353,8 @@ pub fn ring(ui: &mut Ui, cx: &mut Cx, level: f64, color: Color32) {
                 center + Vec2::new(angle.cos(), angle.sin()) * radius
             })
             .collect();
-        ui.painter().add(egui::Shape::line(points, egui::Stroke::new(4.0_f32, color)));
+        ui.painter().add(egui::Shape::line(points, egui::Stroke::new(stroke, color)));
     }
-    text(ui, center, Align2::CENTER_CENTER, &format!("{}", (level * 100.0).round()), 10.0, cx.theme.fg, rect.width());
 }
 
 /// "8 s", "2 min", "1 h": how long ago `at`, in Unix ms.

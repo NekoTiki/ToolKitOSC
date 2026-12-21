@@ -26,10 +26,14 @@ impl Page for Overlay {
             cx.actions.push(ToApp::Hud { on: !on });
         }
         if let Some(width_cm) = widgets::fader(ui, cx, "Panel size", state.panel.dock_width_cm, PANEL_WIDTH_CM, 1.0, |cm| format!("{cm:.0} cm")) {
-            cx.actions.push(ToApp::Panel { width_cm: Some(width_cm), opacity: None });
+            cx.actions.push(ToApp::Panel { width_cm: Some(width_cm), opacity: None, vr_batteries: None });
         }
         if let Some(opacity) = widgets::fader(ui, cx, "Panel opacity", state.panel.opacity, PANEL_OPACITY, 0.05, |share| format!("{:.0} %", share * 100.0)) {
-            cx.actions.push(ToApp::Panel { width_cm: None, opacity: Some(opacity) });
+            cx.actions.push(ToApp::Panel { width_cm: None, opacity: Some(opacity), vr_batteries: None });
+        }
+        let on = state.panel.vr_batteries;
+        if widgets::switch(ui, cx, "Controller and tracker batteries", if on { "Shown with your toys' batteries" } else { "Hidden" }, on) {
+            cx.actions.push(ToApp::Panel { width_cm: None, opacity: None, vr_batteries: Some(!on) });
         }
     }
 }

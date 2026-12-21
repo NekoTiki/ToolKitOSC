@@ -137,7 +137,7 @@ fn decode_one(message: Value) -> Incoming {
             let battery = body.get("SensorType").and_then(Value::as_str) == Some("Battery");
             let level = body.get("Data").and_then(|data| data.get(0)).and_then(Value::as_f64);
             match (device, battery, level) {
-                (Some(device), true, Some(level)) => Incoming::Battery { device: device as u32, level },
+                (Some(device), true, Some(level)) => Incoming::Battery { device: device as u32, level: (level / 100.0).clamp(0.0, 1.0) },
                 _ => Incoming::Other
             }
         }
@@ -229,7 +229,7 @@ mod tests {
     #[test]
     fn battery_and_errors_decode() {
         let incoming =
-            decode(r#"[{"SensorReading":{"Id":4,"DeviceIndex":1,"SensorIndex":0,"SensorType":"Battery","Data":[0.8]}},{"Error":{"Id":1,"ErrorMessage":"nope","ErrorCode":1}}]"#);
+            decode(r#"[{"SensorReading":{"Id":4,"DeviceIndex":1,"SensorIndex":0,"SensorType":"Battery","Data":[80]}},{"Error":{"Id":1,"ErrorMessage":"nope","ErrorCode":1}}]"#);
         assert!(matches!(incoming[0], Incoming::Battery { device: 1, level } if level == 0.8));
         assert!(matches!(&incoming[1], Incoming::Error(message) if message == "nope"));
     }

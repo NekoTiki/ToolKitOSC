@@ -7,6 +7,8 @@ use std::ffi::{c_char, c_void, CString};
 
 use libloading::{Library, Symbol};
 
+use super::protocol::{Battery, BatteryKind};
+
 const APP_TYPE_OVERLAY: i32 = 2; // EVRApplicationType_VRApplication_Overlay
 pub const ORIGIN_STANDING: i32 = 1; // ETrackingUniverseOrigin_TrackingUniverseStanding
 pub const ROLE_LEFT: i32 = 1; // ETrackedControllerRole_LeftHand
@@ -15,6 +17,15 @@ pub const HMD: u32 = 0; // k_unTrackedDeviceIndex_Hmd
 pub const INVALID_DEVICE: u32 = u32::MAX;
 const MAX_DEVICES: usize = 64; // k_unMaxTrackedDeviceCount
 pub const EVENT_QUIT: u32 = 700; // EVREventType_VREvent_Quit
+const BUZZ_SECONDS: f32 = 0.02;
+const BUZZ_HZ: f32 = 160.0;
+const BUZZ_AMPLITUDE: f32 = 0.2;
+const CLASS_CONTROLLER: i32 = 2;
+const CLASS_TRACKER: i32 = 3;
+const PROP_IS_CHARGING: i32 = 1011;
+const PROP_BATTERY: i32 = 1012;
+const PROP_HAS_BATTERY: i32 = 1026;
+const PROP_CONTROLLER_TYPE: i32 = 7000;
 
 /// A rigid transform: rotation in the first three columns, translation in the last.
 #[repr(C)]
@@ -76,7 +87,14 @@ struct SystemFnTable {
     get_device_to_absolute_tracking_pose: unsafe extern "system" fn(i32, f32, *mut TrackedDevicePose, u32),
     _b: [*const c_void; 5],
     get_tracked_device_index_for_controller_role: unsafe extern "system" fn(i32) -> u32,
-    _c: [*const c_void; 11],
+    _c: [*const c_void; 1],
+    get_tracked_device_class: unsafe extern "system" fn(u32) -> i32,
+    is_tracked_device_connected: unsafe extern "system" fn(u32) -> bool,
+    get_bool_tracked_device_property: unsafe extern "system" fn(u32, i32, *mut i32) -> bool,
+    get_float_tracked_device_property: unsafe extern "system" fn(u32, i32, *mut i32) -> f32,
+    _c2: [*const c_void; 4],
+    get_string_tracked_device_property: unsafe extern "system" fn(u32, i32, *mut c_char, u32, *mut i32) -> u32,
+    _c3: [*const c_void; 1],
     poll_next_event: unsafe extern "system" fn(*mut Event, u32) -> bool,
     _d: [*const c_void; 16],
     acknowledge_quit_exiting: unsafe extern "system" fn()
@@ -128,7 +146,9 @@ struct InputFnTable {
     update_action_state: unsafe extern "system" fn(*mut ActiveActionSet, u32, u32) -> i32,
     get_digital_action_data: unsafe extern "system" fn(u64, *mut DigitalActionData, u32, u64) -> i32,
     _a: [*const c_void; 1],
-    get_pose_action_data_relative_to_now: unsafe extern "system" fn(u64, i32, f32, *mut PoseActionData, u32, u64) -> i32
+    get_pose_action_data_relative_to_now: unsafe extern "system" fn(u64, i32, f32, *mut PoseActionData, u32, u64) -> i32,
+    _b: [*const c_void; 15],
+    trigger_haptic_vibration_action: unsafe extern "system" fn(u64, f32, f32, f32, f32, u64) -> i32
 }
 
 type VrInitInternalFn = unsafe extern "system" fn(*mut i32, i32) -> isize;
@@ -147,6 +167,7 @@ pub struct Actions {
     set: u64,
     click: u64,
     pointer: u64,
+    haptic: u64,
     /// `/user/hand/left` and `/user/hand/right`.
     hands: [u64; 2]
 }
@@ -182,6 +203,50 @@ impl OpenVr {
         unsafe { (self.system.get_tracked_device_index_for_controller_role)(role) }
     }
 
+    pub fn batteries(&self) -> Vec<Battery> {
+        let hands = [(self.controller(ROLE_LEFT), "Left controller"), (self.controller(ROLE_RIGHT), "Right controller")];
+        (0..MAX_DEVICES as u32)
+            .filter_map(|device| {
+                let class = unsafe { (self.system.get_tracked_device_class)(device) };
+                let kind = match class {
+                    CLASS_CONTROLLER => BatteryKind::Controller,
+                    CLASS_TRACKER => BatteryKind::Tracker,
+                    _ => return None
+                };
+                if !unsafe { (self.system.is_tracked_device_connected)(device) } || !self.flag(device, PROP_HAS_BATTERY) {
+                    return None;
+                }
+                let mut error = 0;
+                let level = unsafe { (self.system.get_float_tracked_device_property)(device, PROP_BATTERY, &mut error) };
+                if error != 0 {
+                    return None;
+                }
+                let name = match hands.iter().find(|(hand, _)| *hand == device) {
+                    Some((_, name)) => (*name).to_owned(),
+                    None if kind == BatteryKind::Tracker => tracker_name(&self.text(device, PROP_CONTROLLER_TYPE)),
+                    None => "Controller".to_owned()
+                };
+                Some(Battery { name, kind, level: f64::from(level), charging: self.flag(device, PROP_IS_CHARGING) })
+            })
+            .collect()
+    }
+
+    fn flag(&self, device: u32, property: i32) -> bool {
+        let mut error = 0;
+        unsafe { (self.system.get_bool_tracked_device_property)(device, property, &mut error) && error == 0 }
+    }
+
+    fn text(&self, device: u32, property: i32) -> String {
+        let mut buffer = [0u8; 256];
+        let mut error = 0;
+        unsafe { (self.system.get_string_tracked_device_property)(device, property, buffer.as_mut_ptr().cast(), buffer.len() as u32, &mut error) };
+        if error != 0 {
+            return String::new();
+        }
+        let end = buffer.iter().position(|&byte| byte == 0).unwrap_or(0);
+        String::from_utf8_lossy(&buffer[..end]).into_owned()
+    }
+
     /// Loads the action manifest at `path` and looks up its actions.
     pub fn actions(&self, path: &std::path::Path) -> Result<Actions, String> {
         let c = |text: &str| CString::new(text).unwrap();
@@ -198,6 +263,7 @@ impl OpenVr {
                 set: handle(self.input.get_action_set_handle, "/actions/wrist")?,
                 click: handle(self.input.get_action_handle, "/actions/wrist/in/click")?,
                 pointer: handle(self.input.get_action_handle, "/actions/wrist/in/pointer")?,
+                haptic: handle(self.input.get_action_handle, "/actions/wrist/out/haptic")?,
                 hands: [
                     handle(self.input.get_input_source_handle, "/user/hand/left")?,
                     handle(self.input.get_input_source_handle, "/user/hand/right")?
@@ -227,6 +293,11 @@ impl OpenVr {
         let size = std::mem::size_of::<PoseActionData>() as u32;
         let error = unsafe { (self.input.get_pose_action_data_relative_to_now)(actions.pointer, ORIGIN_STANDING, 0.0, &mut data, size, hand) };
         (error == 0 && data.active && data.pose.valid).then_some(data.pose.device_to_absolute)
+    }
+
+    pub fn buzz(&self, actions: &Actions, left: bool) {
+        let hand = actions.hands[usize::from(!left)];
+        unsafe { (self.input.trigger_haptic_vibration_action)(actions.haptic, 0.0, BUZZ_SECONDS, BUZZ_HZ, BUZZ_AMPLITUDE, hand) };
     }
 
     /// Whether SteamVR asked us to quit. Every other event is dropped.
@@ -346,15 +417,35 @@ unsafe fn interface<T>(lib: &Library, version: &str) -> Result<&'static T, Strin
     Ok(&*(ptr as *const T))
 }
 
+fn tracker_name(controller_type: &str) -> String {
+    let place = controller_type.strip_prefix("vive_tracker_").filter(|place| *place != "handed").unwrap_or("tracker").replace('_', " ");
+    let mut letters = place.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trackers_are_named_after_where_theyre_worn() {
+        assert_eq!(tracker_name("vive_tracker_left_foot"), "Left foot");
+        assert_eq!(tracker_name("vive_tracker_waist"), "Waist");
+        for unknown in ["vive_tracker", "vive_tracker_handed", "", "other"] {
+            assert_eq!(tracker_name(unknown), "Tracker");
+        }
+    }
 
     #[test]
     fn layouts_match_the_header() {
         let ptr = std::mem::size_of::<*const c_void>();
         assert_eq!(std::mem::offset_of!(SystemFnTable, get_device_to_absolute_tracking_pose), 12 * ptr);
         assert_eq!(std::mem::offset_of!(SystemFnTable, get_tracked_device_index_for_controller_role), 18 * ptr);
+        assert_eq!(std::mem::offset_of!(SystemFnTable, get_tracked_device_class), 20 * ptr);
+        assert_eq!(std::mem::offset_of!(SystemFnTable, is_tracked_device_connected), 21 * ptr);
+        assert_eq!(std::mem::offset_of!(SystemFnTable, get_bool_tracked_device_property), 22 * ptr);
+        assert_eq!(std::mem::offset_of!(SystemFnTable, get_float_tracked_device_property), 23 * ptr);
+        assert_eq!(std::mem::offset_of!(SystemFnTable, get_string_tracked_device_property), 28 * ptr);
         assert_eq!(std::mem::offset_of!(SystemFnTable, poll_next_event), 30 * ptr);
         assert_eq!(std::mem::offset_of!(SystemFnTable, acknowledge_quit_exiting), 47 * ptr);
         assert_eq!(std::mem::offset_of!(OverlayFnTable, create_overlay), ptr);
@@ -372,6 +463,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<Texture>(), 16);
         assert_eq!(std::mem::size_of::<TrackedDevicePose>(), 80);
         assert_eq!(std::mem::offset_of!(InputFnTable, get_pose_action_data_relative_to_now), 7 * ptr);
+        assert_eq!(std::mem::offset_of!(InputFnTable, trigger_haptic_vibration_action), 23 * ptr);
         assert_eq!(std::mem::size_of::<DigitalActionData>(), 24);
         assert_eq!(std::mem::size_of::<PoseActionData>(), 96);
         assert_eq!(std::mem::size_of::<ActiveActionSet>(), 32);

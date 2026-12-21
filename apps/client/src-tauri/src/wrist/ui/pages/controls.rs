@@ -147,9 +147,10 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
         _ => false
     };
     if on {
-        widgets::lit(ui, rect, TILE_ROUND, theme.primary);
+        widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
     } else if hold {
-        ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.stop.gamma_multiply(0.16));
+        ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.base);
+        ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.stop.gamma_multiply(0.24));
         ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, theme.stop.gamma_multiply(0.7)));
     } else {
         widgets::well(ui, theme, rect);
@@ -158,6 +159,9 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
         }
     }
     cx.mark(&tile.name, rect);
+    if usable {
+        cx.pressable(rect);
+    }
     let detail = |label: &str| widgets::text(ui, rect.left_bottom() + Vec2::new(14.0, -12.0), Align2::LEFT_BOTTOM, label, SMALL, if on { theme.fg } else { theme.muted }, rect.width() - 28.0);
     let corner = rect.right_top() + Vec2::new(-20.0, 21.0);
     // A hold lets go when the pointer slides off; a level keeps following it.

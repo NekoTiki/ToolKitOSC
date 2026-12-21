@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 
 use egui::{Align, Align2, Layout, Pos2, Rect, Rounding, Stroke, UiBuilder, Vec2};
 
-use super::protocol::{State, ToApp};
+use super::protocol::{Battery, State, ToApp};
 pub use hud::{Hud, HUD_SIZE};
 pub use theme::SIZE;
-use theme::{Theme, BAR_HEIGHT, GAP, MARGIN, PANE, PANE_ROUND, SPACE, STRIP_HEIGHT, TEXT, TILE_ROUND};
+use theme::{Theme, BAR_HEIGHT, GAP, MARGIN, PANE, PANE_ROUND, SPACE, STRIP_HEIGHT, TILE_ROUND};
 
 /// Resume takes a hold, so a stray poke can't undo a Stop.
 const RESUME_HOLD: Duration = Duration::from_millis(1500);
@@ -25,6 +25,7 @@ pub struct Cx<'a> {
     pub actions: Vec<ToApp>,
     /// Draw again soon: a hold is filling.
     pub again: bool,
+    pub clip: Option<Rect>,
     touch: &'a mut Touch
 }
 
@@ -39,6 +40,10 @@ struct Touch {
     origin: Option<Pos2>,
     /// It scrolled something, so letting go isn't a click.
     scrolled: bool,
+    pointer: Option<Pos2>,
+    over: Option<Rect>,
+    last_over: Option<Rect>,
+    buzz: bool,
     /// A press that ended this frame: where it began and where it ended.
     click: Option<(Pos2, Pos2)>,
     /// Where each labelled widget was drawn last frame, for tests to press it by name.
@@ -87,8 +92,16 @@ impl Cx<'_> {
     }
 
     /// Clicked this frame on `rect`: pressed and let go on it, with no scroll in between.
-    pub fn clicked(&self, rect: Rect) -> bool {
+    pub fn clicked(&mut self, rect: Rect) -> bool {
+        self.pressable(rect);
+        let rect = self.clip.map_or(rect, |clip| clip.intersect(rect));
         self.touch.click.is_some_and(|(from, to)| rect.contains(from) && rect.contains(to))
+    }
+
+    pub fn pressable(&mut self, rect: Rect) {
+        if self.touch.pointer.is_some_and(|pos| rect.contains(pos) && self.clip.map_or(true, |clip| clip.contains(pos))) {
+            self.touch.over = Some(rect);
+        }
     }
 
     /// The press held now scrolled something, so letting go isn't a click.
@@ -123,6 +136,10 @@ pub trait View: Default {
     /// The layout size in points.
     const SIZE: Vec2;
     fn set_state(&mut self, state: State);
+    fn set_batteries(&mut self, _batteries: Vec<Battery>) {}
+    fn take_buzz(&mut self) -> bool {
+        false
+    }
     /// Draws it. Returns what was pressed, and whether to draw again soon.
     fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool);
 }
@@ -132,6 +149,15 @@ impl View for Panel {
 
     fn set_state(&mut self, state: State) {
         Panel::set_state(self, state);
+    }
+
+    fn set_batteries(&mut self, batteries: Vec<Battery>) {
+        self.vr_batteries = batteries;
+        self.merge_batteries();
+    }
+
+    fn take_buzz(&mut self) -> bool {
+        std::mem::take(&mut self.touch.buzz)
     }
 
     fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
@@ -160,6 +186,8 @@ pub fn context() -> egui::Context {
 
 pub struct Panel {
     state: State,
+    toy_batteries: Vec<Battery>,
+    vr_batteries: Vec<Battery>,
     theme: Theme,
     pages: Vec<Box<dyn pages::Page>>,
     page: usize,
@@ -168,16 +196,25 @@ pub struct Panel {
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { state: State::default(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default() }
+        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default() }
     }
 }
 
 impl Panel {
-    pub fn set_state(&mut self, state: State) {
+    pub fn set_state(&mut self, mut state: State) {
         if state.theme != self.state.theme {
             self.theme = Theme::new(&state.theme);
         }
+        self.theme.glass = state.panel.opacity;
+        self.toy_batteries = std::mem::take(&mut state.batteries);
         self.state = state;
+        self.merge_batteries();
+    }
+
+    fn merge_batteries(&mut self) {
+        let mut all: Vec<Battery> = self.toy_batteries.iter().chain(&self.vr_batteries).cloned().collect();
+        all.sort_by(|a, b| a.level.total_cmp(&b.level).then_with(|| a.name.cmp(&b.name)));
+        self.state.batteries = all;
     }
 
     /// Draws the panel. Returns what was pressed, and whether it needs to draw again soon (a hold
@@ -185,7 +222,7 @@ impl Panel {
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
         #[cfg(test)]
         self.touch.rects.clear();
-        let Self { state, theme, pages, page, touch } = self;
+        let Self { state, theme, pages, page, touch, .. } = self;
         // Things act when you let go of them, so a poke that slides off cancels; Stop and holds
         // read the pointer themselves.
         touch.click = None;
@@ -201,7 +238,9 @@ impl Panel {
                 }
             }
         });
-        let mut cx = Cx { theme, actions: Vec::new(), again: false, touch };
+        touch.pointer = ctx.input(|i| i.pointer.hover_pos());
+        touch.over = None;
+        let mut cx = Cx { theme, actions: Vec::new(), again: false, clip: None, touch };
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
             let below = |above: Rect, height: f32| Rect::from_min_size(above.left_bottom() + Vec2::new(0.0, SPACE), Vec2::new(PANE.x, height));
             let card = Rect::from_min_size(Pos2::ZERO, PANE);
@@ -223,8 +262,12 @@ impl Panel {
             ui.set_clip_rect(main.expand(10.0));
             ui.spacing_mut().item_spacing = Vec2::splat(GAP);
             pages[*page].show(&mut ui, state, &mut cx);
+            let down = ui.input(|i| i.pointer.primary_down());
+            let over = cx.touch.over;
+            cx.touch.buzz |= over.is_some() && over != cx.touch.last_over && !down;
+            cx.touch.last_over = over;
             // Nothing held any more: a hold or a drag ends.
-            if !ui.input(|i| i.pointer.primary_down()) {
+            if !down {
                 cx.touch.hold = None;
                 cx.touch.dragging = None;
             }
@@ -241,19 +284,15 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     let inner = card.shrink(8.0);
     let stop = inner.with_min_x(inner.right() - 100.0);
     let mut picked = None;
-    let mut left = inner.left();
     for (i, page) in pages.iter().enumerate() {
         let on = i == current;
-        let width = if on { widgets::bold_width(ui, page.name(), TEXT) + 62.0 } else { inner.height() };
-        let rect = Rect::from_min_size(Pos2::new(left, inner.top()), Vec2::new(width, inner.height()));
-        left = rect.right() + 4.0;
+        let rect = Rect::from_min_size(inner.min + Vec2::new(i as f32 * (TAB_WIDTH + 6.0), 0.0), Vec2::new(TAB_WIDTH, inner.height()));
         if on {
-            widgets::lit(ui, rect, TILE_ROUND, theme.primary);
-            widgets::bold(ui, rect.left_center() + Vec2::new(44.0, 0.0), Align2::LEFT_CENTER, page.name(), TEXT, theme.fg, f32::INFINITY);
+            widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
         } else if widgets::hovered(ui, rect) {
             ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.raised);
         }
-        widgets::icon(ui, rect.left_center() + Vec2::new(26.0, 0.0), page.icon(), 22.0, if on { theme.fg } else { theme.muted });
+        widgets::icon(ui, rect.center(), page.icon(), 24.0, if on { theme.fg } else { theme.muted });
         cx.mark(page.name(), rect);
         if cx.clicked(rect) {
             picked = Some(i);
@@ -261,11 +300,13 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     }
 
     let fill = theme.stop.gamma_multiply(if widgets::hovered(ui, stop) { 0.6 } else { 0.38 });
+    ui.painter().rect_filled(stop, Rounding::same(TILE_ROUND), theme.base);
     ui.painter().rect_filled(stop, Rounding::same(TILE_ROUND), fill);
     ui.painter().rect_stroke(stop.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, theme.stop));
     ui.painter().rect_filled(Rect::from_center_size(stop.left_center() + Vec2::new(27.0, 0.0), Vec2::splat(14.0)), Rounding::same(3.5), theme.fg);
     widgets::bold(ui, stop.left_center() + Vec2::new(44.0, 0.0), Align2::LEFT_CENTER, "Stop", 16.0, theme.fg, f32::INFINITY);
     cx.mark("STOP", stop);
+    cx.pressable(stop);
     if widgets::pressed(ui, stop) {
         cx.actions.push(ToApp::Stop);
         // The poke that stopped isn't a press on what the bar turns into: resuming needs a new one.
@@ -274,6 +315,9 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     picked
 }
 
+const TAB_WIDTH: f32 = 72.0;
+const STRIP_BATTERIES: usize = 4;
+
 fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     let theme = cx.theme;
     let inner = card.shrink(8.0);
@@ -281,12 +325,20 @@ fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     let watching = state.home.watching.to_string();
     let (label_width, count_width) = (widgets::bold_width(ui, label, 14.0), widgets::bold_width(ui, &watching, 16.0));
     let pill = inner.with_max_x(inner.left() + 34.0 + label_width + 8.0 + count_width + 18.0);
+    ui.painter().rect_filled(pill, Rounding::same(TILE_ROUND), theme.base);
     ui.painter().rect_filled(pill, Rounding::same(TILE_ROUND), color.gamma_multiply(0.16));
     ui.painter().rect_stroke(pill.shrink(0.5), Rounding::same(TILE_ROUND), Stroke::new(1.0_f32, color.gamma_multiply(0.6)));
     ui.painter().circle_filled(pill.left_center() + Vec2::new(20.0, 0.0), 4.5, color);
     widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
     widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
-    let last = inner.with_min_x(pill.right() + 14.0).with_max_x(inner.right() - 8.0);
+    let mut right = inner.right() - 4.0;
+    for battery in state.batteries.iter().take(STRIP_BATTERIES).rev() {
+        let center = Pos2::new(right - 18.0, inner.center().y);
+        widgets::arc(ui, cx, center, 16.0, 3.0, battery.level, widgets::battery_color(theme, battery));
+        widgets::icon(ui, center, widgets::battery_icon(battery.kind), 15.0, theme.fg);
+        right -= 42.0;
+    }
+    let last = inner.with_min_x(pill.right() + 14.0).with_max_x(right - 4.0);
     if let Some(entry) = state.activity.first() {
         let ago = widgets::text(ui, last.right_center(), Align2::RIGHT_CENTER, &widgets::ago(entry.at), theme::SMALL, theme.muted, 60.0);
         widgets::text(ui, last.left_center(), Align2::LEFT_CENTER, &widgets::entry_text(entry), 13.5, theme.muted, ago.left() - last.left() - 10.0);
@@ -302,6 +354,7 @@ fn resume(ui: &egui::Ui, cx: &mut Cx, card: Rect) {
     if done {
         cx.actions.push(ToApp::Resume);
     }
+    ui.painter().rect_filled(card, Rounding::same(PANE_ROUND), theme.base);
     ui.painter().rect_filled(card, Rounding::same(PANE_ROUND), theme.stop.gamma_multiply(0.16));
     let mut fill = card;
     fill.set_width(card.width() * progress);
@@ -310,6 +363,7 @@ fn resume(ui: &egui::Ui, cx: &mut Cx, card: Rect) {
     widgets::text(ui, card.center() - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, "Stopped · hold to resume", 17.0, theme.fg, card.width() - 24.0);
     widgets::text(ui, card.center() + Vec2::new(0.0, 13.0), Align2::CENTER_CENTER, "Viewers can't use your controls", 12.5, theme.muted, card.width() - 24.0);
     cx.mark("Resume", card);
+    cx.pressable(card);
 }
 
 #[cfg(test)]
@@ -394,6 +448,16 @@ mod tests {
     }
 
     #[test]
+    fn controller_batteries_are_off_until_switched_on() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        let switch = "Controller and tracker batteries";
+        assert_eq!(press(&ctx, &mut panel, switch), vec![ToApp::Panel { width_cm: None, opacity: None, vr_batteries: Some(true) }]);
+        panel.state.panel.vr_batteries = true;
+        assert_eq!(press(&ctx, &mut panel, switch), vec![ToApp::Panel { width_cm: None, opacity: None, vr_batteries: Some(false) }]);
+    }
+
+    #[test]
     fn the_panel_size_goes_out_once_its_let_go() {
         let ctx = context();
         let mut panel = on_page("Overlay");
@@ -401,14 +465,14 @@ mod tests {
         assert!(press_down(&ctx, &mut panel, fader.center()).is_empty());
         let end = fader.right_center() - Vec2::new(2.0, 0.0);
         assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(end)]).is_empty(), "nothing while it's dragged");
-        assert_eq!(frame(&ctx, &mut panel, vec![button(end, false)]), vec![ToApp::Panel { width_cm: Some(45.0), opacity: None }]);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(end, false)]), vec![ToApp::Panel { width_cm: Some(45.0), opacity: None, vr_batteries: None }]);
         assert!(frame(&ctx, &mut panel, Vec::new()).is_empty());
 
         let fader = find(&ctx, &mut panel, "Panel opacity");
         press_down(&ctx, &mut panel, fader.center());
         let start = fader.left_center() + Vec2::new(2.0, 0.0);
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start)]);
-        assert_eq!(frame(&ctx, &mut panel, vec![button(start, false)]), vec![ToApp::Panel { width_cm: None, opacity: Some(0.3) }]);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(start, false)]), vec![ToApp::Panel { width_cm: None, opacity: Some(0.3), vr_batteries: None }]);
     }
 
     #[test]
@@ -607,5 +671,78 @@ mod tests {
         for (name, rect) in panel.touch.rects.iter().filter(|(_, rect)| rect.top() < PANE.y) {
             assert!(page.contains_rect(*rect), "{name}: {rect:?}");
         }
+    }
+
+    #[test]
+    fn batteries_come_from_both_sides_lowest_first() {
+        use crate::wrist::protocol::BatteryKind;
+        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level, charging: false };
+        let mut panel = Panel::default();
+        panel.set_batteries(vec![battery("Waist", BatteryKind::Tracker, 0.5), battery("Left foot", BatteryKind::Tracker, 0.1)]);
+        panel.set_state(State { batteries: vec![battery("Lush", BatteryKind::Toy, 0.3)], ..Default::default() });
+        let names = |panel: &Panel| panel.state.batteries.iter().map(|b| b.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&panel), ["Left foot", "Lush", "Waist"]);
+        panel.set_state(State::default());
+        assert_eq!(names(&panel), ["Left foot", "Waist"]);
+        panel.set_batteries(Vec::new());
+        assert!(names(&panel).is_empty());
+    }
+
+    #[test]
+    fn rows_hidden_under_the_strip_arent_pressed() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.home.profiles = (0..20).map(|i| crate::wrist::protocol::Profile { id: format!("p{i}"), name: format!("Profile {i}") }).collect();
+        press(&ctx, &mut panel, "Profile");
+        let strip = Pos2::new(PANE.x / 2.0, SIZE.y - STRIP_HEIGHT / 2.0);
+        press_down(&ctx, &mut panel, strip);
+        assert!(frame(&ctx, &mut panel, vec![button(strip, false)]).is_empty());
+    }
+
+    #[test]
+    fn low_opacity_only_thins_the_glass() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        let mut state = State::default();
+        state.panel.opacity = 0.3;
+        state.pinned.tiles = vec![tile("Ears", TileKind::Toggle { on: true }, false)];
+        panel.set_state(state);
+        let mut raster = toolkitosc_raster::Raster::default();
+        let output = ctx.run(input(Vec::new()), |ctx| {
+            panel.show(ctx);
+        });
+        raster.update_textures(&output.textures_delta);
+        let primitives = ctx.tessellate(output.shapes, 1.0);
+        let (width, height) = (SIZE.x as usize, SIZE.y as usize);
+        let mut pixels = vec![[0.0f32; 4]; width * height];
+        raster.draw(&primitives, 1.0, &mut pixels, width, height);
+        let alpha = |pos: Pos2| pixels[pos.y as usize * width + pos.x as usize][3];
+        let of = |name: &str| panel.touch.rects.iter().find(|(label, _)| label == name).unwrap().1;
+        assert!(alpha(of("Ears").center()) > 0.99);
+        assert!(alpha(of("STOP").center_top() + Vec2::new(0.0, 6.0)) > 0.99);
+        assert!(alpha(Pos2::new(PANE.x / 2.0, PANE.y - 8.0)) < 0.5);
+    }
+
+    #[test]
+    fn it_buzzes_once_on_each_thing_you_can_press() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = vec![tile("Ears", TileKind::Toggle { on: true }, false), tile("Locked", TileKind::Press, true), tile("Zap", TileKind::Hold, false)];
+        let at = |panel: &mut Panel, name: &str| find(&ctx, panel, name).center();
+        let buzzes = |panel: &mut Panel, pos: Pos2| {
+            frame(&ctx, panel, vec![egui::Event::PointerMoved(pos)]);
+            panel.take_buzz()
+        };
+        let (ears, locked, zap, stop) = (at(&mut panel, "Ears"), at(&mut panel, "Locked"), at(&mut panel, "Zap"), at(&mut panel, "STOP"));
+        assert!(buzzes(&mut panel, ears));
+        assert!(!buzzes(&mut panel, ears + Vec2::new(5.0, 5.0)), "still on it");
+        assert!(!buzzes(&mut panel, locked));
+        assert!(buzzes(&mut panel, zap));
+        assert!(buzzes(&mut panel, stop));
+        assert!(!buzzes(&mut panel, Pos2::new(PANE.x / 2.0, PANE.y - 4.0)));
+        assert!(buzzes(&mut panel, ears), "back on it");
+        panel.take_buzz();
+        press_down(&ctx, &mut panel, ears);
+        assert!(!buzzes(&mut panel, zap), "not while something is held");
     }
 }
