@@ -18,6 +18,33 @@ export interface Remote {
   theme: ThemeUpdateMessage | null
 }
 
+export type RadialKind = 'Toggle' | 'Slider' | 'Button' | 'Option'
+
+export interface RadialSlot {
+  key: string
+  person: number
+  kind: RadialKind
+  index: number
+}
+
+export interface RadialBinding {
+  groupId: string
+  controlId: string
+}
+
+export interface RadialBindings {
+  folders: Record<string, string>
+  slots: Record<string, RadialBinding>
+}
+
+export interface RadialView {
+  avatarId: string | null
+  avatarName: string | null
+  slots: RadialSlot[]
+  bindings: RadialBindings
+  others: string[]
+}
+
 export interface RemoteMessage {
   id: string
   message: ServerToViewerMessage
@@ -29,6 +56,15 @@ export const remotesApi = {
   remotesRemove: (id: string): Promise<void> => invoke('remotes_remove', { id }),
   remotesReconnect: (id: string): Promise<void> => invoke('remotes_reconnect', { id }),
   remotesCommand: (id: string, command: Record<string, unknown>): Promise<void> => invoke('remotes_command', { id, command }),
+  remotesRadial: (): Promise<RadialView> => invoke('remotes_radial'),
+  remotesRadialSave: (bindings: RadialBindings): Promise<void> => invoke('remotes_radial_save', { bindings }),
+  remotesRadialCopy: (avatarId: string): Promise<void> => invoke('remotes_radial_copy', { avatarId }),
+  onRemoteRadial: (callback: (view: RadialView) => void): void => {
+    void listen<RadialView>('remote-radial', (event) => callback(event.payload))
+  },
+  onRemoteSlot: (callback: (slot: { key: string; value: number }) => void): void => {
+    void listen<{ key: string; value: number }>('remote-slot', (event) => callback(event.payload))
+  },
   onRemoteUpdate: (callback: (remote: Remote) => void): void => {
     void listen<Remote>('remote-update', (event) => callback(event.payload))
   },

@@ -1,3 +1,4 @@
+pub mod avatar;
 pub mod commands;
 mod link;
 mod store;
@@ -285,11 +286,21 @@ fn on_message(app: &AppHandle, id: &str, generation: u64, text: &str) -> After {
     };
     if outcome.changed {
         emit_one(app, id);
+        avatar::sync(app, id);
     }
     if outcome.forward {
         let _ = app.emit("remote-message", json!({ "id": id, "message": value }));
     }
     outcome.after
+}
+
+fn room(app: &AppHandle, id: &str) -> Option<(Value, Map<String, Value>)> {
+    with(app, |remotes| remotes.live.get(id).filter(|live| live.status == Some(Status::Online)).map(|live| (live.controls.clone(), live.args.clone())))
+}
+
+fn control(app: &AppHandle, id: &str, group_id: &str, control_id: &str) -> Option<Value> {
+    let (controls, _) = room(app, id)?;
+    avatar::find(&controls, group_id, control_id).cloned()
 }
 
 pub fn send_command(app: &AppHandle, id: &str, command: Value) -> Result<(), String> {
