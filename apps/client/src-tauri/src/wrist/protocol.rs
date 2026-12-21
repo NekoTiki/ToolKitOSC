@@ -48,8 +48,10 @@ pub enum TileKind {
     Level { value: f64 },
     /// A press applies it: a preset.
     Press,
-    /// Fires after a hold: a shocker or the OWO Skin.
-    Hold,
+    /// Fires after a hold: a shocker or the OWO Skin. `wait`: seconds until it can fire again.
+    Hold { wait: u64 },
+    Shock { vibrate: bool, power: [f64; 2], time: [f64; 2], wait: u64 },
+    VoicePick { effects: Vec<String>, pick: usize, level: f64, on: bool, seconds: u64, left: u64 },
     /// Only in the app: a type the panel doesn't know.
     AppOnly
 }
@@ -191,13 +193,15 @@ pub enum ToApp {
     /// Starts Intiface Central.
     LaunchIntiface,
     /// A pinned tile pressed: toggled, a preset, a shock after its hold. `level` for a slider or toy
-    /// dragged to it, `pick` for the option picked from a `TileKind::Menu` or stepped to.
+    /// dragged to it or a chosen strength, `pick` for the option picked from a `TileKind::Menu` or stepped to.
     #[serde(rename_all = "camelCase")]
     Control {
         group_id: String,
         control_id: String,
         level: Option<f64>,
         #[serde(default)]
-        pick: Option<usize>
+        pick: Option<usize>,
+        #[serde(default)]
+        time: Option<f64>
     }
 }

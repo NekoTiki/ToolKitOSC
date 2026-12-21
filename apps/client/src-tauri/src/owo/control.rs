@@ -27,6 +27,10 @@ pub fn cooled(cooldowns: &mut HashMap<String, Instant>, id: &str, cooldown: Dura
     true
 }
 
+pub fn cooldown_left(app: &AppHandle, id: &str) -> u64 {
+    super::owo(app).cooldowns.lock().unwrap().get(id).map_or(0, |end| end.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64)
+}
+
 /// Runs a checked command on an OWO control. True when it was dropped during the cooldown: nothing
 /// to log, announce or show.
 pub fn run(app: &AppHandle, control: &Value, command: &Value) -> bool {

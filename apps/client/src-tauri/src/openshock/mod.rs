@@ -522,7 +522,7 @@ pub fn is_shocker(kind: &str) -> bool {
     matches!(kind, "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice")
 }
 
-fn bounds(range: Option<&Value>) -> (f64, f64) {
+pub fn bounds(range: Option<&Value>) -> (f64, f64) {
     let min = range.and_then(|r| r.get("min")).and_then(Value::as_f64).unwrap_or(0.0);
     let max = range.and_then(|r| r.get("max")).and_then(Value::as_f64).unwrap_or(min);
     (min, max.max(min))
@@ -538,6 +538,10 @@ fn roll(range: Option<&Value>) -> f64 {
 fn chosen(range: Option<&Value>, choice: Option<&Value>) -> f64 {
     let (min, max) = bounds(range);
     choice.and_then(Value::as_f64).filter(|value| value.is_finite()).map(|value| value.round().clamp(min, max)).unwrap_or_else(|| roll(range))
+}
+
+pub fn cooldown_left(app: &AppHandle, control_id: &str) -> u64 {
+    openshock(app).inner.lock().unwrap().cooldowns.get(control_id).map_or(0, |end| end.saturating_sub(now_ms()).div_ceil(1000))
 }
 
 /// Runs a Shocker control: checks its cooldown, picks the intensity and duration (rolled, fixed, or

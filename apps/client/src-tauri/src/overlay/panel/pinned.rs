@@ -11,6 +11,7 @@ use super::{overlay, store};
 use crate::server::limits::OFF_ID;
 use crate::state::AppState;
 use crate::types::{OscArg, OscMessage};
+use crate::voicefx::model::Effect;
 use crate::wrist::protocol::{Tile, TileKind};
 
 /// Shown when nothing is pinned on this avatar yet.
@@ -128,6 +129,17 @@ fn label(id: &str) -> String {
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
+fn number(value: &Value, key: &str) -> Option<f64> {
+    value.get(key).and_then(Value::as_f64)
+}
+
+fn voice_effects(control: &Value) -> Vec<Effect> {
+    let offered: Vec<Effect> = control.get("effects").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter_map(Effect::parse).collect();
+    let all = [Effect::Muffled, Effect::Underwater, Effect::Radio, Effect::SoftMute];
+    let kept: Vec<Effect> = all.into_iter().filter(|effect| offered.contains(effect)).collect();
+    if kept.is_empty() { vec![Effect::Muffled] } else { kept }
+}
+
 fn step(names: &[String], at: usize) -> TileKind {
     TileKind::Step { option: names.get(at).cloned().unwrap_or_default(), at, count: names.len() }
 }
@@ -145,8 +157,8 @@ fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
         }
         "voice-fx" if text(control, "kind") != Some("pick") => {
             let (on, left) = crate::voicefx::control_now(app, text(control, "id")?);
-            let effect = text(control, "effect").and_then(crate::voicefx::model::Effect::parse)?;
-            TileKind::Voice { effect: effect.label().to_owned(), on, timed: text(control, "kind") == Some("timed"), left }
+            let effect = text(control, "effect").and_then(Effect::parse)?;
+            TileKind::Voice { effect: effect.label().to_owned(), on: on.is_some(), timed: text(control, "kind") == Some("timed"), left }
         }
         "intiface-pattern" => {
             let patterns = patterns(control);
@@ -154,10 +166,29 @@ fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
             TileKind::Menu { current: patterns.iter().position(|(id, _)| *id == playing), options: patterns.into_iter().map(|(_, name)| name).collect() }
         }
         "bhaptics" => TileKind::Menu { options: std::iter::once("Buzz".to_owned()).chain(effects(control).iter().map(|effect| label(effect))).collect(), current: None },
+        "voice-fx" => {
+            let (on, left) = crate::voicefx::control_now(app, text(control, "id")?);
+            let effects = voice_effects(control);
+            let own = || (text(control, "effect").and_then(Effect::parse).unwrap_or(effects[0]), number(control, "level").unwrap_or(1.0));
+            let (effect, level) = on.unwrap_or_else(own);
+            TileKind::VoicePick {
+                pick: effects.iter().position(|offered| *offered == effect).unwrap_or(0),
+                effects: effects.iter().map(|effect| effect.label().to_owned()).collect(),
+                level,
+                on: on.is_some(),
+                seconds: number(control, "seconds").unwrap_or(1.0).max(1.0) as u64,
+                left
+            }
+        }
+        "open-shock-choice" => {
+            let range = |key: &str| <[f64; 2]>::from(crate::openshock::bounds(control.get(key)));
+            TileKind::Shock { vibrate: text(control, "mode") == Some("Vibrate"), power: range("intensity"), time: range("duration"), wait: crate::openshock::cooldown_left(app, text(control, "id")?) }
+        }
         "slider" => TileKind::Level { value: text(control, "inputAddress").and_then(|address| value(app, address)).unwrap_or(0.0) },
         "intiface-toy" => TileKind::Level { value: crate::controls::toy_level(text(control, "id")?) },
         "preset" | "button" => TileKind::Press,
-        "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" | "owo" => TileKind::Hold,
+        "open-shock-shocker" | "open-shock-fixed" => TileKind::Hold { wait: crate::openshock::cooldown_left(app, text(control, "id")?) },
+        "owo" => TileKind::Hold { wait: crate::owo::control::cooldown_left(app, text(control, "id")?) },
         _ => TileKind::AppOnly
     };
     let kind = expected(app, text(control, "id")?, control).unwrap_or(kind);
@@ -200,7 +231,7 @@ pub fn tiles(app: &AppHandle, ids: &[String]) -> (Vec<Tile>, bool) {
 
 /// A tile pressed on the panel: what a click on it in the app would do. `pick` is the option
 /// picked from a `TileKind::Menu` or stepped to.
-pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f64>, pick: Option<usize>) {
+pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f64>, pick: Option<usize>, time: Option<f64>) {
     let Some(control) = crate::setup::find_control(app, group_id, control_id) else {
         return;
     };
@@ -231,13 +262,25 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
         TileKind::Step { count, .. } if pick.is_some_and(|pick| pick < *count) => json!(pick),
         TileKind::Voice { on, timed, left, .. } if !timed || *left == 0 => json!(!on),
         TileKind::Level { .. } => json!(level.unwrap_or(0.0).clamp(0.0, 1.0)),
-        TileKind::Press | TileKind::Hold => Value::Null,
+        TileKind::Press | TileKind::Hold { .. } => Value::Null,
+        TileKind::Shock { .. } if level.is_some() && time.is_some() => Value::Null,
+        TileKind::VoicePick { on: true, left, .. } if *left == 0 => json!(false),
+        TileKind::VoicePick { on: false, effects, left, .. } if pick.is_some_and(|pick| pick < effects.len()) && (time.is_none() || *left == 0) => json!(true),
         // Opening the list happens on the panel; only a pick comes here.
-        TileKind::Menu { .. } | TileKind::Step { .. } | TileKind::Voice { .. } | TileKind::AppOnly => return
+        TileKind::Menu { .. } | TileKind::Step { .. } | TileKind::Voice { .. } | TileKind::VoicePick { .. } | TileKind::Shock { .. } | TileKind::AppOnly => return
     };
     let mut command = json!({ "type": kind, "groupId": group_id, "controlId": control_id });
     if !value.is_null() {
         command["value"] = value;
+    }
+    if matches!(tile.kind, TileKind::Shock { .. }) {
+        command["intensity"] = json!(level);
+        command["duration"] = json!(time);
+    }
+    if let (TileKind::VoicePick { .. }, Some(pick)) = (&tile.kind, pick) {
+        command["effect"] = json!(voice_effects(&control).get(pick));
+        command["level"] = json!(level.unwrap_or(1.0).clamp(0.0, 1.0));
+        command["timed"] = json!(time.is_some());
     }
     // The OWO Skin plays the control's first sensation on all its muscles.
     if kind == "owo" {
@@ -352,5 +395,11 @@ mod tests {
         assert_eq!(on(&["cap"]), Some(1));
         assert_eq!(on(&[]), Some(2));
         assert_eq!(on(&["hat", "cap"]), None);
+    }
+
+    #[test]
+    fn voice_effects_come_in_the_apps_order() {
+        assert_eq!(voice_effects(&json!({ "effects": ["radio", "gone", "muffled"] })), [Effect::Muffled, Effect::Radio]);
+        assert_eq!(voice_effects(&json!({})), [Effect::Muffled]);
     }
 }
