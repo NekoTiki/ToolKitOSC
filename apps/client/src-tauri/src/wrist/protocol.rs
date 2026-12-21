@@ -167,6 +167,8 @@ pub enum ToApp {
     Profile { id: Option<String> },
     /// Shows or hides the HUD.
     Hud { on: bool },
+    #[serde(rename_all = "camelCase")]
+    Panel { width_cm: Option<f32>, opacity: Option<f32> },
     /// Starts Intiface Central.
     LaunchIntiface,
     /// A pinned tile pressed: toggled, the next option, a preset, a shock after its hold. `level`

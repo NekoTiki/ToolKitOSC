@@ -1,0 +1,35 @@
+use egui::Ui;
+
+use super::Page;
+use crate::overlay::model::{PANEL_OPACITY, PANEL_WIDTH_CM};
+use crate::wrist::protocol::{State, ToApp};
+use crate::wrist::ui::theme::icon;
+use crate::wrist::ui::widgets;
+use crate::wrist::ui::Cx;
+
+#[derive(Default)]
+pub struct Overlay;
+
+impl Page for Overlay {
+    fn icon(&self) -> &'static str {
+        icon::OVERLAY
+    }
+
+    fn name(&self) -> &'static str {
+        "Overlay"
+    }
+
+    fn show(&mut self, ui: &mut Ui, state: &State, cx: &mut Cx) {
+        widgets::header(ui, cx, "Overlay", "", |_, _| {});
+        let on = state.hud.enabled;
+        if widgets::switch(ui, cx, "HUD", if on { "Shown in a corner of your view" } else { "Hidden" }, on) {
+            cx.actions.push(ToApp::Hud { on: !on });
+        }
+        if let Some(width_cm) = widgets::fader(ui, cx, "Panel size", state.panel.dock_width_cm, PANEL_WIDTH_CM, 1.0, |cm| format!("{cm:.0} cm")) {
+            cx.actions.push(ToApp::Panel { width_cm: Some(width_cm), opacity: None });
+        }
+        if let Some(opacity) = widgets::fader(ui, cx, "Panel opacity", state.panel.opacity, PANEL_OPACITY, 0.05, |share| format!("{:.0} %", share * 100.0)) {
+            cx.actions.push(ToApp::Panel { width_cm: None, opacity: Some(opacity) });
+        }
+    }
+}

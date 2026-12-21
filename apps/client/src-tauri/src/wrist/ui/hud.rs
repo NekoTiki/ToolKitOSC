@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::{Align, Align2, Color32, FontId, Layout, Pos2, Rect, Rounding, Sense, Stroke, Ui, UiBuilder, Vec2};
 
-use super::theme::{Theme, GAP, PILL, ROUND_BIG, SMALL};
+use super::theme::{Theme, GAP, PILL};
 use super::{widgets, Cx, Touch};
 use crate::addons::State as Status;
 use crate::overlay::model::Corner;
@@ -18,6 +18,8 @@ pub const HUD_SIZE: Vec2 = Vec2::new(320.0, 250.0);
 const SPACE: f32 = 6.0;
 const EDGE: f32 = 1.0;
 const TEXT: f32 = 14.0;
+const SMALL: f32 = 11.5;
+const ROUND: f32 = 14.0;
 const ROW: f32 = 34.0;
 const TOYS_ROW: f32 = 44.0;
 /// Inside a card.
@@ -156,8 +158,8 @@ fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, right: bool, alpha: f32
     let width = sizing.min_rect().width() + 2.0 * PAD.x;
     let left = if right { HUD_SIZE.x - EDGE - width } else { EDGE };
     let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, height));
-    ui.painter().rect_filled(rect, Rounding::same(ROUND_BIG), cx.theme.bg.gamma_multiply(alpha));
-    ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(ROUND_BIG), Stroke::new(1.0_f32, cx.theme.line.gamma_multiply(alpha)));
+    ui.painter().rect_filled(rect, Rounding::same(ROUND), cx.theme.bg.gamma_multiply(alpha));
+    ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(ROUND), Stroke::new(1.0_f32, cx.theme.line.gamma_multiply(alpha)));
     let mut inner = line(ui, rect.shrink2(PAD), UiBuilder::new());
     add(&mut inner, cx);
 }

@@ -7,7 +7,8 @@
 //! pressed and let go on them. Stop acts the moment it's poked (`pressed`).
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use egui::{Align, Align2, Color32, FontId, Layout, Pos2, Rect, Rounding, Sense, Ui, UiBuilder, Vec2};
+use egui::epaint::{tessellator::path, Mesh, RectShape, Vertex, WHITE_UV};
+use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, UiBuilder, Vec2};
 
 use super::theme::*;
 use super::Cx;
@@ -25,10 +26,58 @@ pub fn hovered(ui: &Ui, rect: Rect) -> bool {
 
 /// One line of text at `pos`, cut to `width` with an ellipsis. Returns where it went.
 pub fn text(ui: &Ui, pos: Pos2, anchor: Align2, text: &str, size: f32, color: Color32, width: f32) -> Rect {
-    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Truncate), width.max(0.0), FontId::proportional(size));
+    text_in(ui, pos, anchor, text, FontId::proportional(size), color, width)
+}
+
+pub fn bold(ui: &Ui, pos: Pos2, anchor: Align2, text: &str, size: f32, color: Color32, width: f32) -> Rect {
+    text_in(ui, pos, anchor, text, FontId::new(size, FontFamily::Name(BOLD.into())), color, width)
+}
+
+pub fn icon(ui: &Ui, center: Pos2, icon: &str, size: f32, color: Color32) {
+    text_in(ui, center, Align2::CENTER_CENTER, icon, FontId::new(size, FontFamily::Name(ICONS.into())), color, f32::INFINITY);
+}
+
+fn text_in(ui: &Ui, pos: Pos2, anchor: Align2, text: &str, font: FontId, color: Color32, width: f32) -> Rect {
+    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Truncate), width.max(0.0), font);
     let rect = anchor.anchor_size(pos, galley.size());
     ui.painter().galley(rect.min, galley, color);
     rect
+}
+
+pub fn bold_width(ui: &Ui, text: &str, size: f32) -> f32 {
+    egui::WidgetText::from(text).into_galley(ui, None, f32::INFINITY, FontId::new(size, FontFamily::Name(BOLD.into()))).size().x
+}
+
+pub fn pane(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
+    ui.painter().rect_filled(rect, Rounding::same(round), theme.bg);
+    let mut outline = Vec::new();
+    path::rounded_rectangle(&mut outline, rect.shrink(0.5), Rounding::same(round));
+    let [top, bottom] = theme.sheen;
+    let vertex = |pos: Pos2| Vertex { pos, uv: WHITE_UV, color: top.lerp_to_gamma(bottom, ((pos.y - rect.top()) / rect.height()).clamp(0.0, 1.0)) };
+    let mut mesh = Mesh::default();
+    mesh.vertices.push(vertex(rect.center() + Vec2::new(0.137, 0.271)));
+    mesh.vertices.extend(outline.iter().map(|pos| vertex(*pos)));
+    let count = outline.len() as u32;
+    (0..count).for_each(|i| mesh.add_triangle(0, 1 + i, 1 + (i + 1) % count));
+    ui.painter().add(Shape::mesh(mesh));
+    ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(round), Stroke::new(1.0_f32, theme.rim));
+}
+
+pub fn well(ui: &Ui, theme: &Theme, rect: Rect) {
+    ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.well);
+    ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(TILE_ROUND), Stroke::new(1.0_f32, theme.line));
+}
+
+pub fn lit(ui: &Ui, rect: Rect, round: f32, color: Color32) {
+    ui.painter().add(RectShape::filled(rect.expand(2.0), Rounding::same(round + 2.0), color.gamma_multiply(0.22)).with_blur_width(12.0));
+    ui.painter().rect_filled(rect, Rounding::same(round), color.gamma_multiply(0.24));
+    ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(round), Stroke::new(1.2_f32, color));
+}
+
+fn pressable(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
+    let fill = if hovered(ui, rect) { theme.raised.gamma_multiply(1.8) } else { theme.raised };
+    ui.painter().rect_filled(rect, Rounding::same(round), fill);
+    ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(round), Stroke::new(1.0_f32, theme.line.gamma_multiply(1.6)));
 }
 
 /// Takes the page's full width, `height` tall.
@@ -45,19 +94,29 @@ fn right_side(ui: &mut Ui, cx: &mut Cx, rect: Rect, add: impl FnOnce(&mut Ui, &m
     if used > 0.0 { used + GAP } else { 0.0 }
 }
 
-/// The page's title, with room on its right for a chip or a switch.
-pub fn header(ui: &mut Ui, cx: &mut Cx, title: &str, right: impl FnOnce(&mut Ui, &mut Cx)) {
+pub fn header(ui: &mut Ui, cx: &mut Cx, title: &str, sub: &str, right: impl FnOnce(&mut Ui, &mut Cx)) {
     let rect = take(ui, ui.available_width(), HEADER_HEIGHT);
     let used = right_side(ui, cx, rect, right);
-    text(ui, rect.left_center(), Align2::LEFT_CENTER, title, TITLE, cx.theme.fg, rect.width() - used);
+    titles(ui, cx, rect, title, sub, used);
 }
 
-/// A small pill of `color`, at most `width` wide.
-pub fn chip(ui: &mut Ui, label: &str, color: Color32, width: f32) {
-    let galley = egui::WidgetText::from(label).into_galley(ui, Some(egui::TextWrapMode::Truncate), width - 18.0, FontId::proportional(11.5));
-    let rect = take(ui, galley.size().x + 18.0, galley.size().y + 6.0);
-    ui.painter().rect_filled(rect, Rounding::same(PILL), color.gamma_multiply(0.18));
-    ui.painter().galley(rect.min + Vec2::new(9.0, 3.0), galley, color);
+pub fn back_header(ui: &mut Ui, cx: &mut Cx, title: &str, sub: &str) -> bool {
+    let rect = take(ui, ui.available_width(), HEADER_HEIGHT);
+    let back = Rect::from_min_size(rect.min, Vec2::splat(HEADER_HEIGHT));
+    pressable(ui, cx.theme, back, BUTTON_ROUND);
+    icon(ui, back.center(), icon::BACK, 22.0, cx.theme.fg);
+    cx.mark("Back", back);
+    titles(ui, cx, rect.with_min_x(back.right() + 12.0), title, sub, 0.0);
+    cx.clicked(back)
+}
+
+fn titles(ui: &Ui, cx: &Cx, rect: Rect, title: &str, sub: &str, used: f32) {
+    let width = rect.width() - used;
+    let at = bold(ui, rect.left_center(), Align2::LEFT_CENTER, title, TITLE, cx.theme.fg, width);
+    let left = at.width() + 10.0;
+    if width - left > 24.0 {
+        text(ui, Pos2::new(rect.left() + left, at.bottom() - 4.0), Align2::LEFT_BOTTOM, sub, 13.0, cx.theme.muted, width - left);
+    }
 }
 
 /// Small muted text in the layout, as wide as it is, like "8 s".
@@ -73,27 +132,31 @@ pub fn empty(ui: &mut Ui, cx: &mut Cx, label: &str) {
     text(ui, rect.left_center(), Align2::LEFT_CENTER, label, TEXT, cx.theme.muted, rect.width());
 }
 
-/// A row with a title, a muted line under it, and `right` on its right.
-pub fn row(ui: &mut Ui, cx: &mut Cx, title: &str, sub: &str, right: impl FnOnce(&mut Ui, &mut Cx)) {
-    dot_row(ui, cx, None, title, sub, right);
+/// A row with a title, a muted line under it, `right` on its right, and a dot of `dot`'s color on its left, like an add-on's status.
+pub fn dot_row(ui: &mut Ui, cx: &mut Cx, dot: Color32, title: &str, sub: &str, right: impl FnOnce(&mut Ui, &mut Cx)) {
+    let rect = take(ui, ui.available_width(), ROW_HEIGHT);
+    row_in(ui, cx, rect, 32.0, title, sub, right);
+    ui.painter().circle_filled(rect.left_center() + Vec2::new(17.0, 0.0), 4.5, dot);
 }
 
-/// A `row` with a dot of `dot`'s color on its left, like an add-on's status.
-pub fn dot_row(ui: &mut Ui, cx: &mut Cx, dot: Option<Color32>, title: &str, sub: &str, right: impl FnOnce(&mut Ui, &mut Cx)) {
+pub fn initial_row(ui: &mut Ui, cx: &mut Cx, title: &str, sub: &str, right: impl FnOnce(&mut Ui, &mut Cx)) {
+    const COLORS: [[u8; 3]; 6] = [[0x9d, 0xe9, 0xd8], [0xc4, 0xc2, 0xff], [0xff, 0xcf, 0xa0], [0xff, 0xbd, 0xd9], [0xff, 0xec, 0xa1], [0xa9, 0xdc, 0xff]];
     let rect = take(ui, ui.available_width(), ROW_HEIGHT);
+    row_in(ui, cx, rect, 58.0, title, sub, right);
+    let [r, g, b] = COLORS[title.bytes().map(usize::from).sum::<usize>() % COLORS.len()];
+    let center = rect.left_center() + Vec2::new(30.0, 0.0);
+    ui.painter().circle_filled(center, 18.0, Color32::from_rgb(r, g, b));
+    let initial: String = title.chars().find(|c| c.is_alphanumeric()).into_iter().flat_map(char::to_uppercase).collect();
+    bold(ui, center, Align2::CENTER_CENTER, &initial, 16.0, Color32::from_rgb(16, 22, 36), 36.0);
+}
+
+pub fn row_in(ui: &mut Ui, cx: &mut Cx, rect: Rect, indent: f32, title: &str, sub: &str, right: impl FnOnce(&mut Ui, &mut Cx)) {
     cx.mark(title, rect);
-    ui.painter().rect_filled(rect, Rounding::same(ROUND), cx.theme.well);
-    let indent = match dot {
-        Some(color) => {
-            ui.painter().circle_filled(rect.left_center() + Vec2::new(14.0, 0.0), 4.0, color);
-            24.0
-        }
-        None => 10.0
-    };
-    let used = right_side(ui, cx, rect.shrink2(Vec2::new(10.0, 6.0)), right);
-    let width = rect.width() - indent - 10.0 - used;
-    text(ui, rect.left_top() + Vec2::new(indent, 7.0), Align2::LEFT_TOP, title, TEXT, cx.theme.fg, width);
-    text(ui, rect.left_top() + Vec2::new(indent, 24.0), Align2::LEFT_TOP, sub, SMALL, cx.theme.muted, width);
+    well(ui, cx.theme, rect);
+    let used = right_side(ui, cx, rect.shrink2(Vec2::new(14.0, 6.0)), right);
+    let width = rect.width() - indent - 14.0 - used;
+    bold(ui, rect.left_center() + Vec2::new(indent, 1.0), Align2::LEFT_BOTTOM, title, TEXT, cx.theme.fg, width);
+    text(ui, rect.left_center() + Vec2::new(indent, 3.0), Align2::LEFT_TOP, sub, SMALL, cx.theme.muted, width);
 }
 
 /// A one-line row, highlighted when `on`, with muted text on its right. Returns whether it was
@@ -101,54 +164,83 @@ pub fn dot_row(ui: &mut Ui, cx: &mut Cx, dot: Option<Color32>, title: &str, sub:
 pub fn line(ui: &mut Ui, cx: &mut Cx, label: &str, right: &str, on: bool) -> bool {
     let theme = cx.theme;
     let rect = take(ui, ui.available_width(), LINE_HEIGHT);
-    let fill = if on { theme.primary.gamma_multiply(0.3) } else { theme.well };
-    ui.painter().rect_filled(rect, Rounding::same(ROUND), fill);
-    let used = if right.is_empty() { 0.0 } else { text(ui, rect.right_center() - Vec2::new(10.0, 0.0), Align2::RIGHT_CENTER, right, SMALL, theme.muted, 80.0).width() + GAP };
-    text(ui, rect.left_center() + Vec2::new(10.0, 0.0), Align2::LEFT_CENTER, label, TEXT, theme.fg, rect.width() - 20.0 - used);
-    cx.mark(label, rect);
-    cx.clicked(rect)
-}
-
-/// Big numbers side by side, each with a muted line under it.
-pub fn stats(ui: &mut Ui, cx: &mut Cx, stats: &[(String, String)]) {
-    let rect = take(ui, ui.available_width(), STAT_HEIGHT);
-    let width = (rect.width() - GAP * (stats.len() as f32 - 1.0)) / stats.len() as f32;
-    for (i, (big, small)) in stats.iter().enumerate() {
-        let stat = Rect::from_min_size(rect.min + Vec2::new(i as f32 * (width + GAP), 0.0), Vec2::new(width, rect.height()));
-        ui.painter().rect_filled(stat, Rounding::same(ROUND_BIG), cx.theme.well);
-        text(ui, stat.left_top() + Vec2::new(12.0, 8.0), Align2::LEFT_TOP, big, BIG, cx.theme.fg, width - 24.0);
-        text(ui, stat.left_top() + Vec2::new(12.0, 40.0), Align2::LEFT_TOP, small, SMALL, cx.theme.muted, width - 18.0);
+    if on {
+        lit(ui, rect, TILE_ROUND, theme.primary);
+    } else {
+        well(ui, theme, rect);
     }
-}
-
-pub fn button(ui: &mut Ui, cx: &mut Cx, label: &str, size: Vec2) -> bool {
-    let rect = take(ui, size.x, size.y);
-    let fill = cx.theme.well.gamma_multiply(1.6);
-    let fill = if hovered(ui, rect) { fill.gamma_multiply(1.25) } else { fill };
-    ui.painter().rect_filled(rect, Rounding::same(PILL), fill);
-    text(ui, rect.center(), Align2::CENTER_CENTER, label, 12.5, cx.theme.fg, rect.width());
+    let used = if right.is_empty() { 0.0 } else { text(ui, rect.right_center() - Vec2::new(14.0, 0.0), Align2::RIGHT_CENTER, right, SMALL, theme.muted, 90.0).width() + GAP };
+    text(ui, rect.left_center() + Vec2::new(14.0, 0.0), Align2::LEFT_CENTER, label, TEXT, theme.fg, rect.width() - 28.0 - used);
     cx.mark(label, rect);
     cx.clicked(rect)
 }
 
-/// A pill of choices, `width` wide; returns the one pressed.
-pub fn segmented(ui: &mut Ui, cx: &mut Cx, labels: &[&str], on: usize, width: f32) -> Option<usize> {
-    let theme = cx.theme;
+const BUTTON_ROUND: f32 = 14.0;
+
+pub fn button(ui: &mut Ui, cx: &mut Cx, label: &str, width: f32) -> bool {
     let rect = take(ui, width, HEADER_HEIGHT);
-    ui.painter().rect_filled(rect, Rounding::same(PILL), theme.well);
-    let part_width = rect.width() / labels.len() as f32;
-    let mut picked = None;
-    for (i, label) in labels.iter().enumerate() {
-        let part = Rect::from_min_size(rect.min + Vec2::new(i as f32 * part_width, 0.0), Vec2::new(part_width, rect.height())).shrink(3.0);
-        if i == on {
-            ui.painter().rect_filled(part, Rounding::same(PILL), theme.primary.gamma_multiply(0.35));
+    pressable(ui, cx.theme, rect, BUTTON_ROUND);
+    text(ui, rect.center(), Align2::CENTER_CENTER, label, 14.0, cx.theme.fg, rect.width() - 12.0);
+    cx.mark(label, rect);
+    cx.clicked(rect)
+}
+
+pub fn icon_button(ui: &mut Ui, cx: &mut Cx, name: &str, symbol: &str, label: &str, max: f32) -> bool {
+    let galley = egui::WidgetText::from(label).into_galley(ui, Some(egui::TextWrapMode::Truncate), max, FontId::proportional(14.0));
+    let width = if label.is_empty() { HEADER_HEIGHT } else { galley.size().x + 50.0 };
+    let rect = take(ui, width, HEADER_HEIGHT);
+    pressable(ui, cx.theme, rect, BUTTON_ROUND);
+    icon(ui, rect.left_center() + Vec2::new(21.0, 0.0), symbol, 20.0, cx.theme.fg);
+    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center() + Vec2::new(38.0, 0.0), galley.size()).min, galley, cx.theme.fg);
+    cx.mark(name, rect);
+    cx.clicked(rect)
+}
+
+pub fn switch(ui: &mut Ui, cx: &mut Cx, title: &str, sub: &str, on: bool) -> bool {
+    let rect = take(ui, ui.available_width(), ROW_HEIGHT);
+    let theme = cx.theme;
+    row_in(ui, cx, rect, 14.0, title, sub, |ui, _| {
+        let track = take(ui, 58.0, 32.0);
+        let (fill, knob) = if on { (theme.primary.gamma_multiply(0.75), track.right() - 16.0) } else { (theme.raised, track.left() + 16.0) };
+        ui.painter().rect_filled(track, Rounding::same(PILL), fill);
+        ui.painter().circle_filled(Pos2::new(knob, track.center().y), 12.0, Color32::WHITE);
+    });
+    cx.clicked(rect)
+}
+
+pub const TRACK_END: f32 = 24.0;
+
+pub fn track_level(rect: Rect, x: f32) -> f64 {
+    f64::from(((x - rect.left() - TRACK_END) / (rect.width() - 2.0 * TRACK_END)).clamp(0.0, 1.0))
+}
+
+pub fn track(ui: &Ui, cx: &Cx, rect: Rect, y: f32, level: f64) {
+    let (left, right) = (rect.left() + TRACK_END, rect.right() - TRACK_END);
+    let x = left + (right - left) * level.clamp(0.0, 1.0) as f32;
+    let line = |from: f32, to: f32| Rect::from_min_max(Pos2::new(from, y - 5.0), Pos2::new(to, y + 5.0));
+    ui.painter().rect_filled(line(left - 10.0, right + 10.0), Rounding::same(PILL), Color32::from_black_alpha(110));
+    ui.painter().rect_filled(line(left - 10.0, x), Rounding::same(PILL), cx.theme.secondary);
+    ui.painter().circle_filled(Pos2::new(x, y), 11.0, Color32::WHITE);
+}
+
+pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::RangeInclusive<f32>, step: f32, show: impl Fn(f32) -> String) -> Option<f32> {
+    let rect = take(ui, ui.available_width(), FADER_HEIGHT);
+    let (least, most) = (*range.start(), *range.end());
+    let at = |level: f64| ((least + (most - least) * level as f32) / step).round() * step;
+    let held = cx.held(ui, rect, false).map(|pos| track_level(rect, pos.x));
+    let picked = match held {
+        Some(level) => {
+            cx.drag(name, level, 0.0);
+            None
         }
-        text(ui, part.center(), Align2::CENTER_CENTER, label, 11.5, if i == on { theme.fg } else { theme.muted }, part.width());
-        cx.mark(label, part);
-        if cx.clicked(part) {
-            picked = Some(i);
-        }
-    }
+        None => cx.dropped(name).map(at)
+    };
+    let shown = held.map(at).or(picked).unwrap_or(value);
+    well(ui, cx.theme, rect);
+    text(ui, rect.left_top() + Vec2::new(14.0, 10.0), Align2::LEFT_TOP, name, TEXT, cx.theme.fg, rect.width() - 120.0);
+    bold(ui, rect.right_top() + Vec2::new(-14.0, 10.0), Align2::RIGHT_TOP, &show(shown), TEXT, cx.theme.fg, 100.0);
+    track(ui, cx, rect, rect.bottom() - 22.0, f64::from((shown - least) / (most - least)));
+    cx.mark(name, rect);
     picked
 }
 
@@ -158,25 +250,6 @@ pub fn bar(ui: &Ui, cx: &Cx, rect: Rect, level: f64, color: Color32) {
     let mut fill = rect;
     fill.set_width(rect.width() * level.clamp(0.0, 1.0) as f32);
     ui.painter().rect_filled(fill, Rounding::same(PILL), color);
-}
-
-/// One row per item, `height` tall, until the page runs out of room; the last one that fits then
-/// says how many more there are.
-pub fn list<T>(ui: &mut Ui, cx: &mut Cx, items: &[T], height: f32, empty_label: &str, mut each: impl FnMut(&mut Ui, &mut Cx, &T)) {
-    if items.is_empty() {
-        return empty(ui, cx, empty_label);
-    }
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.y = LIST_GAP;
-        for (i, item) in items.iter().enumerate() {
-            let left = items.len() - i;
-            if left > 1 && ui.available_height() < height + LIST_GAP + 16.0 {
-                note(ui, cx, &format!("+{left} more"));
-                break;
-            }
-            each(ui, cx, item);
-        }
-    });
 }
 
 /// Where a `scroll_list` is, kept by its page across frames.
@@ -220,7 +293,7 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
     // Clamped every frame: the list may have got shorter.
     scroll.offset = scroll.offset.clamp(0.0, max);
 
-    let bar = if max > 0.0 { 8.0 } else { 0.0 };
+    let bar = if max > 0.0 { 12.0 } else { 0.0 };
     let rows = Rect::from_min_size(area.min - Vec2::new(0.0, scroll.offset), Vec2::new(area.width() - bar, content));
     let mut list = ui.new_child(UiBuilder::new().max_rect(rows).layout(Layout::top_down(Align::Min)));
     list.set_clip_rect(area.expand(2.0).intersect(ui.clip_rect()));
@@ -229,10 +302,10 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
         each(&mut list, cx, item);
     }
     if max > 0.0 {
-        let track = Rect::from_min_max(Pos2::new(area.right() - 3.0, area.top()), area.right_bottom());
+        let track = Rect::from_min_max(Pos2::new(area.right() - 4.0, area.top()), area.right_bottom());
         let thumb = (area.height() * area.height() / content).max(16.0);
         let top = track.top() + (track.height() - thumb) * scroll.offset / max;
-        ui.painter().rect_filled(track, Rounding::same(PILL), cx.theme.well);
+        ui.painter().rect_filled(track, Rounding::same(PILL), cx.theme.line);
         ui.painter().rect_filled(Rect::from_min_size(Pos2::new(track.left(), top), Vec2::new(track.width(), thumb)), Rounding::same(PILL), cx.theme.muted);
     }
 }

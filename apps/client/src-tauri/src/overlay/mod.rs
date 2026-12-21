@@ -193,6 +193,24 @@ pub fn set_hud(app: &AppHandle, on: bool) {
     }
 }
 
+pub fn set_panel(app: &AppHandle, width_cm: Option<f32>, opacity: Option<f32>) {
+    let within = |value: f32, range: std::ops::RangeInclusive<f32>| value.clamp(*range.start(), *range.end());
+    let changed = store::with(app, |settings| {
+        let before = settings.panel.clone();
+        if let Some(width) = width_cm {
+            settings.panel.dock_width_cm = within(width, model::PANEL_WIDTH_CM);
+        }
+        if let Some(opacity) = opacity {
+            settings.panel.opacity = within(opacity, model::PANEL_OPACITY);
+        }
+        let changed = settings.panel != before;
+        (changed, changed)
+    });
+    if changed {
+        settings_changed(app);
+    }
+}
+
 /// The settings changed: the panel gets them, and may start again after crashing.
 fn settings_changed(app: &AppHandle) {
     overlay(app).panel.lock().unwrap().gave_up = false;

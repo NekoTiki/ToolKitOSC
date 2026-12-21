@@ -6,7 +6,7 @@ import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { useAddons } from '@renderer/composables/useAddons'
 import type { OverlayCorner, OverlayHud, OverlayNotify, OverlaySettings, OverlayStatus, OverlayTarget } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 // Settings > VR overlay, in three tabs: the panel on your wrist in SteamVR, the HUD in a corner of
 // your view, and toasts in XSOverlay or OVR Toolkit when viewers do something. Only you see them,
@@ -112,11 +112,18 @@ const change = (edit: (settings: OverlaySettings) => void): void => {
   edit(settings.value)
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
+    saveTimer = undefined
     void api.overlaySave(JSON.parse(JSON.stringify(settings.value))).catch((error) =>
       toast.add({ title: 'Could not save the VR overlay settings', description: String(error), color: 'error' })
     )
   }, 250)
 }
+
+const unlisten = api.onOverlaySettings((value) => {
+  if (saveTimer === undefined) settings.value = value
+})
+
+onBeforeUnmount(() => void unlisten.then((stop) => stop()))
 
 const sendTest = (): void => {
   api.overlayTestToast().catch((error) => toast.add({ title: 'Could not send a test toast', description: String(error), color: 'error' }))
@@ -151,7 +158,7 @@ const sendTest = (): void => {
         <USwitch
           :model-value="settings.panel.enabled"
           label="Show ToolKitOSC on your wrist"
-          description="While SteamVR runs. Turn the back of your hand toward you to see it, then poke it with your other hand's finger or point at it and pull the trigger. Stop is always at the bottom right."
+          description="While SteamVR runs. Turn the back of your hand toward you to see it, then poke it with your other hand's finger or point at it and pull the trigger. Stop is always on the right, under the page."
           @update:model-value="change((s) => (s.panel.enabled = !!$event))"
         />
         <template v-if="settings.panel.enabled">
@@ -165,15 +172,15 @@ const sendTest = (): void => {
               @update:model-value="(hand) => change((s) => (s.panel.hand = hand))"
             />
           </div>
-          <UFormField :label="`Size · ${settings.panel.widthCm} cm`">
+          <UFormField :label="`Size · ${settings.panel.dockWidthCm} cm`">
             <USlider
-              :model-value="settings.panel.widthCm"
-              :min="10"
-              :max="30"
+              :model-value="settings.panel.dockWidthCm"
+              :min="15"
+              :max="45"
               :step="1"
               size="lg"
               aria-label="Size"
-              @update:model-value="change((s) => (s.panel.widthCm = slider($event, 16)))"
+              @update:model-value="change((s) => (s.panel.dockWidthCm = slider($event, 24)))"
             />
           </UFormField>
           <UFormField :label="`Opacity · ${Math.round(settings.panel.opacity * 100)} %`">
@@ -212,7 +219,7 @@ const sendTest = (): void => {
     >
       <FormSection
         title="HUD"
-        description="A small display in a corner of your view. Nothing on it is pressed, so it never gets in your way. Avatar parameter TKOSC/Hud (bool) and the wrist panel's Home page show or hide it too."
+        description="A small display in a corner of your view. Nothing on it is pressed, so it never gets in your way. Avatar parameter TKOSC/Hud (bool) and the wrist panel's Overlay page show or hide it too."
       >
         <template
           v-if="hudStatus"

@@ -1,7 +1,7 @@
-//! What the panel shows, in egui: two cards, the current page on top and the bar under it, with a
-//! button per page and Stop. Once everything is stopped, the whole bar is the button that resumes,
-//! after a hold. Pages (see `pages`) stack the shared widgets (see `widgets`) with egui's layout;
-//! colors and sizes come from `theme`.
+//! What the panel shows, in egui: three panes, the current page on top, the bar under it with a
+//! button per page and Stop, then the strip. Once everything is stopped, the whole bar is the
+//! button that resumes, after a hold. Pages (see `pages`) stack the shared widgets (see `widgets`)
+//! with egui's layout; colors and sizes come from `theme`.
 mod hud;
 mod pages;
 pub mod theme;
@@ -14,12 +14,10 @@ use egui::{Align, Align2, Layout, Pos2, Rect, Rounding, Stroke, UiBuilder, Vec2}
 use super::protocol::{State, ToApp};
 pub use hud::{Hud, HUD_SIZE};
 pub use theme::SIZE;
-use theme::{Theme, BAR_GAP, BAR_HEIGHT, CARD, GAP, MARGIN};
+use theme::{Theme, BAR_HEIGHT, GAP, MARGIN, PANE, PANE_ROUND, SPACE, STRIP_HEIGHT, TEXT, TILE_ROUND};
 
 /// Resume takes a hold, so a stray poke can't undo a Stop.
 const RESUME_HOLD: Duration = Duration::from_millis(1500);
-/// The cards' corners.
-const CARD_ROUND: f32 = 22.0;
 
 /// What a page gets besides the state: the theme, and where it puts what was pressed.
 pub struct Cx<'a> {
@@ -79,6 +77,13 @@ impl Cx<'_> {
             self.touch.dragging = Some((key.to_owned(), level));
         }
         moved
+    }
+
+    pub fn dropped(&mut self, key: &str) -> Option<f64> {
+        if self.touch.dragging.as_ref().is_some_and(|(dragged, _)| dragged == key) {
+            return self.touch.dragging.take().map(|(_, level)| level);
+        }
+        None
     }
 
     /// Clicked this frame on `rect`: pressed and let go on it, with no scroll in between.
@@ -146,6 +151,13 @@ impl View for Hud {
     }
 }
 
+pub fn context() -> egui::Context {
+    let ctx = egui::Context::default();
+    ctx.set_fonts(theme::fonts());
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    ctx
+}
+
 pub struct Panel {
     state: State,
     theme: Theme,
@@ -191,11 +203,12 @@ impl Panel {
         });
         let mut cx = Cx { theme, actions: Vec::new(), again: false, touch };
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
-            let card = Rect::from_min_size(Pos2::ZERO, CARD);
-            let bar_card = Rect::from_min_size(Pos2::new(0.0, CARD.y + BAR_GAP), Vec2::new(CARD.x, BAR_HEIGHT));
-            for rect in [card, bar_card] {
-                ui.painter().rect_filled(rect, Rounding::same(CARD_ROUND), theme.bg);
-                ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(CARD_ROUND), Stroke::new(1.0_f32, theme.line));
+            let below = |above: Rect, height: f32| Rect::from_min_size(above.left_bottom() + Vec2::new(0.0, SPACE), Vec2::new(PANE.x, height));
+            let card = Rect::from_min_size(Pos2::ZERO, PANE);
+            let bar_card = below(card, BAR_HEIGHT);
+            let strip_card = below(bar_card, STRIP_HEIGHT);
+            for rect in [card, bar_card, strip_card] {
+                widgets::pane(ui, theme, rect, PANE_ROUND);
             }
             if state.paused {
                 resume(ui, &mut cx, bar_card);
@@ -203,10 +216,11 @@ impl Panel {
                 pages[*page].leave();
                 *page = picked;
             }
-            let main = card.shrink2(Vec2::new(14.0, MARGIN));
+            strip(ui, &mut cx, strip_card, state);
+            let main = card.shrink(MARGIN);
             let mut ui = ui.new_child(UiBuilder::new().max_rect(main).layout(Layout::top_down(Align::Min)));
             // A little past the page, so the outlines on its edges aren't cut in half.
-            ui.set_clip_rect(main.expand(2.0));
+            ui.set_clip_rect(main.expand(10.0));
             ui.spacing_mut().item_spacing = Vec2::splat(GAP);
             pages[*page].show(&mut ui, state, &mut cx);
             // Nothing held any more: a hold or a drag ends.
@@ -225,28 +239,32 @@ impl Panel {
 fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], current: usize) -> Option<usize> {
     let theme = cx.theme;
     let inner = card.shrink(8.0);
-    let stop = Rect::from_min_max(Pos2::new(inner.right() - 110.0, inner.top()), inner.max);
-    let width = (stop.left() - 16.0 - inner.left() - 6.0 * (pages.len() as f32 - 1.0)) / pages.len() as f32;
+    let stop = inner.with_min_x(inner.right() - 100.0);
     let mut picked = None;
+    let mut left = inner.left();
     for (i, page) in pages.iter().enumerate() {
-        let rect = Rect::from_min_size(inner.min + Vec2::new(i as f32 * (width + 6.0), 0.0), Vec2::new(width, inner.height()));
         let on = i == current;
+        let width = if on { widgets::bold_width(ui, page.name(), TEXT) + 62.0 } else { inner.height() };
+        let rect = Rect::from_min_size(Pos2::new(left, inner.top()), Vec2::new(width, inner.height()));
+        left = rect.right() + 4.0;
         if on {
-            ui.painter().rect_filled(rect, Rounding::same(14.0), theme.primary.gamma_multiply(0.28));
-            ui.painter().rect_stroke(rect, Rounding::same(14.0), Stroke::new(1.5_f32, theme.primary));
+            widgets::lit(ui, rect, TILE_ROUND, theme.primary);
+            widgets::bold(ui, rect.left_center() + Vec2::new(44.0, 0.0), Align2::LEFT_CENTER, page.name(), TEXT, theme.fg, f32::INFINITY);
         } else if widgets::hovered(ui, rect) {
-            ui.painter().rect_filled(rect, Rounding::same(14.0), theme.well);
+            ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.raised);
         }
-        widgets::text(ui, rect.center(), Align2::CENTER_CENTER, page.icon(), 20.0, if on { theme.fg } else { theme.muted }, f32::INFINITY);
+        widgets::icon(ui, rect.left_center() + Vec2::new(26.0, 0.0), page.icon(), 22.0, if on { theme.fg } else { theme.muted });
         cx.mark(page.name(), rect);
         if cx.clicked(rect) {
             picked = Some(i);
         }
     }
 
-    let fill = if widgets::hovered(ui, stop) { theme.stop.gamma_multiply(1.2) } else { theme.stop };
-    ui.painter().rect_filled(stop, Rounding::same(16.0), fill);
-    widgets::text(ui, stop.center(), Align2::CENTER_CENTER, "STOP", 15.0, egui::Color32::WHITE, f32::INFINITY);
+    let fill = theme.stop.gamma_multiply(if widgets::hovered(ui, stop) { 0.6 } else { 0.38 });
+    ui.painter().rect_filled(stop, Rounding::same(TILE_ROUND), fill);
+    ui.painter().rect_stroke(stop.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, theme.stop));
+    ui.painter().rect_filled(Rect::from_center_size(stop.left_center() + Vec2::new(27.0, 0.0), Vec2::splat(14.0)), Rounding::same(3.5), theme.fg);
+    widgets::bold(ui, stop.left_center() + Vec2::new(44.0, 0.0), Align2::LEFT_CENTER, "Stop", 16.0, theme.fg, f32::INFINITY);
     cx.mark("STOP", stop);
     if widgets::pressed(ui, stop) {
         cx.actions.push(ToApp::Stop);
@@ -254,6 +272,25 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
         cx.forget_press();
     }
     picked
+}
+
+fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
+    let theme = cx.theme;
+    let inner = card.shrink(8.0);
+    let (label, color) = if state.paused { ("Stopped", theme.stop) } else { ("Sharing", theme.ok) };
+    let watching = state.home.watching.to_string();
+    let (label_width, count_width) = (widgets::bold_width(ui, label, 14.0), widgets::bold_width(ui, &watching, 16.0));
+    let pill = inner.with_max_x(inner.left() + 34.0 + label_width + 8.0 + count_width + 18.0);
+    ui.painter().rect_filled(pill, Rounding::same(TILE_ROUND), color.gamma_multiply(0.16));
+    ui.painter().rect_stroke(pill.shrink(0.5), Rounding::same(TILE_ROUND), Stroke::new(1.0_f32, color.gamma_multiply(0.6)));
+    ui.painter().circle_filled(pill.left_center() + Vec2::new(20.0, 0.0), 4.5, color);
+    widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
+    widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
+    let last = inner.with_min_x(pill.right() + 14.0).with_max_x(inner.right() - 8.0);
+    if let Some(entry) = state.activity.first() {
+        let ago = widgets::text(ui, last.right_center(), Align2::RIGHT_CENTER, &widgets::ago(entry.at), theme::SMALL, theme.muted, 60.0);
+        widgets::text(ui, last.left_center(), Align2::LEFT_CENTER, &widgets::entry_text(entry), 13.5, theme.muted, ago.left() - last.left() - 10.0);
+    }
 }
 
 /// The bar once everything is stopped: all of it is the button that resumes, filling up while
@@ -265,13 +302,13 @@ fn resume(ui: &egui::Ui, cx: &mut Cx, card: Rect) {
     if done {
         cx.actions.push(ToApp::Resume);
     }
-    ui.painter().rect_filled(card, Rounding::same(CARD_ROUND), theme.stop.gamma_multiply(0.16));
+    ui.painter().rect_filled(card, Rounding::same(PANE_ROUND), theme.stop.gamma_multiply(0.16));
     let mut fill = card;
     fill.set_width(card.width() * progress);
-    ui.painter().with_clip_rect(fill).rect_filled(card, Rounding::same(CARD_ROUND), theme.ok.gamma_multiply(0.45));
-    ui.painter().rect_stroke(card.shrink(0.75), Rounding::same(CARD_ROUND), Stroke::new(1.5_f32, if held { theme.ok } else { theme.stop }));
-    widgets::text(ui, card.center() - Vec2::new(0.0, 9.0), Align2::CENTER_CENTER, "■  STOPPED · hold to resume", 15.0, theme.fg, card.width() - 24.0);
-    widgets::text(ui, card.center() + Vec2::new(0.0, 12.0), Align2::CENTER_CENTER, "Viewers can't use your controls", 11.0, theme.muted, card.width() - 24.0);
+    ui.painter().with_clip_rect(fill).rect_filled(card, Rounding::same(PANE_ROUND), theme.ok.gamma_multiply(0.45));
+    ui.painter().rect_stroke(card.shrink(0.75), Rounding::same(PANE_ROUND), Stroke::new(1.5_f32, if held { theme.ok } else { theme.stop }));
+    widgets::text(ui, card.center() - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, "Stopped · hold to resume", 17.0, theme.fg, card.width() - 24.0);
+    widgets::text(ui, card.center() + Vec2::new(0.0, 13.0), Align2::CENTER_CENTER, "Viewers can't use your controls", 12.5, theme.muted, card.width() - 24.0);
     cx.mark("Resume", card);
 }
 
@@ -330,15 +367,15 @@ mod tests {
 
     #[test]
     fn stop_fires_on_the_first_poke() {
-        let ctx = egui::Context::default();
+        let ctx = context();
         let mut panel = Panel::default();
         assert_eq!(press(&ctx, &mut panel, "STOP"), vec![ToApp::Stop]);
     }
 
     #[test]
     fn launch_starts_intiface_from_its_row() {
-        let ctx = egui::Context::default();
-        let mut panel = on_page("Add-ons");
+        let ctx = context();
+        let mut panel = on_page("Devices");
         let intiface = |launch| crate::wrist::protocol::AddonRow { name: "Intiface".into(), state: crate::addons::State::Warn, status: "Intiface Central isn't running".into(), level: None, launch };
         panel.state.addons = vec![intiface(false)];
         frame(&ctx, &mut panel, Vec::new());
@@ -348,18 +385,48 @@ mod tests {
     }
 
     #[test]
-    fn home_shows_and_hides_the_hud() {
-        let ctx = egui::Context::default();
-        let mut panel = Panel::default();
-        assert_eq!(press(&ctx, &mut panel, "Show HUD"), vec![ToApp::Hud { on: true }]);
+    fn the_overlay_page_shows_and_hides_the_hud() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        assert_eq!(press(&ctx, &mut panel, "HUD"), vec![ToApp::Hud { on: true }]);
         panel.state.hud.enabled = true;
-        assert_eq!(press(&ctx, &mut panel, "Hide HUD"), vec![ToApp::Hud { on: false }]);
+        assert_eq!(press(&ctx, &mut panel, "HUD"), vec![ToApp::Hud { on: false }]);
+    }
+
+    #[test]
+    fn the_panel_size_goes_out_once_its_let_go() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        let fader = find(&ctx, &mut panel, "Panel size");
+        assert!(press_down(&ctx, &mut panel, fader.center()).is_empty());
+        let end = fader.right_center() - Vec2::new(2.0, 0.0);
+        assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(end)]).is_empty(), "nothing while it's dragged");
+        assert_eq!(frame(&ctx, &mut panel, vec![button(end, false)]), vec![ToApp::Panel { width_cm: Some(45.0), opacity: None }]);
+        assert!(frame(&ctx, &mut panel, Vec::new()).is_empty());
+
+        let fader = find(&ctx, &mut panel, "Panel opacity");
+        press_down(&ctx, &mut panel, fader.center());
+        let start = fader.left_center() + Vec2::new(2.0, 0.0);
+        frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start)]);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(start, false)]), vec![ToApp::Panel { width_cm: None, opacity: Some(0.3) }]);
+    }
+
+    #[test]
+    fn the_profile_is_picked_from_controls() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.home.profiles = vec![crate::wrist::protocol::Profile { id: "s".into(), name: "Stream".into() }];
+        assert!(press(&ctx, &mut panel, "Profile").is_empty());
+        assert_eq!(press(&ctx, &mut panel, "Stream"), vec![ToApp::Profile { id: Some("s".into()) }]);
+        panel.state.home.profile = Some("s".into());
+        press(&ctx, &mut panel, "Profile");
+        assert_eq!(press(&ctx, &mut panel, "No profile"), vec![ToApp::Profile { id: None }]);
     }
 
     #[test]
     fn a_pinned_toggle_sends_on_press_and_a_locked_one_doesnt() {
-        let ctx = egui::Context::default();
-        let mut panel = on_page("Pinned");
+        let ctx = context();
+        let mut panel = on_page("Controls");
         panel.state.pinned.tiles = vec![tile("ears", TileKind::Toggle { on: false }, false), tile("tail", TileKind::Toggle { on: false }, true)];
         assert_eq!(press(&ctx, &mut panel, "ears"), vec![control("ears", None)]);
         assert!(press(&ctx, &mut panel, "tail").is_empty());
@@ -367,7 +434,7 @@ mod tests {
 
     #[test]
     fn a_stop_poke_held_on_doesnt_resume_but_a_new_hold_does() {
-        let ctx = egui::Context::default();
+        let ctx = context();
         let mut panel = Panel::default();
         let stop = find(&ctx, &mut panel, "STOP").center();
         assert_eq!(press_down(&ctx, &mut panel, stop), vec![ToApp::Stop]);
@@ -384,36 +451,36 @@ mod tests {
 
     #[test]
     fn the_bar_works_again_after_resuming() {
-        let ctx = egui::Context::default();
+        let ctx = context();
         let mut panel = Panel::default();
         panel.state.paused = true;
         find(&ctx, &mut panel, "Resume");
         panel.state.paused = false;
-        press(&ctx, &mut panel, "Pinned");
-        assert_eq!(panel.pages[panel.page].name(), "Pinned");
+        press(&ctx, &mut panel, "Users");
+        assert_eq!(panel.pages[panel.page].name(), "Users");
     }
 
     #[test]
-    fn pinned_controls_go_six_a_page() {
-        let ctx = egui::Context::default();
-        let mut panel = on_page("Pinned");
-        panel.state.pinned.tiles = (1..=8).map(|i| tile(&format!("c{i}"), TileKind::Press, false)).collect();
+    fn pinned_controls_go_nine_a_page() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = (1..=11).map(|i| tile(&format!("c{i}"), TileKind::Press, false)).collect();
         let shown = |panel: &mut Panel| {
             frame(&ctx, panel, Vec::new());
             panel.touch.rects.iter().filter(|(name, _)| name.starts_with('c')).map(|(name, _)| name.clone()).collect::<Vec<_>>()
         };
-        assert_eq!(shown(&mut panel), ["c1", "c2", "c3", "c4", "c5", "c6"]);
-        press(&ctx, &mut panel, "›");
-        assert_eq!(shown(&mut panel), ["c7", "c8"]);
-        assert_eq!(press(&ctx, &mut panel, "c8"), vec![control("c8", None)]);
-        press(&ctx, &mut panel, "›");
+        assert_eq!(shown(&mut panel), ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9"]);
+        press(&ctx, &mut panel, "Next page");
+        assert_eq!(shown(&mut panel), ["c10", "c11"]);
+        assert_eq!(press(&ctx, &mut panel, "c11"), vec![control("c11", None)]);
+        press(&ctx, &mut panel, "Next page");
         assert_eq!(shown(&mut panel)[0], "c1", "wraps around");
     }
 
     #[test]
     fn a_tile_acts_when_let_go_and_not_if_the_poke_slides_off() {
-        let ctx = egui::Context::default();
-        let mut panel = on_page("Pinned");
+        let ctx = context();
+        let mut panel = on_page("Controls");
         panel.state.pinned.tiles = vec![tile("ears", TileKind::Toggle { on: false }, false)];
         let pos = find(&ctx, &mut panel, "ears").center();
         assert!(press_down(&ctx, &mut panel, pos).is_empty(), "nothing on the way in");
@@ -425,14 +492,14 @@ mod tests {
 
     #[test]
     fn dragging_a_long_list_scrolls_it() {
-        let ctx = egui::Context::default();
-        let mut panel = on_page("Add-ons");
+        let ctx = context();
+        let mut panel = on_page("Devices");
         let row = |i: usize| crate::wrist::protocol::AddonRow { name: format!("a{i}"), state: crate::addons::State::Ok, status: String::new(), level: None, launch: false };
         panel.state.addons = (0..10).map(row).collect();
         let last = find(&ctx, &mut panel, "a9");
-        assert!(last.top() > CARD.y, "the last row starts out of sight");
+        assert!(last.top() > PANE.y, "the last row starts out of sight");
         // Two drags up, each staying on the list.
-        let start = Pos2::new(CARD.x / 2.0, CARD.y - 30.0);
+        let start = Pos2::new(PANE.x / 2.0, PANE.y - 30.0);
         for _ in 0..2 {
             press_down(&ctx, &mut panel, start);
             for step in 1..=10 {
@@ -441,18 +508,18 @@ mod tests {
             frame(&ctx, &mut panel, vec![button(start - Vec2::new(0.0, 160.0), false)]);
         }
         let last = find(&ctx, &mut panel, "a9");
-        assert!(last.bottom() <= CARD.y, "scrolled to the end: {last:?}");
+        assert!(last.bottom() <= PANE.y, "scrolled to the end: {last:?}");
     }
 
     #[test]
     fn a_press_from_elsewhere_doesnt_move_a_level_or_fire_a_hold() {
-        let ctx = egui::Context::default();
-        let mut panel = on_page("Pinned");
+        let ctx = context();
+        let mut panel = on_page("Controls");
         panel.state.pinned.tiles = vec![tile("lush", TileKind::Level { value: 0.2 }, false), tile("shocker", TileKind::Hold, false)];
         let lush = find(&ctx, &mut panel, "lush");
         let shocker = find(&ctx, &mut panel, "shocker");
         // Pressed in the gap under the tiles, then slid onto each.
-        let outside = Pos2::new(lush.center().x, CARD.y - 4.0);
+        let outside = Pos2::new(lush.center().x, PANE.y - 4.0);
         press_down(&ctx, &mut panel, outside);
         assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(lush.center())]).is_empty());
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(shocker.center())]);
@@ -462,8 +529,8 @@ mod tests {
 
     #[test]
     fn a_level_follows_a_drag_that_leaves_its_tile() {
-        let ctx = egui::Context::default();
-        let mut panel = on_page("Pinned");
+        let ctx = context();
+        let mut panel = on_page("Controls");
         panel.state.pinned.tiles = vec![tile("lush", TileKind::Level { value: 0.2 }, false)];
         let lush = find(&ctx, &mut panel, "lush");
         press_down(&ctx, &mut panel, lush.center());
@@ -473,8 +540,8 @@ mod tests {
 
     #[test]
     fn a_menu_tile_opens_its_list_and_sends_the_pick() {
-        let ctx = egui::Context::default();
-        let mut panel = on_page("Pinned");
+        let ctx = context();
+        let mut panel = on_page("Controls");
         let options = vec!["Off".to_owned(), "Wave".to_owned(), "Pulse".to_owned()];
         panel.state.pinned.tiles = vec![tile("lush pattern", TileKind::Menu { options, current: Some(0) }, false)];
         assert!(press(&ctx, &mut panel, "lush pattern").is_empty(), "opening sends nothing");
@@ -485,17 +552,17 @@ mod tests {
     }
 
     #[test]
-    fn the_rail_switches_pages() {
-        let ctx = egui::Context::default();
+    fn the_bar_switches_pages() {
+        let ctx = context();
         let mut panel = Panel::default();
-        press(&ctx, &mut panel, "Pinned");
-        assert_eq!(panel.pages[panel.page].name(), "Pinned");
+        press(&ctx, &mut panel, "Users");
+        assert_eq!(panel.pages[panel.page].name(), "Users");
     }
 
     #[test]
     fn a_shock_fires_only_after_its_hold() {
-        let ctx = egui::Context::default();
-        let mut panel = on_page("Pinned");
+        let ctx = context();
+        let mut panel = on_page("Controls");
         panel.state.pinned.tiles = vec![tile("shocker", TileKind::Hold, false)];
         let pos = find(&ctx, &mut panel, "shocker").center();
         assert!(press_down(&ctx, &mut panel, pos).is_empty());
@@ -506,8 +573,8 @@ mod tests {
 
     #[test]
     fn a_dragged_level_reaches_the_end() {
-        let ctx = egui::Context::default();
-        let mut panel = on_page("Pinned");
+        let ctx = context();
+        let mut panel = on_page("Controls");
         panel.state.pinned.tiles = vec![tile("lush", TileKind::Level { value: 0.2 }, false)];
         let rect = find(&ctx, &mut panel, "lush");
         assert_eq!(press_down(&ctx, &mut panel, rect.right_center() - Vec2::new(2.0, 0.0)), vec![control("lush", Some(1.0))]);
@@ -516,11 +583,29 @@ mod tests {
     /// A missing glyph shows as an empty box in the headset.
     #[test]
     fn the_icons_are_in_the_fonts() {
-        let ctx = egui::Context::default();
+        let ctx = context();
         let _ = ctx.run(Default::default(), |_| {});
-        let icons = pages::all().iter().map(|page| page.icon()).chain(["🔒", "…", "·", "■", "‹", "›"]).flat_map(str::chars).collect::<Vec<_>>();
-        for c in icons {
-            assert!(ctx.fonts(|f| f.has_glyph(&egui::FontId::proportional(20.0), c)), "{c}");
+        let icons = egui::FontId::new(20.0, egui::FontFamily::Name(theme::ICONS.into()));
+        for c in theme::icon::ALL.iter().flat_map(|icon| icon.chars()) {
+            assert!(ctx.fonts(|f| f.has_glyph(&icons, c)), "{c:?}");
+        }
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Name(theme::BOLD.into())] {
+            for c in "…·›%éя".chars() {
+                assert!(ctx.fonts(|f| f.has_glyph(&egui::FontId::new(20.0, family.clone()), c)), "{c}");
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_is_drawn_outside_the_page() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = (1..=9).map(|i| tile(&format!("c{i}"), TileKind::Press, false)).collect();
+        panel.state.home.profiles = vec![crate::wrist::protocol::Profile { id: "s".into(), name: "A profile with a very long name".into() }];
+        frame(&ctx, &mut panel, Vec::new());
+        let page = Rect::from_min_size(Pos2::ZERO, PANE).shrink(MARGIN - 0.1);
+        for (name, rect) in panel.touch.rects.iter().filter(|(_, rect)| rect.top() < PANE.y) {
+            assert!(page.contains_rect(*rect), "{name}: {rect:?}");
         }
     }
 }

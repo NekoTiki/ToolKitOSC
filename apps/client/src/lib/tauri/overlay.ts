@@ -1,6 +1,8 @@
 // VR overlay - src-tauri/src/overlay/. Mirrors overlay/model.rs (what overlay.json holds) and the
 // panel's presses (wrist/protocol.rs `ToApp`).
 import { invoke } from '@tauri-apps/api/core'
+import type { UnlistenFn } from '@tauri-apps/api/event'
+import { listen } from '@tauri-apps/api/event'
 
 export type OverlayTarget = 'auto' | 'xsoverlay' | 'ovrtoolkit' | 'off'
 
@@ -17,7 +19,7 @@ export interface OverlayNotify {
 export interface OverlayPanel {
   enabled: boolean
   hand: 'left' | 'right'
-  widthCm: number
+  dockWidthCm: number
   opacity: number
   showWithinDeg: number
 }
@@ -72,6 +74,7 @@ export interface OverlayTheme {
 export const overlayApi = {
   overlaySettings: (): Promise<OverlaySettings> => invoke('overlay_settings'),
   overlaySave: (settings: OverlaySettings): Promise<void> => invoke('overlay_save', { settings }),
+  onOverlaySettings: (callback: (settings: OverlaySettings) => void): Promise<UnlistenFn> => listen<OverlaySettings>('overlay-settings', (event) => callback(event.payload)),
   overlayTestToast: (): Promise<void> => invoke('overlay_test_toast'),
   overlayStatus: (): Promise<OverlayStatus> => invoke('overlay_status'),
   // Your theme colors, for the panel. Rust knows the profiles and viewer groups itself.

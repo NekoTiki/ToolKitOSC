@@ -44,14 +44,17 @@ pub enum Hand {
     Right
 }
 
+pub const PANEL_WIDTH_CM: std::ops::RangeInclusive<f32> = 15.0..=45.0;
+pub const PANEL_OPACITY: std::ops::RangeInclusive<f32> = 0.3..=1.0;
+
 /// The panel on your wrist.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PanelSettings {
     pub enabled: bool,
     pub hand: Hand,
-    /// 10–30.
-    pub width_cm: f32,
+    /// Within `PANEL_WIDTH_CM`.
+    pub dock_width_cm: f32,
     /// 0.3–1.
     pub opacity: f32,
     /// Fully shown within this angle between the panel's face and your eyes; it fades out over the
@@ -61,7 +64,7 @@ pub struct PanelSettings {
 
 impl Default for PanelSettings {
     fn default() -> Self {
-        Self { enabled: true, hand: Hand::Left, width_cm: 16.0, opacity: 0.9, show_within_deg: 35.0 }
+        Self { enabled: true, hand: Hand::Left, dock_width_cm: 24.0, opacity: 0.9, show_within_deg: 35.0 }
     }
 }
 
