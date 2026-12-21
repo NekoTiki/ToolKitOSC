@@ -104,7 +104,8 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
     }
     // The server keeps everyone else waiting; this holds if it didn't (an older server).
     let not_let_in = policy.client_type == "approved" && !viewer.discord_id.as_deref().is_some_and(|id| crate::setup::viewers::is_approved(app, id));
-    if !viewer::passes_client_check(&policy.client_type, &viewer) || not_let_in {
+    let refused = if viewer.from_app { !remote_allowed(app, &policy.remote_access, &viewer) } else { !viewer::passes_client_check(&policy.client_type, &viewer) || not_let_in };
+    if refused {
         super::send_message(
             app,
             "client-invalid",
@@ -138,6 +139,18 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
     let mut reply = accepted;
     reply["peerId"] = json!(peer_id);
     super::send_message(app, "command-accepted", reply);
+}
+
+/// Remote access, checked again here in case the server didn't (an older one).
+fn remote_allowed(app: &AppHandle, remote_access: &str, viewer: &viewer::Viewer) -> bool {
+    let Some(id) = viewer.discord_id.as_deref() else {
+        return false;
+    };
+    match remote_access {
+        "discord" => true,
+        "ask" => crate::setup::viewers::remote_members(app).iter().any(|member| member == id),
+        _ => false
+    }
 }
 
 /// The id an assistant's commands are logged under, like a viewer's session id.

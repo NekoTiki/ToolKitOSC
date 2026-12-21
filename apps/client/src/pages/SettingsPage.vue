@@ -14,6 +14,7 @@ import IntifaceSettings from '@renderer/components/settings/IntifaceSettings.vue
 import OpenShockSettings from '@renderer/components/settings/OpenShockSettings.vue'
 import OverlaySettings from '@renderer/components/settings/OverlaySettings.vue'
 import OwoSettings from '@renderer/components/settings/OwoSettings.vue'
+import RemoteAccessSettings from '@renderer/components/settings/RemoteAccessSettings.vue'
 import SharingSettings from '@renderer/components/settings/SharingSettings.vue'
 import StartupSettings from '@renderer/components/settings/StartupSettings.vue'
 import StopSettings from '@renderer/components/settings/StopSettings.vue'
@@ -43,6 +44,7 @@ const SECTIONS: Section[] = [
   { key: 'addons', label: 'Add-ons', description: 'Turn on only what you own', icon: 'i-lucide-puzzle', component: AddonsSettings, wide: true },
   { key: 'appearance', label: 'Appearance', description: 'Theme colors and tile size', icon: 'i-lucide-palette', component: AppearanceSettings },
   { key: 'sharing', label: 'Sharing & access', description: 'Share link and who can use it', icon: 'i-lucide-share-2', component: SharingSettings },
+  { key: 'remote-access', label: 'Remote access', description: 'Who can control you from their app', icon: 'i-lucide-gamepad-2', component: RemoteAccessSettings },
   { key: 'chatbox', label: 'VRChat chatbox', description: 'Post viewer actions in-game', icon: 'i-lucide-message-square-text', component: ChatboxSettings },
   { key: 'stop', label: 'Stop everything', description: 'Hotkey and avatar parameter', icon: 'i-lucide-octagon-x', component: StopSettings },
   { key: 'account', label: 'Account & server', description: 'Discord sign-in and server', icon: 'i-lucide-globe', component: AccountSettings },

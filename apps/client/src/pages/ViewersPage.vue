@@ -12,7 +12,7 @@ import { useLiveQuery } from '@renderer/composables/useLiveQuery'
 import { useMcpClients } from '@renderer/composables/useMcpBridge'
 import { viewersSetup } from '@renderer/composables/useSetup'
 import { MEMBERSHIP_DURATIONS, useViewerGroups } from '@renderer/composables/useViewerGroups'
-import { declineWaitingViewer, waitingViewers } from '@renderer/composables/useWebsocketHost'
+import { declineWaitingViewer, shareWaiting as waitingViewers } from '@renderer/composables/useWebsocketHost'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
 import type { Command } from '@renderer/db/commands.db'
@@ -47,7 +47,7 @@ const { isOnline, clearViewerActivity, deleteViewer } = useClientsDb()
 const { isBanned, ban, unban } = useBannedClientsDb()
 const { openModal: openBanModal } = useBanViewerModal()
 const { openModal: confirm } = useAreYouSureModal()
-const { savedGroups: viewerGroups, membershipsOf, addToGroup, removeFromGroup } = useViewerGroups()
+const { assignableGroups: viewerGroups, membershipsOf, addToGroup, removeFromGroup } = useViewerGroups()
 
 const clients = useLiveQuery(
   () => null,

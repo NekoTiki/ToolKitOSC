@@ -78,7 +78,9 @@ pub struct Viewer {
     pub ip: String,
     pub display_name: String,
     /// The client check (see `passes_client_check`) wants a name.
-    pub has_name: bool
+    pub has_name: bool,
+    /// Joined from someone's app, gated by Remote access instead of the share page's own access.
+    pub from_app: bool
 }
 
 fn text<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
@@ -102,7 +104,8 @@ pub fn describe(client: &Value) -> Option<Viewer> {
         peer_id: peer_id.clone(),
         discord_id,
         ip: stable_ip(client.get("ip").and_then(Value::as_str).unwrap_or("unknown")),
-        display_name
+        display_name,
+        from_app: text(client, "/via") == Some("app")
     })
 }
 
