@@ -84,22 +84,25 @@ fn is_on(app: &AppHandle, control: &Value) -> bool {
 /// The option whose value the parameter has now.
 fn current_option(app: &AppHandle, control: &Value) -> Option<usize> {
     let current = value(app, text(control, "inputAddress")?)?;
-    control.get("options")?.as_array()?.iter().position(|option| option.get("value").and_then(Value::as_f64) == Some(current))
+    control.get("options")?.as_array()?.iter().position(|option| option.get("value").and_then(Value::as_f64).is_some_and(|value| (value - current).abs() < 1e-6))
 }
 
-/// A boolean-enum's input that's on: all its `true` parameters are.
-fn current_input(app: &AppHandle, control: &Value) -> Option<usize> {
+/// A boolean-enum's input that's on: all its `true` parameters are, and none of its `false` ones.
+/// An address left blank in the editor doesn't count, as on the app's own tile.
+fn current_input(control: &Value, is_on: impl Fn(&str) -> bool) -> Option<usize> {
     control.get("inputs")?.as_array()?.iter().position(|input| {
-        let on = input.pointer("/inputAddress/true").and_then(Value::as_array).cloned().unwrap_or_default();
-        !on.is_empty() && on.iter().all(|address| address.as_str().and_then(|address| value(app, address)).is_some_and(|v| v >= 0.5))
+        [("true", true), ("false", false)].into_iter().all(|(side, wanted)| {
+            let addresses = input.pointer(&format!("/inputAddress/{side}")).and_then(Value::as_array);
+            addresses.into_iter().flatten().filter_map(Value::as_str).filter(|address| !address.trim().is_empty()).all(|address| is_on(address) == wanted)
+        })
     })
 }
 
-/// What a press steps through, by name, and which it's on now: an enum's options, or a
+/// What can be picked, by name, and which it's on now: an enum's options, or a
 /// boolean-enum's inputs.
 fn choices(app: &AppHandle, control: &Value) -> (Vec<String>, Option<usize>) {
     let (list, current) = match text(control, "type") {
-        Some("boolean-enum") => ("inputs", current_input(app, control)),
+        Some("boolean-enum") => ("inputs", current_input(control, |address| value(app, address).is_some_and(|v| v >= 0.5))),
         _ => ("options", current_option(app, control))
     };
     let names = control.get(list).and_then(Value::as_array).into_iter().flatten().map(|item| text(item, "name").unwrap_or_default().to_owned()).collect();
@@ -125,12 +128,25 @@ fn label(id: &str) -> String {
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
+fn step(names: &[String], at: usize) -> TileKind {
+    TileKind::Step { option: names.get(at).cloned().unwrap_or_default(), at, count: names.len() }
+}
+
 fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
     let kind = match text(control, "type")? {
         "boolean" | "boolean-group" => TileKind::Toggle { on: is_on(app, control) },
-        "enum" | "step-enum" | "boolean-enum" => {
+        "enum" | "boolean-enum" => {
+            let (options, current) = choices(app, control);
+            TileKind::Menu { options, current }
+        }
+        "step-enum" => {
             let (names, current) = choices(app, control);
-            TileKind::Choice { option: current.and_then(|at| names.get(at).cloned()) }
+            step(&names, current.unwrap_or(0))
+        }
+        "voice-fx" if text(control, "kind") != Some("pick") => {
+            let (on, left) = crate::voicefx::control_now(app, text(control, "id")?);
+            let effect = text(control, "effect").and_then(crate::voicefx::model::Effect::parse)?;
+            TileKind::Voice { effect: effect.label().to_owned(), on, timed: text(control, "kind") == Some("timed"), left }
         }
         "intiface-pattern" => {
             let patterns = patterns(control);
@@ -182,8 +198,8 @@ pub fn tiles(app: &AppHandle, ids: &[String]) -> (Vec<Tile>, bool) {
     (tiles, nothing_pinned)
 }
 
-/// A tile pressed on the panel: what a click on it in the app would do. `pick` is what was picked
-/// from a `TileKind::Menu`.
+/// A tile pressed on the panel: what a click on it in the app would do. `pick` is the option
+/// picked from a `TileKind::Menu` or stepped to.
 pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f64>, pick: Option<usize>) {
     let Some(control) = crate::setup::find_control(app, group_id, control_id) else {
         return;
@@ -195,14 +211,13 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
         return;
     }
     let kind = text(&control, "type").unwrap_or_default();
-    let (choices, current) = choices(app, &control);
-    let next_choice = current.map_or(0, |at| (at + 1) % choices.len().max(1));
-    if let (TileKind::Menu { .. }, Some(pick)) = (&tile.kind, pick) {
+    if let (TileKind::Menu { .. }, "intiface-pattern" | "bhaptics", Some(pick)) = (&tile.kind, kind, pick) {
         return pick_from_menu(app, group_id, control_id, &control, pick);
     }
     let shown = match &tile.kind {
         TileKind::Toggle { on } => Some(TileKind::Toggle { on: !on }),
-        TileKind::Choice { .. } => Some(TileKind::Choice { option: choices.get(next_choice).cloned() }),
+        TileKind::Menu { options, .. } => Some(TileKind::Menu { options: options.clone(), current: pick }),
+        TileKind::Step { .. } => pick.map(|pick| step(&choices(app, &control).0, pick)),
         TileKind::Level { .. } if kind == "slider" => Some(TileKind::Level { value: level.unwrap_or(0.0).clamp(0.0, 1.0) }),
         _ => None
     };
@@ -212,12 +227,13 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
             "boolean" => json!(!on != control.get("reverse").and_then(Value::as_bool).unwrap_or(false)),
             _ => json!(!on)
         },
-        TileKind::Choice { .. } if choices.is_empty() => return,
-        TileKind::Choice { .. } => json!(next_choice),
+        TileKind::Menu { options, .. } if pick.is_some_and(|pick| pick < options.len()) => json!(pick),
+        TileKind::Step { count, .. } if pick.is_some_and(|pick| pick < *count) => json!(pick),
+        TileKind::Voice { on, timed, left, .. } if !timed || *left == 0 => json!(!on),
         TileKind::Level { .. } => json!(level.unwrap_or(0.0).clamp(0.0, 1.0)),
         TileKind::Press | TileKind::Hold => Value::Null,
         // Opening the list happens on the panel; only a pick comes here.
-        TileKind::Menu { .. } | TileKind::AppOnly => return
+        TileKind::Menu { .. } | TileKind::Step { .. } | TileKind::Voice { .. } | TileKind::AppOnly => return
     };
     let mut command = json!({ "type": kind, "groupId": group_id, "controlId": control_id });
     if !value.is_null() {
@@ -325,5 +341,16 @@ mod tests {
         let (picked, nothing_pinned) = pick(&groups(), &["gone".into()]);
         assert!(nothing_pinned);
         assert_eq!(ids(&picked), [("a", "ears"), ("a", "tail"), ("a", "lush"), ("b", "shock")]);
+    }
+
+    #[test]
+    fn the_input_thats_on_matches_both_its_sides() {
+        let input = |on: &[&str], off: &[&str]| json!({ "inputAddress": { "true": on, "false": off } });
+        let control = json!({ "inputs": [input(&["hat"], &["cap"]), input(&["cap"], &["hat"]), input(&[""], &["hat", "cap"])] });
+        let on = |worn: &'static [&'static str]| current_input(&control, move |address| worn.contains(&address));
+        assert_eq!(on(&["hat"]), Some(0));
+        assert_eq!(on(&["cap"]), Some(1));
+        assert_eq!(on(&[]), Some(2));
+        assert_eq!(on(&["hat", "cap"]), None);
     }
 }

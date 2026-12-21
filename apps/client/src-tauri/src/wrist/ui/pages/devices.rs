@@ -3,7 +3,7 @@ use egui::{Rect, Sense, Ui, Vec2};
 use super::Page;
 use crate::addons::State as Status;
 use crate::wrist::protocol::{AddonRow, Battery, State, ToApp, ToyRow};
-use crate::wrist::ui::theme::{icon, GAP, ROW_HEIGHT};
+use crate::wrist::ui::theme::{icon, ROW_HEIGHT};
 use crate::wrist::ui::widgets::{self, Scroll};
 use crate::wrist::ui::Cx;
 
@@ -53,17 +53,9 @@ impl Page for Devices {
         widgets::scroll_list(ui, cx, &mut self.scroll, &items, height, "No devices, and no add-ons are on", |ui, cx, item| match item {
             Item::Title(title, height) => widgets::section(ui, cx, title, *height),
             Item::Addon(addon) => addon_row(ui, cx, addon),
-            Item::Batteries(batteries) => halves(ui, cx, batteries, battery_card),
-            Item::Toys(toys) => halves(ui, cx, toys, toy_card)
+            Item::Batteries(batteries) => widgets::halves(ui, cx, ROW_HEIGHT, batteries, battery_card),
+            Item::Toys(toys) => widgets::halves(ui, cx, ROW_HEIGHT, toys, toy_card)
         });
-    }
-}
-
-fn halves<T>(ui: &mut Ui, cx: &mut Cx, items: &[T], card: impl Fn(&mut Ui, &mut Cx, Rect, &T)) {
-    let rect = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_HEIGHT), Sense::hover()).0;
-    let width = (rect.width() - GAP) / 2.0;
-    for (i, item) in items.iter().enumerate() {
-        card(ui, cx, Rect::from_min_size(rect.min + Vec2::new(i as f32 * (width + GAP), 0.0), Vec2::new(width, ROW_HEIGHT)), item);
     }
 }
 

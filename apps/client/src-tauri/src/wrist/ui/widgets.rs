@@ -75,7 +75,7 @@ pub fn lit(ui: &Ui, theme: &Theme, rect: Rect, round: f32, color: Color32) {
     ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(round), Stroke::new(1.2_f32, color));
 }
 
-fn pressable(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
+pub fn pressable(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
     let fill = if hovered(ui, rect) { theme.raised.gamma_multiply(1.8) } else { theme.raised };
     ui.painter().rect_filled(rect, Rounding::same(round), fill);
     ui.painter().rect_stroke(rect.shrink(0.5), Rounding::same(round), Stroke::new(1.0_f32, theme.line.gamma_multiply(1.6)));
@@ -163,8 +163,21 @@ pub fn row_in(ui: &mut Ui, cx: &mut Cx, rect: Rect, indent: f32, title: &str, su
 /// A one-line row, highlighted when `on`, with muted text on its right. Returns whether it was
 /// pressed.
 pub fn line(ui: &mut Ui, cx: &mut Cx, label: &str, right: &str, on: bool) -> bool {
-    let theme = cx.theme;
     let rect = take(ui, ui.available_width(), LINE_HEIGHT);
+    line_in(ui, cx, rect, label, right, on)
+}
+
+/// `items` side by side in two columns, in a row `height` tall.
+pub fn halves<T>(ui: &mut Ui, cx: &mut Cx, height: f32, items: &[T], mut card: impl FnMut(&mut Ui, &mut Cx, Rect, &T)) {
+    let rect = take(ui, ui.available_width(), height);
+    let width = (rect.width() - GAP) / 2.0;
+    for (i, item) in items.iter().enumerate() {
+        card(ui, cx, Rect::from_min_size(rect.min + Vec2::new(i as f32 * (width + GAP), 0.0), Vec2::new(width, height)), item);
+    }
+}
+
+pub fn line_in(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, right: &str, on: bool) -> bool {
+    let theme = cx.theme;
     if on {
         lit(ui, theme, rect, TILE_ROUND, theme.primary);
     } else {
@@ -266,6 +279,12 @@ pub struct Scroll {
 
 /// A press that moves this far on a list scrolls it instead of clicking.
 const SCROLL_SLOP: f32 = 8.0;
+
+impl Scroll {
+    pub fn at(offset: f32) -> Self {
+        Self { offset, ..Self::default() }
+    }
+}
 
 /// One row per item, as tall as `height` says, in the rest of the page, dragged up and down to
 /// scroll, with a thin bar on the right while it doesn't all fit.

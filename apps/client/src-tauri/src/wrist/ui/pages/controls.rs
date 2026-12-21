@@ -4,7 +4,7 @@ use egui::{Align2, Color32, Rect, Rounding, Sense, Stroke, Ui, Vec2};
 
 use super::Page;
 use crate::wrist::protocol::{State, Tile, TileKind, ToApp};
-use crate::wrist::ui::theme::{icon, GAP, LINE_HEIGHT, SMALL, TEXT, TILE_ROUND};
+use crate::wrist::ui::theme::{icon, GAP, LINE_HEIGHT, LIST_GAP, ROW_HEIGHT, SMALL, TEXT, TILE_ROUND};
 use crate::wrist::ui::widgets::{self, Scroll};
 use crate::wrist::ui::Cx;
 
@@ -15,6 +15,8 @@ const LEVEL_STEP: f64 = 0.02;
 const COLUMNS: usize = 3;
 const ROWS: usize = 3;
 const HINT_HEIGHT: f32 = 16.0;
+/// Up to this many options are taller: they all fit on the page.
+const FEW_OPTIONS: usize = 10;
 
 #[derive(Default)]
 pub struct Controls {
@@ -85,7 +87,7 @@ impl Page for Controls {
             let at = grid.min + Vec2::new((i % COLUMNS) as f32, (i / COLUMNS) as f32) * (size + Vec2::splat(GAP));
             if show_tile(ui, cx, Rect::from_min_size(at, size), tile) {
                 self.menu = Some(tile.control_id.clone());
-                self.menu_scroll = Scroll::default();
+                self.menu_scroll = menu_start(tile);
             }
         }
         if pinned.nothing_pinned {
@@ -97,18 +99,22 @@ impl Page for Controls {
 
 impl Controls {
     /// A `TileKind::Menu`'s list, on the whole page: picking one sends it and keeps the list open,
-    /// so a pattern playing shows highlighted.
+    /// so you can try several.
     fn menu(&mut self, ui: &mut Ui, cx: &mut Cx, tile: &Tile) {
         let TileKind::Menu { options, current } = &tile.kind else {
             return;
         };
         let back = widgets::back_header(ui, cx, &tile.name, current.and_then(|at| options.get(at)).map_or("", String::as_str));
         let items: Vec<(usize, &String)> = options.iter().enumerate().collect();
+        let rows: Vec<&[(usize, &String)]> = items.chunks(2).collect();
+        let height = option_height(options.len());
         let mut picked = None;
-        widgets::scroll_list(ui, cx, &mut self.menu_scroll, &items, |_| LINE_HEIGHT, "Nothing to pick", |ui, cx, (i, name)| {
-            if widgets::line(ui, cx, name, "", *current == Some(*i)) {
-                picked = Some(*i);
-            }
+        widgets::scroll_list(ui, cx, &mut self.menu_scroll, &rows, |_| height, "Nothing to pick", |ui, cx, row| {
+            widgets::halves(ui, cx, height, row, |ui, cx, rect, (i, name)| {
+                if widgets::line_in(ui, cx, rect, name, "", *current == Some(*i)) {
+                    picked = Some(*i);
+                }
+            });
         });
         if let Some(pick) = picked {
             cx.actions.push(ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: None, pick: Some(pick) });
@@ -135,15 +141,29 @@ impl Controls {
     }
 }
 
+fn option_height(count: usize) -> f32 {
+    if count > FEW_OPTIONS { LINE_HEIGHT } else { ROW_HEIGHT }
+}
+
+/// A long list opens with the option it's on in view, a row below the top.
+fn menu_start(tile: &Tile) -> Scroll {
+    match &tile.kind {
+        TileKind::Menu { options, current: Some(current) } => Scroll::at((*current / 2).saturating_sub(1) as f32 * (option_height(options.len()) + LIST_GAP)),
+        _ => Scroll::default()
+    }
+}
+
 /// Draws a tile and acts on it. Returns true when its list should open (`TileKind::Menu`).
 fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
     let theme = cx.theme;
     let key = format!("{}/{}", tile.group_id, tile.control_id);
+    let waiting = matches!(tile.kind, TileKind::Voice { timed: true, left: 1.., .. });
     let usable = !tile.locked && tile.kind != TileKind::AppOnly;
     let hold = usable && tile.kind == TileKind::Hold;
     let on = usable && match &tile.kind {
         TileKind::Toggle { on } => *on,
         TileKind::Level { value } => *value > 0.0,
+        TileKind::Voice { on, .. } => *on,
         _ => false
     };
     if on {
@@ -154,12 +174,12 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
         ui.painter().rect_stroke(rect.shrink(0.6), Rounding::same(TILE_ROUND), Stroke::new(1.2_f32, theme.stop.gamma_multiply(0.7)));
     } else {
         widgets::well(ui, theme, rect);
-        if usable && widgets::hovered(ui, rect) {
+        if usable && !waiting && widgets::hovered(ui, rect) {
             ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.raised.gamma_multiply(0.6));
         }
     }
     cx.mark(&tile.name, rect);
-    if usable {
+    if usable && !waiting {
         cx.pressable(rect);
     }
     let detail = |label: &str| widgets::text(ui, rect.left_bottom() + Vec2::new(14.0, -12.0), Align2::LEFT_BOTTOM, label, SMALL, if on { theme.fg } else { theme.muted }, rect.width() - 28.0);
@@ -181,11 +201,41 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
             open = cx.clicked(rect);
         }
-        TileKind::Toggle { .. } | TileKind::Choice { .. } | TileKind::Press => {
+        TileKind::Step { option, at, count } => {
+            widgets::text(ui, corner + Vec2::new(6.0, 0.0), Align2::RIGHT_CENTER, &format!("{} / {count}", at + 1), SMALL, theme.muted, 50.0);
+            widgets::text(ui, rect.left_top() + Vec2::new(14.0, 40.0), Align2::LEFT_CENTER, option, 13.5, theme.fg, rect.width() - 28.0);
+            let count = (*count).max(1);
+            let sides = [(rect.with_max_x(rect.center().x), icon::BACK, (at + count - 1) % count, "before"), (rect.with_min_x(rect.center().x), icon::NEXT, (at + 1) % count, "after")];
+            let arrows = Rect::from_min_max(rect.left_bottom() + Vec2::new(8.0, -42.0), rect.right_bottom() - Vec2::splat(8.0));
+            for (half, symbol, to, side) in sides {
+                let arrow = arrows.intersect(half.shrink2(Vec2::new(3.0, 0.0)));
+                ui.painter().rect_filled(arrow, Rounding::same(13.0), theme.raised.gamma_multiply(if widgets::hovered(ui, half) { 1.8 } else { 1.0 }));
+                widgets::icon(ui, arrow.center(), symbol, 20.0, theme.fg);
+                cx.mark(&format!("{} {side}", tile.name), half);
+                if cx.clicked(half) {
+                    cx.actions.push(ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: None, pick: Some(to) });
+                }
+            }
+        }
+        TileKind::Voice { effect, on, timed, left } => {
+            detail(&match (timed, on, left) {
+                (false, true, _) => format!("{effect} · On"),
+                (false, false, _) => format!("{effect} · Off"),
+                (true, true, _) => format!("{effect} · {left} s left"),
+                (true, false, 1..) => format!("Ready in {left} s"),
+                (true, false, 0) => format!("{effect} · Press to start")
+            });
+            if !timed {
+                ui.painter().circle_filled(corner, 5.0, if *on { theme.primary } else { theme.line.gamma_multiply(2.0) });
+            }
+            if !waiting && cx.clicked(rect) {
+                cx.actions.push(press(None));
+            }
+        }
+        TileKind::Toggle { .. } | TileKind::Press => {
             detail(match &tile.kind {
                 TileKind::Toggle { .. } if on => "On",
                 TileKind::Toggle { .. } => "Off",
-                TileKind::Choice { option } => option.as_deref().unwrap_or("Press for the next"),
                 _ => "Press to apply"
             });
             if matches!(tile.kind, TileKind::Toggle { .. }) {
