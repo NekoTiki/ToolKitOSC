@@ -9,3 +9,12 @@ export function accessDecision(settings: { approval?: boolean; approved?: string
 
   return settings.approved?.includes(discordId) ? 'admit' : 'wait'
 }
+
+export type RemoteDecision = 'admit' | 'refuse' | 'wait'
+
+export function remoteDecision(settings: { remoteAccess?: string; remoteApproved?: string[] } | undefined, discordId: string): RemoteDecision {
+  if (settings?.remoteAccess === 'discord') return 'admit'
+  if (settings?.remoteAccess === 'ask') return settings.remoteApproved?.includes(discordId) ? 'admit' : 'wait'
+
+  return 'refuse'
+}

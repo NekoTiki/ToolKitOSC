@@ -1,12 +1,12 @@
 import type { Peer } from 'crossws'
 import { eq } from 'drizzle-orm'
-import jwt from 'jsonwebtoken'
 
 import type { User } from '#auth-utils'
 import type {
   ControlGroup,
   HostToServerMessage,
   OSCArg,
+  RemoteAccess,
   ShareAccess,
   ShareSettingsMessage,
   ViewerActionMessage,
@@ -16,10 +16,10 @@ import {
   KNOWN_CONTROL_TYPES,
   MIN_SUPPORTED_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
+  REMOTE_ACCESS,
   SHARE_ACCESS
 } from '#shared/types/protocol'
 import { getDb } from '~~/server/db'
-import { accountProblem } from '~~/server/db/accounts'
 import { users } from '~~/server/db/schema'
 import { recordAppVersion, upsertUserFromAuth } from '~~/server/db/users'
 import {
@@ -38,6 +38,7 @@ import {
 import { parseAddonStats, recordAddonUsage } from '~~/server/utils/addonStats'
 import { getAiAccess } from '~~/server/utils/ai/access'
 import { recordControlInventory, scheduleControlActivation } from '~~/server/utils/controlStats'
+import { checkDesktopToken } from '~~/server/utils/desktopToken'
 import { roomsChanged } from '~~/server/utils/liveRooms'
 import { noteHosts } from '~~/server/utils/relayStats'
 import { currentNotice } from '~~/server/utils/serverNotice'
@@ -117,7 +118,8 @@ export const sendClientListToHost = (roomId: RoomId) => {
       // `peerId` here must match `from`/the clientList map key, which is the session id
       // (see ws/[ws].ts addClient), not crossws' own ephemeral client.peer.id.
       peerId: client.sessionId,
-      guestId: client.guestId
+      guestId: client.guestId,
+      ...(client.via && { via: client.via })
     }))
   })
 }
@@ -191,24 +193,19 @@ export default defineWebSocketHandler({
         return
       }
 
-      const runtimeConfig = useRuntimeConfig()
+      const check = await checkDesktopToken(data.message.token)
+
+      // The app forgets its token on auth-error and shows why.
+      if ('problem' in check) {
+        peer.send({ type: 'auth-error', message: check.problem })
+        peer.close()
+        return
+      }
+
+      const { user } = check
+      const roomId = user.discord?.id
 
       try {
-        const { user, tv } = jwt.verify(
-          data.message.token,
-          runtimeConfig.session.password
-        ) as jwt.JwtPayload & { sub: string; user: User; tv?: number }
-
-        const roomId = user.discord?.id
-        const problem = roomId ? await accountProblem(roomId, tv ?? 0) : null
-
-        // The app forgets its token on auth-error and shows why.
-        if (problem) {
-          peer.send({ type: 'auth-error', message: problem })
-          peer.close()
-          return
-        }
-
         await upsertUserFromAuth(user, 'client')
 
         if (typeof data.message.appVersion === 'string') {
@@ -326,7 +323,28 @@ export default defineWebSocketHandler({
           .catch((error) => console.error('[host] failed to save share settings:', error))
       }
 
-      hostShareSettings.set(roomId, { showViewers: data.message.showViewers !== false, access, approval, approved, showTopViewers: data.message.showTopViewers === true })
+      const remoteAccess = REMOTE_ACCESS.includes(data.message.remoteAccess as RemoteAccess) ? data.message.remoteAccess : undefined
+      const remoteApproved = Array.isArray(data.message.remoteApproved)
+        ? data.message.remoteApproved.filter((id): id is string => typeof id === 'string')
+        : []
+
+      if (remoteAccess && remoteAccess !== previous?.remoteAccess) {
+        void getDb()
+          .update(users)
+          .set({ remoteAccess })
+          .where(eq(users.discordId, roomId))
+          .catch((error) => console.error('[host] failed to save remote access:', error))
+      }
+
+      hostShareSettings.set(roomId, {
+        showViewers: data.message.showViewers !== false,
+        access,
+        approval,
+        approved,
+        showTopViewers: data.message.showTopViewers === true,
+        remoteAccess,
+        remoteApproved
+      })
       broadcastPresence(roomId)
       recheckAccess(roomId)
       sendTopViewers(roomId)

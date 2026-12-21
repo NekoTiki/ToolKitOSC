@@ -1,7 +1,6 @@
 import type { H3Event } from 'h3'
-import jwt from 'jsonwebtoken'
 
-import { accountProblem } from '~~/server/db/accounts'
+import { checkDesktopToken } from '~~/server/utils/desktopToken'
 
 interface DesktopUser {
   discord?: { id: string; avatar: string; name: string }
@@ -20,20 +19,9 @@ export async function verifyDesktopToken(event: H3Event): Promise<DesktopUser> {
 
   if (!token) throw createError({ statusCode: 401, statusMessage: 'Missing bearer token' })
 
-  const runtimeConfig = useRuntimeConfig()
+  const check = await checkDesktopToken(token)
 
-  let payload: jwt.JwtPayload & { sub: string; user: DesktopUser; tv?: number }
+  if ('problem' in check) throw createError({ statusCode: 401, statusMessage: check.problem })
 
-  try {
-    payload = jwt.verify(token, runtimeConfig.session.password) as typeof payload
-  } catch {
-    throw createError({ statusCode: 401, statusMessage: 'Invalid or expired token' })
-  }
-
-  // Suspended, or signed out everywhere since this token was made.
-  const problem = payload.user.discord?.id ? await accountProblem(payload.user.discord.id, payload.tv ?? 0) : null
-
-  if (problem) throw createError({ statusCode: 401, statusMessage: problem })
-
-  return payload.user
+  return check.user as DesktopUser
 }

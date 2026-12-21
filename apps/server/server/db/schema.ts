@@ -31,6 +31,7 @@ export const users = sqliteTable('users', {
   // their app is back and sends who they let in.
   shareApproval: integer('share_approval', { mode: 'boolean' }).notNull().default(false),
   shareAccess: text('share_access'),
+  remoteAccess: text('remote_access'),
   clientSeenAt: integer('client_seen_at', { mode: 'timestamp' }),
   webSeenAt: integer('web_seen_at', { mode: 'timestamp' })
 })
