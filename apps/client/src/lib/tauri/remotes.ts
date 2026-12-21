@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { ControlCommand, ControlGroup, OSCArg, ServerToViewerMessage, ThemeUpdateMessage } from '@toolkitosc/shared-ui'
+import type { ControlGroup, OSCArg, ServerToViewerMessage, ThemeUpdateMessage } from '@toolkitosc/shared-ui'
 
 export type RemoteStatus = 'off' | 'signed-out' | 'connecting' | 'waiting' | 'online' | 'lost' | 'refused' | 'declined' | 'rejected' | 'full' | 'outdated'
 
@@ -28,7 +28,7 @@ export const remotesApi = {
   remotesAdd: (link: string): Promise<Remote> => invoke('remotes_add', { link }),
   remotesRemove: (id: string): Promise<void> => invoke('remotes_remove', { id }),
   remotesReconnect: (id: string): Promise<void> => invoke('remotes_reconnect', { id }),
-  remotesCommand: (id: string, command: ControlCommand): Promise<void> => invoke('remotes_command', { id, command }),
+  remotesCommand: (id: string, command: Record<string, unknown>): Promise<void> => invoke('remotes_command', { id, command }),
   onRemoteUpdate: (callback: (remote: Remote) => void): void => {
     void listen<Remote>('remote-update', (event) => callback(event.payload))
   },
