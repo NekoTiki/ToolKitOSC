@@ -458,6 +458,7 @@ onBeforeRouteLeave(async () => {
       </FormSection>
 
       <FormSection
+        v-if="!isOriginal"
         title="Shared with"
         description="Other avatars that have this preset too. Editing it here changes it for all of them. Applying it only sets the parameters an avatar has."
       >
