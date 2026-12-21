@@ -19,6 +19,7 @@ export interface Preset {
   createdAt: string
   updatedAt: string
   parameters: PresetParameter[]
+  sharedWith?: string[]
 }
 
 // The full on-disk shape of one avatar's `presets-<avatarId>.json` - `excludedAddresses` is a

@@ -50,14 +50,35 @@ interface Draft {
   name: string
   icon?: string
   parameters: PresetParameter[]
+  sharedWith: string[]
 }
 
 const initial = (): Draft | null => {
-  if (isNew) return { name: '', icon: '', parameters: captureParameters() }
+  if (isNew) return { name: '', icon: '', parameters: captureParameters(), sharedWith: [] }
   if (!preset.value) return null
 
-  return { name: preset.value.name, icon: preset.value.icon, parameters: _.cloneDeep(preset.value.parameters) }
+  return { name: preset.value.name, icon: preset.value.icon, parameters: _.cloneDeep(preset.value.parameters), sharedWith: [...(preset.value.sharedWith ?? [])] }
 }
+
+const avatars = ref<{ id: string; name: string }[]>([])
+
+onMounted(() => void api.listAvatars().then((list) => (avatars.value = list)))
+
+const avatarItems = computed(() => {
+  const others = avatars.value.filter((avatar) => avatar.id !== avatarDetails.value?.id)
+  const missing = (draft.value?.sharedWith ?? [])
+    .filter((id) => id !== avatarDetails.value?.id && !others.some((avatar) => avatar.id === id))
+    .map((id) => ({ id, name: 'Unknown avatar' }))
+
+  return [...others, ...missing].map((avatar) => ({ value: avatar.id, label: avatar.name }))
+})
+
+const otherAvatars = computed({
+  get: () => draft.value?.sharedWith.filter((id) => id !== avatarDetails.value?.id) ?? [],
+  set: (ids: string[]) => {
+    if (draft.value && avatarDetails.value) draft.value.sharedWith = ids.length ? [avatarDetails.value.id, ...ids] : []
+  }
+})
 
 const draft = ref<Draft | null>(initial())
 let snapshot = JSON.stringify(draft.value)
@@ -134,7 +155,7 @@ const save = (): void => {
   saved.value = true
 
   if (isNew || isOriginal.value) {
-    const id = addPreset(name, draft.value.icon, draft.value.parameters)
+    const id = addPreset(name, draft.value.icon, draft.value.parameters, draft.value.sharedWith)
 
     toast.add({ title: `Created "${name}"`, icon: 'i-lucide-check', color: 'success' })
     void router.push(id ? `/presets/${id}` : '/presets')
@@ -142,7 +163,7 @@ const save = (): void => {
     return
   }
 
-  updatePreset(presetId.value!, { name, icon: draft.value.icon, parameters: draft.value.parameters })
+  updatePreset(presetId.value!, { name, icon: draft.value.icon, parameters: draft.value.parameters, sharedWith: draft.value.sharedWith })
   snapshot = JSON.stringify(draft.value)
   saved.value = false
   toast.add({ title: `Saved "${name}"`, icon: 'i-lucide-check', color: 'success' })
@@ -160,12 +181,17 @@ const applyItem = (item: Preset): void => {
   toast.add({ title: `Applied "${item.name}"`, icon: 'i-lucide-play', color: 'success' })
 }
 
+const deleteMessage = (item: Preset): string =>
+  item.sharedWith?.length
+    ? `Remove **${item.name}** from this avatar? The other avatars it's shared with keep it. To delete it everywhere, stop sharing it first.`
+    : `Delete **${item.name}**? Preset controls that use it become unavailable.`
+
 const remove = async (): Promise<void> => {
   if (!preset.value) return
 
   const ok = await confirm({
     title: 'Delete preset?',
-    message: `Delete **${preset.value.name}**? Preset controls that use it become unavailable.`,
+    message: deleteMessage(preset.value),
     confirmText: 'Delete'
   })
 
@@ -204,7 +230,7 @@ const removeFromMenu = async (item: Preset): Promise<void> => {
 
   const ok = await confirm({
     title: 'Delete preset?',
-    message: `Delete **${item.name}**? Preset controls that use it become unavailable.`,
+    message: deleteMessage(item),
     confirmText: 'Delete'
   })
 
@@ -304,7 +330,7 @@ onBeforeRouteLeave(async () => {
                 @click.prevent.stop
               />
             </UDropdownMenu>
-            <small class="col-start-2 truncate text-xs text-muted">{{ item.parameters.length }} parameters · {{ item.id === ORIGINAL_STATE_ID ? 'This session' : timeAgo(item.updatedAt) }}</small>
+            <small class="col-start-2 truncate text-xs text-muted">{{ item.parameters.length }} parameters · {{ item.sharedWith?.length ? `Shared with ${item.sharedWith.length - 1} more · ` : '' }}{{ item.id === ORIGINAL_STATE_ID ? 'This session' : timeAgo(item.updatedAt) }}</small>
           </RouterLink>
         </UContextMenu>
         <p
@@ -406,6 +432,21 @@ onBeforeRouteLeave(async () => {
             />
           </UFormField>
         </div>
+      </FormSection>
+
+      <FormSection
+        title="Shared with"
+        description="Other avatars that have this preset too. Editing it here changes it for all of them. Applying it only sets the parameters an avatar has."
+      >
+        <USelectMenu
+          v-model="otherAvatars"
+          :items="avatarItems"
+          value-key="value"
+          multiple
+          placeholder="Only this avatar"
+          class="w-full"
+          virtualize
+        />
       </FormSection>
 
       <CoverageBanner

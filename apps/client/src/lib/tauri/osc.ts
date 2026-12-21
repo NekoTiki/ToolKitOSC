@@ -30,6 +30,7 @@ export const oscApi = {
     void listen<AvatarDetails>('vrc-avatar-details', (event) => callback(event.payload))
   },
   loadPresets: (avatarId: string): Promise<PresetStore> => invoke('load_presets', { avatarId }),
+  listAvatars: (): Promise<{ id: string; name: string }[]> => invoke('list_avatars'),
   savePresets: (avatarId: string, store: PresetStore): Promise<void> =>
     invoke('save_presets', { avatarId, store }),
   // The avatar's values from its first load this session, kept unsaved (see the backend's

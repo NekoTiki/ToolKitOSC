@@ -150,6 +150,7 @@ pub fn run() {
             presets::load_presets,
             presets::save_presets,
             presets::original_state,
+            avatar::list_avatars,
             osc::commands::force_pull_parameters,
             // Running a control as you
             controls::control_run,

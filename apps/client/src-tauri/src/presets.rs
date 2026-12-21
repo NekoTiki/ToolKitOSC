@@ -36,7 +36,9 @@ pub struct Preset {
     pub icon: Option<String>,
     pub created_at: String,
     pub updated_at: String,
-    pub parameters: Vec<PresetParameter>
+    pub parameters: Vec<PresetParameter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_with: Vec<String>
 }
 
 /// One file per avatar (`presets-<avatarId>.json`) holds both this avatar's presets and its
@@ -60,30 +62,64 @@ fn store_path(app: &AppHandle, avatar_id: &str) -> Result<PathBuf, String> {
     Ok(dir.join(format!("presets-{avatar_id}.json")))
 }
 
-pub fn load(app: &AppHandle, avatar_id: &str) -> Result<PresetStore, String> {
-    let path = store_path(app, avatar_id)?;
+fn shared_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("presets-shared.json"))
+}
 
-    let Ok(data) = std::fs::read_to_string(&path) else {
-        return Ok(PresetStore::default());
+fn read_json<T: serde::de::DeserializeOwned + Default>(path: &PathBuf) -> Result<T, String> {
+    let Ok(data) = std::fs::read_to_string(path) else {
+        return Ok(T::default());
     };
-
     if data.trim().is_empty() {
-        return Ok(PresetStore::default());
+        return Ok(T::default());
     }
-
     serde_json::from_str(&data).map_err(|e| e.to_string())
+}
+
+fn write_json<T: Serialize>(path: &PathBuf, value: &T) -> Result<(), String> {
+    let tmp_path = path.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp_path, json).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp_path, path).map_err(|e| e.to_string())
+}
+
+pub fn load(app: &AppHandle, avatar_id: &str) -> Result<PresetStore, String> {
+    let mut store: PresetStore = read_json(&store_path(app, avatar_id)?)?;
+    let shared: Vec<Preset> = read_json(&shared_path(app)?)?;
+    store.presets.extend(shared.into_iter().filter(|preset| preset.shared_with.iter().any(|id| id == avatar_id)));
+    Ok(store)
 }
 
 pub fn save(app: &AppHandle, avatar_id: &str, store: &PresetStore) -> Result<(), String> {
     let path = store_path(app, avatar_id)?;
-    let tmp_path = path.with_extension("json.tmp");
+    let shared_path = shared_path(app)?;
+    let old_shared: Vec<Preset> = read_json(&shared_path)?;
 
-    let json = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
+    let (shared, own): (Vec<Preset>, Vec<Preset>) = store.presets.iter().cloned().partition(|preset| !preset.shared_with.is_empty());
+    let shared = merge_shared(old_shared, &store.presets, shared, avatar_id);
 
-    std::fs::write(&tmp_path, json).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp_path, &path).map_err(|e| e.to_string())?;
+    write_json(&path, &PresetStore { excluded_addresses: store.excluded_addresses.clone(), presets: own })?;
+    write_json(&shared_path, &shared)
+}
 
-    Ok(())
+fn merge_shared(old: Vec<Preset>, current: &[Preset], shared: Vec<Preset>, avatar_id: &str) -> Vec<Preset> {
+    let mut merged: Vec<Preset> = old
+        .into_iter()
+        .filter_map(|mut preset| {
+            if let Some(now) = current.iter().find(|p| p.id == preset.id) {
+                return (!now.shared_with.is_empty()).then(|| now.clone());
+            }
+            if preset.shared_with.iter().any(|id| id == avatar_id) {
+                preset.shared_with.retain(|id| id != avatar_id);
+            }
+            (!preset.shared_with.is_empty()).then_some(preset)
+        })
+        .collect();
+    let known: Vec<String> = merged.iter().map(|p| p.id.clone()).collect();
+    merged.extend(shared.into_iter().filter(|p| !known.contains(&p.id)));
+    merged
 }
 
 #[tauri::command]
@@ -130,7 +166,8 @@ pub fn keep_original_state(app: &AppHandle, avatar_id: &str, values: &HashMap<St
         icon: Some("i-lucide-history".to_owned()),
         created_at: now.clone(),
         updated_at: now,
-        parameters
+        parameters,
+        shared_with: Vec::new()
     };
 
     state.original_states.lock().unwrap().insert(avatar_id.to_owned(), preset.clone());
@@ -140,4 +177,49 @@ pub fn keep_original_state(app: &AppHandle, avatar_id: &str, values: &HashMap<St
 #[tauri::command]
 pub fn original_state(app: AppHandle, avatar_id: String) -> Option<Preset> {
     app.state::<AppState>().original_states.lock().unwrap().get(&avatar_id).cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn preset(id: &str, shared_with: &[&str]) -> Preset {
+        Preset {
+            id: id.into(),
+            avatar_id: "avtr_a".into(),
+            avatar_name: String::new(),
+            name: id.into(),
+            icon: None,
+            created_at: String::new(),
+            updated_at: String::new(),
+            parameters: Vec::new(),
+            shared_with: shared_with.iter().map(|s| s.to_string()).collect()
+        }
+    }
+
+    fn ids(presets: &[Preset]) -> Vec<(String, Vec<String>)> {
+        presets.iter().map(|p| (p.id.clone(), p.shared_with.clone())).collect()
+    }
+
+    #[test]
+    fn merges_shared_presets() {
+        let old = vec![preset("edited", &["avtr_a", "avtr_b"]), preset("deleted", &["avtr_a", "avtr_b"]), preset("only_a", &["avtr_a"]), preset("unshared", &["avtr_a", "avtr_b"]), preset("other", &["avtr_b", "avtr_c"])];
+        let mut edited = preset("edited", &["avtr_a", "avtr_b", "avtr_c"]);
+        edited.name = "new name".into();
+        let current = vec![edited, preset("unshared", &[]), preset("new", &["avtr_a", "avtr_c"]), preset("own", &[])];
+        let shared: Vec<Preset> = current.iter().filter(|p| !p.shared_with.is_empty()).cloned().collect();
+
+        let merged = merge_shared(old, &current, shared, "avtr_a");
+
+        assert_eq!(
+            ids(&merged),
+            vec![
+                ("edited".into(), vec!["avtr_a".into(), "avtr_b".into(), "avtr_c".into()]),
+                ("deleted".into(), vec!["avtr_b".into()]),
+                ("other".into(), vec!["avtr_b".into(), "avtr_c".into()]),
+                ("new".into(), vec!["avtr_a".into(), "avtr_c".into()])
+            ]
+        );
+        assert_eq!(merged[0].name, "new name");
+    }
 }

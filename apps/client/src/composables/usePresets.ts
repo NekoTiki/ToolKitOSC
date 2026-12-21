@@ -134,7 +134,7 @@ const captureParameters = (): PresetParameter[] => {
 const getPreset = (id: string): Preset | undefined =>
   id === ORIGINAL_STATE_ID ? (originalState.value ?? undefined) : presets.value.find((p) => p.id === id)
 
-const addPreset = (name: string, icon: string | undefined, parameters: PresetParameter[]): string | null => {
+const addPreset = (name: string, icon: string | undefined, parameters: PresetParameter[], sharedWith: string[] = []): string | null => {
   if (!avatarId.value) return null
 
   const now = new Date().toISOString()
@@ -148,7 +148,8 @@ const addPreset = (name: string, icon: string | undefined, parameters: PresetPar
     icon,
     createdAt: now,
     updatedAt: now,
-    parameters
+    parameters,
+    sharedWith
   })
 
   persist()
@@ -158,7 +159,7 @@ const addPreset = (name: string, icon: string | undefined, parameters: PresetPar
 
 const updatePreset = (
   id: string,
-  patch: Partial<Pick<Preset, 'name' | 'icon' | 'parameters'>>
+  patch: Partial<Pick<Preset, 'name' | 'icon' | 'parameters' | 'sharedWith'>>
 ): void => {
   const preset = getPreset(id)
 
@@ -197,10 +198,10 @@ export function usePresets(): {
   currentValue: (address: string) => OSCArg | undefined
   getPreset: (id: string) => Preset | undefined
   // Returns the new preset's id, or null when no avatar is loaded.
-  addPreset: (name: string, icon: string | undefined, parameters: PresetParameter[]) => string | null
+  addPreset: (name: string, icon: string | undefined, parameters: PresetParameter[], sharedWith?: string[]) => string | null
   updatePreset: (
     id: string,
-    patch: Partial<Pick<Preset, 'name' | 'icon' | 'parameters'>>
+    patch: Partial<Pick<Preset, 'name' | 'icon' | 'parameters' | 'sharedWith'>>
   ) => void
   deletePreset: (id: string) => void
   applyPresetParameters: (parameters: PresetParameter[]) => void

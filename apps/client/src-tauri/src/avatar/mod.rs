@@ -82,3 +82,29 @@ pub fn get_avatar_details(avatar_id: &str) -> Option<AvatarDetails> {
 
     None
 }
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct AvatarSummary {
+    pub id: String,
+    pub name: String
+}
+
+#[tauri::command]
+pub fn list_avatars() -> Vec<AvatarSummary> {
+    let Some(user_dirs) = vrchat_osc_dir().and_then(|dir| std::fs::read_dir(dir).ok()) else {
+        return Vec::new();
+    };
+    let mut avatars: Vec<AvatarSummary> = user_dirs
+        .flatten()
+        .filter_map(|user| std::fs::read_dir(user.path().join("Avatars")).ok())
+        .flat_map(|files| files.flatten())
+        .filter_map(|file| {
+            let data = std::fs::read_to_string(file.path()).ok()?;
+            serde_json::from_str::<AvatarSummary>(data.trim().trim_start_matches('\u{FEFF}').trim()).ok()
+        })
+        .collect();
+    avatars.sort_by(|a, b| a.id.cmp(&b.id));
+    avatars.dedup_by(|a, b| a.id == b.id);
+    avatars.sort_by_key(|a| a.name.to_lowercase());
+    avatars
+}
