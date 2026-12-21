@@ -3,9 +3,11 @@
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use serde_json::Value;
 use tauri::AppHandle;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
+use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::{overlay, refresh};
@@ -14,6 +16,41 @@ use crate::wrist::protocol::{State, ToApp};
 /// While the panel is connected, its state is checked this often: toy levels, the leash and touch
 /// change without an event of their own, and the count of the last minute goes down by itself.
 const LIVE_EVERY: Duration = Duration::from_millis(250);
+
+const FOLLOW_GAP: Duration = Duration::from_millis(400);
+
+struct Following<'a> {
+    app: &'a AppHandle,
+    control: Option<(Value, Instant)>
+}
+
+impl Following<'_> {
+    fn level(&mut self, group_id: &str, control_id: &str, level: Option<f64>) {
+        match level.and_then(|level| super::pinned::follow(self.app, group_id, control_id, level)) {
+            Some(control) => self.control = Some((control, Instant::now())),
+            None => self.stop()
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some((control, _)) = self.control.take() {
+            super::pinned::let_go(self.app, &control);
+        }
+    }
+
+    async fn quiet(&self) {
+        match &self.control {
+            Some((_, at)) => tokio::time::sleep_until(*at + FOLLOW_GAP).await,
+            None => std::future::pending().await
+        }
+    }
+}
+
+impl Drop for Following<'_> {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
 
 /// Opens the socket. Called when the add-on starts.
 pub async fn listen(app: AppHandle) {
@@ -55,9 +92,14 @@ async fn serve(app: &AppHandle, stream: tokio::net::TcpStream, token: &str) -> R
     let mut wake = overlay(app).panel.lock().unwrap().wake.as_ref().ok_or("the add-on is off")?.subscribe();
     let mut live = tokio::time::interval(LIVE_EVERY);
     let mut sent: Option<State> = None;
+    let mut following = Following { app, control: None };
     loop {
         tokio::select! {
             _ = live.tick() => {}
+            _ = following.quiet() => {
+                tracing::warn!("Panel: a recording went quiet, stopping its toy");
+                following.stop();
+            }
             woken = wake.changed() => {
                 woken.map_err(|_| "the add-on stopped")?;
                 wake.borrow_and_update();
@@ -65,7 +107,7 @@ async fn serve(app: &AppHandle, stream: tokio::net::TcpStream, token: &str) -> R
             message = read.next() => {
                 match message {
                     Some(Ok(Message::Text(text))) => match serde_json::from_str::<ToApp>(&text) {
-                        Ok(action) => act(app, action),
+                        Ok(action) => act(app, action, &mut following),
                         Err(err) => tracing::warn!("Panel: unknown message: {err}")
                     },
                     Some(Ok(_)) => {}
@@ -83,9 +125,20 @@ async fn serve(app: &AppHandle, stream: tokio::net::TcpStream, token: &str) -> R
 }
 
 /// Something pressed on the panel.
-fn act(app: &AppHandle, action: ToApp) {
-    tracing::info!("Panel: {action:?}");
+fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
+    if !matches!(action, ToApp::Live { .. } | ToApp::Record { .. }) {
+        tracing::info!("Panel: {action:?}");
+    }
     match &action {
+        ToApp::Live { group_id, control_id, level } => following.level(group_id, control_id, *level),
+        ToApp::Record { group_id, control_id, samples } => {
+            if super::pinned::play_recording(app, group_id, control_id, samples) {
+                following.control = None;
+            } else {
+                following.stop();
+            }
+            refresh(app);
+        }
         ToApp::Control { group_id, control_id, level, pick, time } => {
             super::pinned::press(app, group_id, control_id, *level, *pick, *time);
             refresh(app);

@@ -292,6 +292,7 @@ export const INTIFACE_PATTERN_OFF_ID = 'off'
 // ever one of `allowedPatterns`.
 export const VIEWER_PATTERN_ID = 'viewer'
 export const VIEWER_LIVE_ID = 'viewer-live'
+export const HOST_PATTERN_ID = 'host'
 
 // A recorded pattern is a list of intensities (0-100), one every PATTERN_SAMPLE_MS, played in a loop.
 export const PATTERN_SAMPLE_MS = 50

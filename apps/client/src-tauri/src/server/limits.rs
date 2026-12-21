@@ -16,6 +16,7 @@ use crate::owo::model::Muscle;
 pub const OFF_ID: &str = "off";
 pub const VIEWER_PATTERN_ID: &str = "viewer";
 pub const VIEWER_LIVE_ID: &str = "viewer-live";
+pub const HOST_PATTERN_ID: &str = "host";
 pub const PATTERN_SAMPLE_MS: f64 = 50.0;
 pub const PATTERN_MIN_MS: f64 = 1000.0;
 pub const PATTERN_MAX_MS: f64 = 30000.0;

@@ -849,4 +849,112 @@ mod tests {
         panel.state.pinned.tiles[0].kind = voice(false, 0);
         assert_eq!(press(&ctx, &mut panel, "Turn on"), sent(Some(1), None), "picking while it's on changes nothing");
     }
+
+    fn pattern(mine: bool) -> TileKind {
+        use crate::wrist::protocol::Pattern;
+        let named = |name: &str, shape: Vec<u8>| Pattern { name: name.into(), shape };
+        TileKind::Pattern { patterns: vec![named("Off", vec![]), named("Pulse", vec![0, 100, 0])], current: (!mine).then_some(0), status: "Off".into(), mine }
+    }
+
+    fn recorder(ctx: &egui::Context) -> (Panel, Rect) {
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = vec![tile("toy", pattern(false), false)];
+        assert!(press(ctx, &mut panel, "toy").is_empty());
+        assert!(press(ctx, &mut panel, "Record your own").is_empty());
+        let pad = find(ctx, &mut panel, "Record here");
+        (panel, pad)
+    }
+
+    fn hold_for(ctx: &egui::Context, panel: &mut Panel, pos: Pos2, ms: u64) -> Vec<ToApp> {
+        let mut sent = press_down(ctx, panel, pos);
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(ms) {
+            std::thread::sleep(Duration::from_millis(20));
+            sent.extend(frame(ctx, panel, Vec::new()));
+        }
+        sent
+    }
+
+    fn live(level: Option<f64>) -> ToApp {
+        ToApp::Live { group_id: "g".into(), control_id: "toy".into(), level }
+    }
+
+    #[test]
+    fn a_pattern_is_picked_from_its_list() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = vec![tile("toy", pattern(false), false)];
+        assert!(press(&ctx, &mut panel, "toy").is_empty());
+        let pick = |pick| vec![ToApp::Control { group_id: "g".into(), control_id: "toy".into(), level: None, pick: Some(pick), time: None }];
+        assert_eq!(press(&ctx, &mut panel, "Pulse"), pick(1));
+        assert_eq!(press(&ctx, &mut panel, "Off"), pick(0));
+    }
+
+    #[test]
+    fn a_recording_moves_the_toy_then_loops_once_let_go() {
+        let ctx = context();
+        let (mut panel, pad) = recorder(&ctx);
+        let top = pad.center_top() + Vec2::new(0.0, 5.0);
+        let sent = hold_for(&ctx, &mut panel, top, 1100);
+        assert!(sent.len() > 10 && sent.iter().all(|action| *action == live(Some(1.0))), "{sent:?}");
+        let sent = frame(&ctx, &mut panel, vec![button(top, false)]);
+        let [ToApp::Record { samples, .. }] = &sent[..] else { panic!("{sent:?}") };
+        assert!(samples.len() >= 20 && samples.iter().all(|sample| *sample == 100.0), "{samples:?}");
+        panel.state.pinned.tiles[0].kind = pattern(true);
+        assert_eq!(press(&ctx, &mut panel, "Turn off"), vec![ToApp::Control { group_id: "g".into(), control_id: "toy".into(), level: None, pick: Some(0), time: None }]);
+    }
+
+    #[test]
+    fn a_short_recording_is_thrown_away() {
+        let ctx = context();
+        let (mut panel, pad) = recorder(&ctx);
+        hold_for(&ctx, &mut panel, pad.center(), 100);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(pad.center(), false)]), vec![live(None)]);
+        assert!(press(&ctx, &mut panel, "Play it").is_empty());
+    }
+
+    #[test]
+    fn a_recording_cut_off_stops_the_toy_and_only_plays_when_asked() {
+        let ctx = context();
+        let (mut panel, pad) = recorder(&ctx);
+        hold_for(&ctx, &mut panel, pad.center(), 1100);
+        assert_eq!(frame(&ctx, &mut panel, vec![button(Pos2::ZERO, false), egui::Event::PointerGone]), vec![live(None)], "the hand left");
+        assert!(matches!(press(&ctx, &mut panel, "Play it")[..], [ToApp::Record { .. }]));
+
+        hold_for(&ctx, &mut panel, pad.center(), 100);
+        std::thread::sleep(Duration::from_millis(350));
+        assert_eq!(frame(&ctx, &mut panel, Vec::new()), vec![live(None)], "nothing was drawn for a while");
+        assert!(frame(&ctx, &mut panel, Vec::new()).is_empty(), "the same press doesn't start another");
+        frame(&ctx, &mut panel, vec![button(pad.center(), false)]);
+
+        hold_for(&ctx, &mut panel, pad.center(), 100);
+        panel.state.paused = true;
+        assert_eq!(frame(&ctx, &mut panel, Vec::new()), vec![live(None)], "stopped");
+    }
+
+    fn shaky_press(ctx: &egui::Context, panel: &mut Panel, label: &str) -> Vec<ToApp> {
+        let pos = find(ctx, panel, label).center();
+        let mut sent = press_down(ctx, panel, pos);
+        for i in 0..20 {
+            let shake = Vec2::new(0.0, if i % 2 == 0 { 3.0 } else { -3.0 });
+            sent.extend(frame(ctx, panel, vec![egui::Event::PointerMoved(pos + shake)]));
+        }
+        sent.extend(frame(ctx, panel, vec![button(pos, false)]));
+        sent
+    }
+
+    #[test]
+    fn a_shaky_hand_still_picks_from_a_list() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = vec![tile("toy", pattern(false), false), tile("outfit", TileKind::Menu { options: (0..40).map(|i| format!("Option {i}")).collect(), current: None }, false)];
+        press(&ctx, &mut panel, "toy");
+        assert_eq!(shaky_press(&ctx, &mut panel, "Pulse").len(), 1);
+        shaky_press(&ctx, &mut panel, "Record your own");
+        find(&ctx, &mut panel, "Record here");
+        press(&ctx, &mut panel, "Back");
+        press(&ctx, &mut panel, "Back");
+        press(&ctx, &mut panel, "outfit");
+        assert_eq!(shaky_press(&ctx, &mut panel, "Option 3").len(), 1, "a list that scrolls");
+    }
 }

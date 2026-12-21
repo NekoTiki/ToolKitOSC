@@ -41,9 +41,10 @@ pub enum TileKind {
     Step { option: String, at: usize, count: usize },
     /// A voice effect the control sets. `left`: seconds until a timed one ends or, off, can play again.
     Voice { effect: String, on: bool, timed: bool, left: u64 },
-    /// A press opens a list to pick from, on its own page: an enum, a boolean-enum's inputs, a toy
-    /// pattern (Off first) or a bHaptics effect (Buzz first). `current` is highlighted.
+    /// A press opens a list to pick from, on its own page: an enum, a boolean-enum's inputs or a
+    /// bHaptics effect (Buzz first). `current` is highlighted.
     Menu { options: Vec<String>, current: Option<usize> },
+    Pattern { patterns: Vec<Pattern>, current: Option<usize>, status: String, mine: bool },
     /// Dragged along, 0–1: a slider or a toy.
     Level { value: f64 },
     /// A press applies it: a preset.
@@ -54,6 +55,12 @@ pub enum TileKind {
     VoicePick { effects: Vec<String>, pick: usize, level: f64, on: bool, seconds: u64, left: u64 },
     /// Only in the app: a type the panel doesn't know.
     AppOnly
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pattern {
+    pub name: String,
+    pub shape: Vec<u8>
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -192,6 +199,10 @@ pub enum ToApp {
     Panel { width_cm: Option<f32>, opacity: Option<f32>, vr_batteries: Option<bool> },
     /// Starts Intiface Central.
     LaunchIntiface,
+    #[serde(rename_all = "camelCase")]
+    Live { group_id: String, control_id: String, level: Option<f64> },
+    #[serde(rename_all = "camelCase")]
+    Record { group_id: String, control_id: String, samples: Vec<f64> },
     /// A pinned tile pressed: toggled, a preset, a shock after its hold. `level` for a slider or toy
     /// dragged to it or a chosen strength, `pick` for the option picked from a `TileKind::Menu` or stepped to.
     #[serde(rename_all = "camelCase")]
