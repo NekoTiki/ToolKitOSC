@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { HudMode } from '@renderer/components/settings/HudLayout.vue'
 import HudLayout from '@renderer/components/settings/HudLayout.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
@@ -107,18 +106,11 @@ const askVrcx = async (): Promise<void> => {
   await api.vrcxSetReadData(allow)
 }
 
-const hudMode = ref<HudMode>('arrange')
-
 const arrangeHud = (arrangement: HudArrangement): void => {
   const locationAdded = arrangement.location && !settings.value?.hud.location
 
   change((s) => Object.assign(s.hud, arrangement))
   if (locationAdded) void askVrcx()
-}
-
-const previewHud = (edit: (hud: OverlayHud) => void): void => {
-  hudMode.value = 'preview'
-  change((s) => edit(s.hud))
 }
 
 const change = (edit: (settings: OverlaySettings) => void): void => {
@@ -266,7 +258,6 @@ const sendTest = (): void => {
 
       <template v-if="settings.hud.enabled">
         <HudLayout
-          v-model:mode="hudMode"
           :hud="settings.hud"
           @arrange="arrangeHud"
           @viewers="(on) => change((s) => (s.hud.viewers = on))"
@@ -288,7 +279,7 @@ const sendTest = (): void => {
                 :step="1"
                 size="lg"
                 aria-label="Away from the edges"
-                @update:model-value="previewHud((hud) => (hud.insetDeg = slider($event, 0)))"
+                @update:model-value="change((s) => (s.hud.insetDeg = slider($event, 0)))"
               />
             </UFormField>
             <UFormField :label="`Size · ${Math.round(settings.hud.size * 100)} %`">
@@ -299,7 +290,7 @@ const sendTest = (): void => {
                 :step="10"
                 size="lg"
                 aria-label="Size"
-                @update:model-value="previewHud((hud) => (hud.size = slider($event, 100) / 100))"
+                @update:model-value="change((s) => (s.hud.size = slider($event, 100) / 100))"
               />
             </UFormField>
             <UFormField :label="`Opacity · ${Math.round(settings.hud.opacity * 100)} %`">
@@ -310,7 +301,7 @@ const sendTest = (): void => {
                 :step="5"
                 size="lg"
                 aria-label="Opacity"
-                @update:model-value="previewHud((hud) => (hud.opacity = slider($event, 85) / 100))"
+                @update:model-value="change((s) => (s.hud.opacity = slider($event, 85) / 100))"
               />
             </UFormField>
             <UFormField
