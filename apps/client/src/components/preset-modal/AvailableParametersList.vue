@@ -46,9 +46,9 @@ const add = (param: FilterableParameter): void => {
     <UScrollArea
       v-else
       :items="availableParameters"
-      :virtualize="{ lanes }"
+      :virtualize="{ lanes, estimateSize: 44, skipMeasurement: true, overscan: 6 }"
       class="h-80 @4xl:h-auto @4xl:min-h-0 @4xl:flex-1"
-      :ui="{ item: lanes > 1 ? 'pr-6 pb-2' : 'pb-2 last:pb-0' }"
+      :ui="{ item: lanes > 1 ? 'h-11 pr-6 pb-2' : 'h-11 pb-2' }"
     >
       <template #default="{ item: parameter }">
         <div class="flex items-center gap-2">
@@ -61,23 +61,14 @@ const add = (param: FilterableParameter): void => {
               <span v-if="!parameter.captured">- not seen yet</span>
             </p>
           </div>
-          <UTooltip>
-            <UButton
-              :icon="parameter.excluded ? 'i-lucide-eye' : 'i-lucide-eye-off'"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              @click="setExcluded(parameter.address, !parameter.excluded)"
-            />
-
-            <template #content>
-              {{
-                parameter.excluded
-                  ? 'Re-include this address avatar-wide'
-                  : 'Exclude this address avatar-wide from future presets'
-              }}
-            </template>
-          </UTooltip>
+          <UButton
+            :icon="parameter.excluded ? 'i-lucide-eye' : 'i-lucide-eye-off'"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :title="parameter.excluded ? 'Re-include this address avatar-wide' : 'Exclude this address avatar-wide from future presets'"
+            @click="setExcluded(parameter.address, !parameter.excluded)"
+          />
           <UButton
             icon="i-lucide-plus"
             color="primary"

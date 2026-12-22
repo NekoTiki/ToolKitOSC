@@ -165,6 +165,10 @@ onMounted(() => {
 
 const tab = ref<'in' | 'available'>('in')
 const { width } = useElementSize(useTemplateRef<InstanceType<typeof FormSection>>('parameterCard'))
+const painted = ref(false)
+
+onMounted(() => requestAnimationFrame(() => setTimeout(() => (painted.value = true))))
+
 const lanes = computed(() => Math.min(3, Math.max(1, Math.floor(width.value / 420))))
 
 const availableCount = computed(() => {
@@ -650,11 +654,11 @@ onBeforeRouteLeave(async (to) => {
             from each item's own padding - virtualized rows are absolutely positioned, so a gap on
             the container wouldn't apply. -->
             <UScrollArea
-              v-else
+              v-else-if="painted"
               :items="draft.parameters"
-              :virtualize="{ lanes }"
+              :virtualize="{ lanes, estimateSize: 44, skipMeasurement: true, overscan: 6 }"
               class="h-104 @4xl:h-auto @4xl:min-h-0 @4xl:flex-1"
-              :ui="{ item: lanes > 1 ? 'pr-6 pb-2' : 'pb-2 last:pb-0' }"
+              :ui="{ item: lanes > 1 ? 'h-11 pr-6 pb-2' : 'h-11 pb-2' }"
             >
               <template #default="{ item: parameter, index }">
                 <ParameterRow
