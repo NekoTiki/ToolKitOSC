@@ -16,6 +16,7 @@ import { timeAgo } from '@renderer/utils/time'
 import type { Preset, PresetParameter } from '@toolkitosc/shared-ui'
 import _ from 'lodash'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { VueDraggable } from 'vue-draggable-plus'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 
 // Presets: saved snapshots of parameter values, applied in one tap (from here or from a Preset
@@ -27,13 +28,17 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const { avatarDetails } = useAvatarDetails()
-const { presets, originalState, getPreset, addPreset, updatePreset, deletePreset, applyPreset, captureParameters, coverage, includedParameters } = usePresets()
+const { presets, originalState, getPreset, addPreset, updatePreset, deletePreset, setPresets, applyPreset, captureParameters, coverage, includedParameters } = usePresets()
 const { openModal: confirm } = useAreYouSureModal()
 
 const isNew = route.name === 'preset-new'
 const presetId = computed(() => (typeof route.params.presetId === 'string' ? route.params.presetId : null))
 const isOriginal = computed(() => presetId.value === ORIGINAL_STATE_ID)
-const listed = computed(() => (originalState.value ? [originalState.value, ...presets.value] : presets.value))
+const listed = computed<Preset[]>({
+  get: () => (originalState.value ? [originalState.value, ...presets.value] : presets.value),
+  set: (list) => setPresets(list.filter((item) => item.id !== ORIGINAL_STATE_ID))
+})
+const reordering = ref(false)
 const preset = computed(() => (presetId.value ? getPreset(presetId.value) : undefined))
 
 // /presets alone opens the first preset, if any.
@@ -275,6 +280,14 @@ const removeFromMenu = async (item: Preset): Promise<void> => {
   if (ok) deletePreset(item.id)
 }
 
+const move = (id: string, by: -1 | 1): void => {
+  const list = [...presets.value]
+  const from = list.findIndex((item) => item.id === id)
+
+  list.splice(from + by, 0, ...list.splice(from, 1))
+  setPresets(list)
+}
+
 // A preset's actions, from its row in the sidebar: right-click it, or press "⋯" on the open one
 // (VR pointers have no right-click).
 const presetMenu = (item: Preset): DropdownMenuItem[][] => item.id === ORIGINAL_STATE_ID ? [
@@ -292,8 +305,19 @@ const presetMenu = (item: Preset): DropdownMenuItem[][] => item.id === ORIGINAL_
     },
     { label: 'Duplicate', icon: 'i-lucide-copy', onSelect: () => duplicate(item) }
   ],
+  [
+    { label: 'Move up', icon: 'i-lucide-arrow-up', disabled: presets.value[0]?.id === item.id, onSelect: () => move(item.id, -1) },
+    { label: 'Move down', icon: 'i-lucide-arrow-down', disabled: presets.value.at(-1)?.id === item.id, onSelect: () => move(item.id, 1) }
+  ],
   [{ label: 'Delete', icon: 'i-lucide-trash-2', color: 'error', onSelect: () => void removeFromMenu(item) }]
 ]
+
+const menuPreset = ref<Preset>()
+
+const pickPreset = (event: MouseEvent): void => {
+  const id = (event.target as Element).closest<HTMLElement>('[data-preset-id]')?.dataset.presetId
+  menuPreset.value = listed.value.find((item) => item.id === id)
+}
 
 onBeforeRouteLeave(async () => {
   if (saved.value || !dirty.value) return true
@@ -305,8 +329,17 @@ onBeforeRouteLeave(async () => {
 <template>
   <PageLayout>
     <template #sidebar>
-      <div class="flex min-h-9 shrink-0 items-center">
+      <div class="flex min-h-9 shrink-0 items-center justify-between gap-2">
         <b class="text-xl font-semibold text-highlighted">Presets</b>
+        <UButton
+          v-if="reordering || presets.length > 1"
+          :icon="reordering ? 'i-lucide-check' : 'i-lucide-arrow-up-down'"
+          :color="reordering ? 'primary' : 'neutral'"
+          variant="subtle"
+          @click="reordering = !reordering"
+        >
+          {{ reordering ? 'Done' : 'Reorder' }}
+        </UButton>
       </div>
       <UButton
         icon="i-lucide-camera"
@@ -322,54 +355,80 @@ onBeforeRouteLeave(async () => {
         class="-mr-1.5 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1.5"
       >
         <UContextMenu
-          v-for="item in listed"
-          :key="item.id"
-          :items="presetMenu(item)"
+          :items="menuPreset ? presetMenu(menuPreset) : []"
+          :disabled="!menuPreset"
         >
-          <RouterLink
-            :to="`/presets/${item.id}`"
-            class="group grid min-h-14.5 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-2xl border px-2.5 py-2 transition-colors"
-            :class="[
-              item.id === presetId ? 'border-primary/50 bg-primary/14' : 'hover:bg-(--aurora-glass)',
-              item.id === ORIGINAL_STATE_ID ? 'border-dashed border-secondary/60' : item.id !== presetId && 'border-transparent'
-            ]"
-          >
-            <span
-              class="relative row-span-2 grid size-8.5 place-items-center rounded-xl bg-(--aurora-well)"
-              :class="item.id === ORIGINAL_STATE_ID ? 'text-secondary' : item.id === presetId ? 'text-primary' : 'text-muted'"
+          <div @contextmenu.capture="pickPreset">
+            <VueDraggable
+              v-model="listed"
+              handle=".preset-handle"
+              :disabled="!reordering"
+              :animation="200"
+              :force-fallback="true"
+              class="flex flex-col gap-1.5"
             >
-              <UIcon
-                :name="item.icon || 'i-lucide-layers'"
-                class="size-4.5 group-hover:invisible group-has-focus-visible:invisible"
-              />
-              <!-- Shown on hover (or keyboard focus): applies the preset without opening it. -->
-              <UButton
-                icon="i-lucide-play"
-                variant="solid"
-                class="pointer-events-none absolute inset-0 justify-center rounded-xl opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
-                :aria-label="`Apply ${item.name}`"
-                @click.prevent.stop="applyItem(item)"
-              />
-            </span>
-            <b class="truncate text-[14.5px] font-semibold text-highlighted">{{ item.name }}</b>
-            <!-- .prevent: the menu button sits inside the link, and must not follow it. -->
-            <UDropdownMenu
-              v-if="item.id === presetId"
-              :items="presetMenu(item)"
-              :content="{ align: 'start', side: 'right' }"
-            >
-              <UButton
-                icon="i-lucide-ellipsis"
-                color="neutral"
-                variant="ghost"
-                size="md"
-                class="row-span-2"
-                :aria-label="`${item.name} actions`"
-                @click.prevent.stop
-              />
-            </UDropdownMenu>
-            <small class="col-start-2 truncate text-xs text-muted">{{ item.parameters.length }} parameters · {{ item.sharedWith?.length ? `Shared with ${item.sharedWith.length - 1} more · ` : '' }}{{ item.id === ORIGINAL_STATE_ID ? 'This session' : timeAgo(item.updatedAt) }}</small>
-          </RouterLink>
+              <RouterLink
+                v-for="item in listed"
+                :key="item.id"
+                :data-preset-id="item.id"
+                draggable="false"
+                :to="`/presets/${item.id}`"
+                class="group grid min-h-14.5 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-0.5 rounded-2xl border px-2.5 py-2 transition-colors"
+                :class="[
+                  item.id === presetId ? 'border-primary/50 bg-primary/14' : 'hover:bg-(--aurora-glass)',
+                  item.id === ORIGINAL_STATE_ID ? 'border-dashed border-secondary/60' : item.id !== presetId && 'border-transparent'
+                ]"
+              >
+                <span
+                  class="relative row-span-2 grid size-8.5 place-items-center rounded-xl bg-(--aurora-well)"
+                  :class="item.id === ORIGINAL_STATE_ID ? 'text-secondary' : item.id === presetId ? 'text-primary' : 'text-muted'"
+                >
+                  <UIcon
+                    :name="item.icon || 'i-lucide-layers'"
+                    class="size-4.5 group-hover:invisible group-has-focus-visible:invisible"
+                  />
+                  <!-- Shown on hover (or keyboard focus): applies the preset without opening it. -->
+                  <UButton
+                    v-if="!reordering"
+                    icon="i-lucide-play"
+                    variant="solid"
+                    class="pointer-events-none absolute inset-0 justify-center rounded-xl opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
+                    :aria-label="`Apply ${item.name}`"
+                    @click.prevent.stop="applyItem(item)"
+                  />
+                </span>
+                <b class="truncate text-[14.5px] font-semibold text-highlighted">{{ item.name }}</b>
+                <!-- .prevent: the menu button sits inside the link, and must not follow it. -->
+                <span
+                  v-if="reordering && item.id !== ORIGINAL_STATE_ID"
+                  class="preset-handle row-span-2 grid size-9 cursor-grab place-items-center rounded-xl bg-(--aurora-well) text-muted active:cursor-grabbing"
+                  title="Drag to reorder"
+                  @click.prevent.stop
+                >
+                  <UIcon
+                    name="i-lucide-grip-vertical"
+                    class="size-4"
+                  />
+                </span>
+                <UDropdownMenu
+                  v-else-if="item.id === presetId"
+                  :items="presetMenu(item)"
+                  :content="{ align: 'start', side: 'right' }"
+                >
+                  <UButton
+                    icon="i-lucide-ellipsis"
+                    color="neutral"
+                    variant="ghost"
+                    size="md"
+                    class="row-span-2"
+                    :aria-label="`${item.name} actions`"
+                    @click.prevent.stop
+                  />
+                </UDropdownMenu>
+                <small class="col-start-2 truncate text-xs text-muted">{{ item.parameters.length }} parameters · {{ item.sharedWith?.length ? `Shared with ${item.sharedWith.length - 1} more · ` : '' }}{{ item.id === ORIGINAL_STATE_ID ? 'This session' : timeAgo(item.updatedAt) }}</small>
+              </RouterLink>
+            </VueDraggable>
+          </div>
         </UContextMenu>
         <p
           v-if="!listed.length"
