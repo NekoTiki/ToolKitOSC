@@ -52,6 +52,7 @@ struct Touch {
     pointer: Option<Pos2>,
     over: Option<Rect>,
     over_clip: Option<Rect>,
+    over_shape: Option<Vec<Pos2>>,
     sliders: Vec<Rect>,
     last_sliders: Vec<Rect>,
     last_over: Option<Rect>,
@@ -115,7 +116,21 @@ impl Cx<'_> {
         if self.touch.pointer.is_some_and(|pos| rect.contains(pos) && self.clip.map_or(true, |clip| clip.contains(pos))) {
             self.touch.over = Some(rect);
             self.touch.over_clip = self.clip;
+            self.touch.over_shape = None;
         }
+    }
+
+    pub fn clicked_shape(&mut self, outline: &[Pos2], inside: impl Fn(Pos2) -> bool) -> bool {
+        if self.touch.pointer.is_some_and(&inside) {
+            self.touch.over = Some(Rect::from_points(outline));
+            self.touch.over_clip = None;
+            self.touch.over_shape = Some(outline.to_vec());
+        }
+        self.touch.click.is_some_and(|(from, to)| inside(from) && inside(to))
+    }
+
+    pub fn pointer(&self) -> Option<Pos2> {
+        self.touch.pointer
     }
 
     /// The press held now scrolled something, so letting go isn't a click.
@@ -283,6 +298,7 @@ impl Panel {
             touch.wheel_at = Some(Instant::now());
         }
         touch.over = None;
+        touch.over_shape = None;
         touch.last_sliders = std::mem::take(&mut touch.sliders);
         let mut cx = Cx { theme, actions: Vec::new(), floating: *floating, place: None, again: false, clip: None, touch };
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
@@ -311,7 +327,15 @@ impl Panel {
             if let Some(rect) = over {
                 let round = if rect.width() > PANE.x - 2.0 * MARGIN { PANE_ROUND } else { TILE_ROUND.min(rect.height() / 2.0) };
                 let clip = cx.touch.over_clip.map_or(Rect::EVERYTHING, |clip| clip.expand(4.0));
-                ui.painter().with_clip_rect(clip).rect_stroke(rect.expand(2.0), Rounding::same(round + 2.0), Stroke::new(2.5_f32, cx.theme.primary));
+                let stroke = Stroke::new(2.5_f32, cx.theme.primary);
+                match cx.touch.over_shape.take() {
+                    Some(outline) => {
+                        ui.painter().add(egui::Shape::closed_line(outline, stroke));
+                    }
+                    None => {
+                        ui.painter().with_clip_rect(clip).rect_stroke(rect.expand(2.0), Rounding::same(round + 2.0), stroke);
+                    }
+                }
             }
             let wheeling = cx.touch.wheel_at.is_some_and(|at| at.elapsed() < WHEEL_QUIET);
             cx.touch.buzz |= over.is_some() && over != cx.touch.last_over && !down && !wheeling;
@@ -484,6 +508,27 @@ mod tests {
 
     fn control(id: &str, level: Option<f64>) -> ToApp {
         ToApp::Control { group_id: "g".into(), control_id: id.into(), level, pick: None, time: None }
+    }
+
+    fn radial() -> Panel {
+        use crate::wrist::protocol::{RemoteChoice, RemoteFolder, RemoteSlot};
+        let names = [Some("Ears"), Some("Fluffy tail wag speed and strength"), None, Some("Left wing"), Some("Jacket with the hood"), Some("Glow"), None, Some("Boots")];
+        let slot = |kind: &str, i: usize| RemoteSlot { key: format!("P1/{kind}/{}", i + 1), kind: kind.into(), index: i as u32 + 1, control: names[i].map(str::to_owned), value: names[i].map(|_| if i % 2 == 0 { 1.0 } else { 0.42 }), hold: false };
+        let slots = ["Toggle", "Slider"].iter().flat_map(|kind| (0..8).map(move |i| slot(kind, i))).chain((0..4).map(|i| slot("Option", i))).collect();
+        let choices = vec![RemoteChoice { group_id: "g".into(), control_id: "ears".into(), name: "Ears".into(), kinds: vec!["Toggle".into()] }];
+        let mut panel = on_page("Remote");
+        panel.state.remote.folders = vec![RemoteFolder { person: 1, who: Some("Alice".into()), status: "Connected".into(), online: true, slots, choices }];
+        panel
+    }
+
+    #[test]
+    fn a_slice_or_its_row_opens_the_slot() {
+        let ctx = context();
+        for label in ["P1/Toggle/3", "row P1/Toggle/3"] {
+            let mut panel = radial();
+            assert!(press(&ctx, &mut panel, label).is_empty());
+            assert_eq!(press(&ctx, &mut panel, "Ears"), vec![ToApp::RemoteBind { slot: "P1/Toggle/3".into(), group_id: "g".into(), control_id: "ears".into() }]);
+        }
     }
 
     #[test]

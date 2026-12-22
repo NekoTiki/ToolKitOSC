@@ -33,6 +33,15 @@ pub fn bold(ui: &Ui, pos: Pos2, anchor: Align2, text: &str, size: f32, color: Co
     text_in(ui, pos, anchor, text, FontId::new(size, FontFamily::Name(BOLD.into())), color, width)
 }
 
+pub fn two_line_text(ui: &Ui, pos: Pos2, anchor: Align2, text: &str, size: f32, color: Color32, width: f32) {
+    let mut job = egui::text::LayoutJob::simple(text.to_owned(), FontId::proportional(size), color, width.max(0.0));
+    job.wrap.max_rows = 2;
+    job.halign = anchor.x();
+    let galley = ui.fonts(|fonts| fonts.layout_job(job));
+    let at = Align2([Align::Min, anchor.y()]).anchor_size(pos, galley.size()).min;
+    ui.painter().galley(at, galley, color);
+}
+
 pub fn icon(ui: &Ui, center: Pos2, icon: &str, size: f32, color: Color32) {
     text_in(ui, center, Align2::CENTER_CENTER, icon, FontId::new(size, FontFamily::Name(ICONS.into())), color, f32::INFINITY);
 }
@@ -213,6 +222,19 @@ pub fn button(ui: &mut Ui, cx: &mut Cx, label: &str, width: f32) -> bool {
     let rect = take(ui, width, HEADER_HEIGHT);
     pressable(ui, cx.theme, rect, BUTTON_ROUND);
     text(ui, rect.center(), Align2::CENTER_CENTER, label, 14.0, cx.theme.fg, rect.width() - 12.0);
+    cx.mark(label, rect);
+    cx.clicked(rect)
+}
+
+pub fn tab(ui: &mut Ui, cx: &mut Cx, label: &str, on: bool) -> bool {
+    let width = egui::WidgetText::from(label).into_galley(ui, None, f32::INFINITY, FontId::proportional(SMALL)).size().x + 20.0;
+    let rect = take(ui, width, HEADER_HEIGHT);
+    if on {
+        lit(ui, cx.theme, rect, BUTTON_ROUND, cx.theme.primary);
+    } else {
+        pressable(ui, cx.theme, rect, BUTTON_ROUND);
+    }
+    text(ui, rect.center(), Align2::CENTER_CENTER, label, SMALL, cx.theme.fg, f32::INFINITY);
     cx.mark(label, rect);
     cx.clicked(rect)
 }
