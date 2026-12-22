@@ -72,35 +72,88 @@ impl Default for PanelSettings {
     }
 }
 
-/// Which corner of your view the HUD sits in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum Corner {
+pub enum Spot {
+    TopLeft,
+    TopCenter,
+    TopRight,
     #[default]
     BottomLeft,
-    BottomRight,
-    TopLeft,
-    TopRight
+    BottomCenter,
+    BottomRight
+}
+
+impl Spot {
+    pub const ALL: [Self; 6] = [Self::TopLeft, Self::TopCenter, Self::TopRight, Self::BottomLeft, Self::BottomCenter, Self::BottomRight];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::TopLeft => "Top left",
+            Self::TopCenter => "Top center",
+            Self::TopRight => "Top right",
+            Self::BottomLeft => "Bottom left",
+            Self::BottomCenter => "Bottom center",
+            Self::BottomRight => "Bottom right"
+        }
+    }
+
+    pub fn is_top(self) -> bool {
+        matches!(self, Self::TopLeft | Self::TopCenter | Self::TopRight)
+    }
+
+    pub fn side(self) -> f32 {
+        match self {
+            Self::TopLeft | Self::BottomLeft => -1.0,
+            Self::TopCenter | Self::BottomCenter => 0.0,
+            Self::TopRight | Self::BottomRight => 1.0
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HudCard {
+    Status,
+    Location,
+    LastAction,
+    RadialHelper,
+    Remotes,
+    ControlledBy,
+    Leash,
+    Toys,
+    Warnings
+}
+
+impl HudCard {
+    pub const ALL: [Self; 9] =
+        [Self::Status, Self::Location, Self::LastAction, Self::RadialHelper, Self::Remotes, Self::ControlledBy, Self::Leash, Self::Toys, Self::Warnings];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardSpot {
+    pub card: HudCard,
+    pub spot: Spot
 }
 
 /// How the HUD keeps up with your head.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Follow {
-    /// Stays put in the world while you look around a little, then glides back to its corner.
+    /// Stays put in the world while you look around a little, then glides back to its place.
     #[default]
     Lazy,
     /// Moves exactly with your view.
     Glued
 }
 
-/// The HUD in a corner of your view. Display only: nothing on it is pressed.
+/// The HUD at the edges of your view. Display only: nothing on it is pressed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct HudSettings {
     pub enabled: bool,
-    pub corner: Corner,
-    /// How far in from the corner of your view, in degrees, 0–25.
+    pub cards: Vec<CardSpot>,
+    /// How far in from the edges of your view, in degrees, 0–25.
     pub inset_deg: f32,
     /// 0.5–2, 1 is the usual size. It keeps that size in your view at any distance.
     pub size: f32,
@@ -130,7 +183,7 @@ impl Default for HudSettings {
     fn default() -> Self {
         Self {
             enabled: false,
-            corner: Corner::BottomLeft,
+            cards: HudCard::ALL.map(|card| CardSpot { card, spot: Spot::default() }).to_vec(),
             inset_deg: 0.0,
             size: 1.0,
             opacity: 0.85,
@@ -149,6 +202,70 @@ impl Default for HudSettings {
             remotes: false,
             controlled_by: true
         }
+    }
+}
+
+impl HudSettings {
+    pub fn on(&mut self, card: HudCard) -> &mut bool {
+        match card {
+            HudCard::Status => &mut self.status,
+            HudCard::Location => &mut self.location,
+            HudCard::LastAction => &mut self.last_action,
+            HudCard::RadialHelper => &mut self.radial_helper,
+            HudCard::Remotes => &mut self.remotes,
+            HudCard::ControlledBy => &mut self.controlled_by,
+            HudCard::Leash => &mut self.leash,
+            HudCard::Toys => &mut self.toys,
+            HudCard::Warnings => &mut self.warnings
+        }
+    }
+
+    pub fn is_on(&self, card: HudCard) -> bool {
+        match card {
+            HudCard::Status => self.status,
+            HudCard::Location => self.location,
+            HudCard::LastAction => self.last_action,
+            HudCard::RadialHelper => self.radial_helper,
+            HudCard::Remotes => self.remotes,
+            HudCard::ControlledBy => self.controlled_by,
+            HudCard::Leash => self.leash,
+            HudCard::Toys => self.toys,
+            HudCard::Warnings => self.warnings
+        }
+    }
+
+    pub fn spot_of(&self, card: HudCard) -> Spot {
+        self.cards.iter().find(|at| at.card == card).map_or_else(Spot::default, |at| at.spot)
+    }
+
+    pub fn cards_at(&self, spot: Spot) -> Vec<HudCard> {
+        self.cards.iter().filter(|at| at.spot == spot && self.is_on(at.card)).map(|at| at.card).collect()
+    }
+
+    pub fn uses(&self, spot: Spot) -> bool {
+        self.enabled && self.cards.iter().any(|at| at.spot == spot && self.is_on(at.card))
+    }
+
+    pub fn put(&mut self, card: HudCard, spot: Spot) {
+        self.cards.retain(|at| at.card != card);
+        self.cards.push(CardSpot { card, spot });
+    }
+
+    pub fn swap(&mut self, a: HudCard, b: HudCard) {
+        let find = |card| self.cards.iter().position(|at| at.card == card);
+        if let (Some(a), Some(b)) = (find(a), find(b)) {
+            self.cards.swap(a, b);
+        }
+    }
+
+    pub fn complete(&mut self) {
+        let mut seen = Vec::new();
+        self.cards.retain(|at| {
+            let new = !seen.contains(&at.card);
+            seen.push(at.card);
+            new
+        });
+        self.cards.extend(HudCard::ALL.into_iter().filter(|card| !seen.contains(card)).map(|card| CardSpot { card, spot: Spot::default() }));
     }
 }
 

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::model::{OverlaySettings, PANEL_WIDTH_CM};
+use super::model::{OverlaySettings, Spot, PANEL_WIDTH_CM};
 
 const FILE: &str = "overlay.json";
 
@@ -33,7 +33,15 @@ fn parse(data: &str) -> serde_json::Result<OverlaySettings> {
             panel.insert("dockWidthCm".into(), scaled.into());
         }
     }
-    serde_json::from_value(json)
+    let old_corner = json.get_mut("hud").and_then(serde_json::Value::as_object_mut).and_then(|hud| hud.remove("corner").filter(|_| !hud.contains_key("cards")));
+    let mut settings: OverlaySettings = serde_json::from_value(json)?;
+    if let Some(corner) = old_corner {
+        let spot: Spot = serde_json::from_value(corner)?;
+        settings.hud.cards.iter_mut().for_each(|at| at.spot = spot);
+        settings.hud.status |= settings.hud.viewers;
+    }
+    settings.hud.complete();
+    Ok(settings)
 }
 
 fn write_file(app: &AppHandle, settings: &OverlaySettings) {
@@ -72,6 +80,7 @@ pub fn get(app: &AppHandle) -> OverlaySettings {
 
 #[cfg(test)]
 mod tests {
+    use super::super::model::HudCard;
     use super::*;
 
     #[test]
@@ -81,5 +90,24 @@ mod tests {
         assert_eq!(width(r#"{"panel":{"widthCm":30.0}}"#), 45.0);
         assert_eq!(width(r#"{"panel":{"widthCm":16.0,"dockWidthCm":31.0}}"#), 31.0);
         assert_eq!(width("{}"), 24.0);
+    }
+
+    #[test]
+    fn a_hud_set_in_a_corner_keeps_every_card_there() {
+        let hud = parse(r#"{"hud":{"corner":"top-right","status":false,"viewers":true,"toys":true}}"#).unwrap().hud;
+        assert_eq!(hud.cards.len(), HudCard::ALL.len());
+        assert!(hud.cards.iter().all(|at| at.spot == Spot::TopRight));
+        assert!(hud.status && hud.viewers && hud.toys);
+        assert_eq!(parse("{}").unwrap(), OverlaySettings::default());
+    }
+
+    #[test]
+    fn placed_cards_keep_their_place_and_order() {
+        let mut settings = OverlaySettings::default();
+        settings.hud.put(HudCard::Status, Spot::TopCenter);
+        settings.hud.swap(HudCard::Location, HudCard::Warnings);
+        assert_eq!(parse(&serde_json::to_string(&settings).unwrap()).unwrap(), settings);
+        let hud = parse(r#"{"hud":{"cards":[{"card":"toys","spot":"top-left"},{"card":"toys","spot":"top-right"}]}}"#).unwrap().hud;
+        assert_eq!((hud.cards.len(), hud.spot_of(HudCard::Toys)), (HudCard::ALL.len(), Spot::TopLeft));
     }
 }

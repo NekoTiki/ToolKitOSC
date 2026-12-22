@@ -1,5 +1,5 @@
-//! The HUD: a few small cards in a corner of your view, one per thing it shows (see
-//! `crate::overlay::model::HudSettings`), stacked toward that corner and each as wide as what's on
+//! The HUD at one spot of your view: a few small cards, one per thing it shows there (see
+//! `crate::overlay::model::HudSettings`), stacked toward that edge and each as wide as what's on
 //! it. Display only: nothing on it is pressed.
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -10,11 +10,11 @@ use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Round
 use super::theme::{icon, slot_color, Theme, BOLD, TILE_ROUND};
 use super::{widgets, Cx, Touch};
 use crate::addons::State as Status;
-use crate::overlay::model::Corner;
+use crate::overlay::model::{HudCard, Spot};
 use crate::wrist::protocol::{Ask, Entry, Location, RemoteFolder, RemoteLast, RemoteSlot, State, ToApp, ToyRow};
 
-/// The HUD's layout size in points, enough for everything at once. The cards take what they need
-/// of it, from its corner; the rest stays clear.
+/// One spot's layout size in points. The cards take what they need of it, from its edge; the rest
+/// stays clear, and what doesn't fit is left out.
 pub const HUD_SIZE: Vec2 = Vec2::new(340.0, 290.0);
 /// Between the cards, and around them so their outlines aren't cut.
 const SPACE: f32 = 6.0;
@@ -40,6 +40,7 @@ const MAX_REMOTE_LINES: usize = 2;
 
 #[derive(Default)]
 pub struct Hud {
+    spot: Spot,
     state: State,
     theme: Theme,
     shown: HashMap<String, f64>,
@@ -47,6 +48,10 @@ pub struct Hud {
 }
 
 impl Hud {
+    pub fn new(spot: Spot) -> Self {
+        Self { spot, ..Self::default() }
+    }
+
     fn ease_toys(&mut self) -> (Vec<ToyRow>, bool) {
         let now = Instant::now();
         let elapsed = self.last_frame.map_or(1.0 / 60.0, |last| now.duration_since(last).as_secs_f64());
@@ -85,59 +90,57 @@ impl Hud {
     /// Draws the HUD. Returns nothing pressed, and whether to draw again soon (the last action is
     /// fading).
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
-        let (toys, easing) = self.ease_toys();
+        let cards = self.state.hud.cards_at(self.spot);
+        let (toys, easing) = if cards.contains(&HudCard::Toys) { self.ease_toys() } else { (Vec::new(), false) };
         let mut touch = Touch::default();
         let mut cx = Cx { theme: &self.theme, actions: Vec::new(), floating: false, place: None, again: easing, clip: None, touch: &mut touch };
-        let (state, hud) = (&self.state, &self.state.hud);
-        let right = matches!(hud.corner, Corner::BottomRight | Corner::TopRight);
-        let bottom = matches!(hud.corner, Corner::BottomLeft | Corner::BottomRight);
+        let (state, spot) = (&self.state, self.spot);
 
         let mut rows: Vec<(f32, f32, Row)> = Vec::new();
-        if hud.status || hud.viewers {
-            rows.push((ROW, 1.0, Row::Status));
-        }
-        if let Some(location) = state.location.as_ref().filter(|_| hud.location) {
-            rows.push((ROW, 1.0, Row::Location(location)));
-        }
-        if let Some(entry) = state.activity.first().filter(|_| hud.last_action) {
-            let age = Duration::from_millis(now_ms().saturating_sub(entry.at));
-            if age < LAST_FOR + FADE {
-                let fading = age.saturating_sub(LAST_FOR);
-                cx.again = true;
-                let left = 1.0 - age.as_secs_f32() / LAST_FOR.as_secs_f32();
-                rows.push((ROW, 1.0 - fading.as_secs_f32() / FADE.as_secs_f32(), Row::Last(entry, left.max(0.0))));
+        for card in cards {
+            match card {
+                HudCard::Status => rows.push((ROW, 1.0, Row::Status)),
+                HudCard::Location => rows.extend(state.location.as_ref().map(|location| (ROW, 1.0, Row::Location(location)))),
+                HudCard::LastAction => {
+                    let Some(entry) = state.activity.first() else { continue };
+                    let age = Duration::from_millis(now_ms().saturating_sub(entry.at));
+                    if age < LAST_FOR + FADE {
+                        let fading = age.saturating_sub(LAST_FOR);
+                        cx.again = true;
+                        let left = 1.0 - age.as_secs_f32() / LAST_FOR.as_secs_f32();
+                        rows.push((ROW, 1.0 - fading.as_secs_f32() / FADE.as_secs_f32(), Row::Last(entry, left.max(0.0))));
+                    }
+                }
+                HudCard::RadialHelper => {
+                    let Some(last) = state.remote.last.as_ref() else { continue };
+                    let age = Duration::from_millis(now_ms().saturating_sub(last.at));
+                    let found = state.remote.folders.iter().find_map(|folder| folder.slots.iter().find(|slot| slot.key == last.key).map(|slot| (folder, slot)));
+                    if let (true, Some((folder, slot))) = (age < RADIAL_FOR, found) {
+                        rows.push((ROW, 1.0, Row::Radial(folder, slot, last)));
+                    }
+                }
+                HudCard::Remotes => {
+                    let away = state.remote.folders.iter().filter(|folder| folder.who.is_some() && !folder.online);
+                    rows.extend(away.take(MAX_REMOTE_LINES).map(|folder| (ROW, 1.0, Row::RemoteAway(folder))));
+                }
+                HudCard::ControlledBy => rows.extend(state.asking.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(ask)))),
+                HudCard::Leash => rows.extend(state.leash.is_some().then_some((ROW, 1.0, Row::Leash))),
+                HudCard::Toys => rows.extend((!toys.is_empty()).then_some((TOYS_ROW, 1.0, Row::Toys(&toys)))),
+                HudCard::Warnings => {
+                    let warnings = state.addons.iter().filter(|addon| matches!(addon.state, Status::Warn | Status::Error));
+                    rows.extend(warnings.take(MAX_WARNINGS).map(|addon| (ROW, 1.0, Row::Warning(&addon.name, &addon.status, addon.state == Status::Error))));
+                }
             }
         }
-        if let Some(last) = state.remote.last.as_ref().filter(|_| hud.radial_helper) {
-            let age = Duration::from_millis(now_ms().saturating_sub(last.at));
-            let found = state.remote.folders.iter().find_map(|folder| folder.slots.iter().find(|slot| slot.key == last.key).map(|slot| (folder, slot)));
-            if let (true, Some((folder, slot))) = (age < RADIAL_FOR, found) {
-                rows.push((ROW, 1.0, Row::Radial(folder, slot, last)));
-            }
-        }
-        if hud.remotes {
-            let away = state.remote.folders.iter().filter(|folder| folder.who.is_some() && !folder.online);
-            rows.extend(away.take(MAX_REMOTE_LINES).map(|folder| (ROW, 1.0, Row::RemoteAway(folder))));
-        }
-        if hud.controlled_by {
-            rows.extend(state.asking.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(ask))));
-        }
-        if hud.leash && state.leash.is_some() {
-            rows.push((ROW, 1.0, Row::Leash));
-        }
-        if hud.toys && !state.toys.is_empty() {
-            rows.push((TOYS_ROW, 1.0, Row::Toys(&toys)));
-        }
-        if hud.warnings {
-            let warnings = state.addons.iter().filter(|addon| matches!(addon.state, Status::Warn | Status::Error));
-            rows.extend(warnings.take(MAX_WARNINGS).map(|addon| (ROW, 1.0, Row::Warning(&addon.name, &addon.status, addon.state == Status::Error))));
+        let total = |rows: &[(f32, f32, Row)]| rows.iter().map(|(height, _, _)| height + SPACE).sum::<f32>() - SPACE;
+        while total(&rows) > HUD_SIZE.y - 2.0 * EDGE {
+            rows.remove(if spot.is_top() { rows.len() - 1 } else { 0 });
         }
 
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
-            let total = rows.iter().map(|(height, _, _)| height + SPACE).sum::<f32>() - SPACE;
-            let mut top = if bottom { HUD_SIZE.y - EDGE - total } else { EDGE };
+            let mut top = if spot.is_top() { EDGE } else { HUD_SIZE.y - EDGE - total(&rows) };
             for (height, alpha, row) in &rows {
-                card(ui, &mut cx, top, *height, right, *alpha, |ui, cx| row.show(ui, cx, state));
+                card(ui, &mut cx, top, *height, spot.side(), *alpha, |ui, cx| row.show(ui, cx, state));
                 top += height + SPACE;
             }
         });
@@ -165,14 +168,10 @@ impl Row<'_> {
         match self {
             Row::Status => {
                 let home = &state.home;
-                if state.hud.status {
-                    let (text, color) = if state.paused { ("Stopped", theme.stop) } else { ("Sharing", theme.ok) };
-                    let count = (state.hud.viewers && !state.paused).then(|| home.watching.to_string());
-                    pill(ui, theme, text, color, count.as_deref());
-                } else if state.hud.viewers {
-                    label(ui, &format!("{} watching", home.watching), TEXT, theme.fg, true, 140.0);
-                }
-                if state.hud.status && state.paused {
+                let (text, color) = if state.paused { ("Stopped", theme.stop) } else { ("Sharing", theme.ok) };
+                let count = (state.hud.viewers && !state.paused).then(|| home.watching.to_string());
+                pill(ui, theme, text, color, count.as_deref());
+                if state.paused {
                     label(ui, "Resume on your wrist", SMALL, theme.muted, false, 150.0);
                 } else if state.hud.viewers && home.signed_in > 0 {
                     label(ui, &format!("{} signed in", home.signed_in), SMALL, theme.muted, false, 90.0);
@@ -263,8 +262,8 @@ impl Row<'_> {
 }
 
 /// A card `height` tall at `top`, as wide as what `add` puts in it, against the HUD's left or
-/// right edge, and faded to `alpha`.
-fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, right: bool, alpha: f32, add: impl Fn(&mut Ui, &mut Cx)) {
+/// right edge or in the middle (`side` -1, 1 or 0), and faded to `alpha`.
+fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, side: f32, alpha: f32, add: impl Fn(&mut Ui, &mut Cx)) {
     let room = Rect::from_min_size(Pos2::new(EDGE, top), Vec2::new(HUD_SIZE.x - 2.0 * EDGE, height)).shrink2(PAD);
     let line = |ui: &mut Ui, rect: Rect, builder: UiBuilder| {
         let mut child = ui.new_child(builder.max_rect(rect).layout(Layout::left_to_right(Align::Center)));
@@ -276,7 +275,7 @@ fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, right: bool, alpha: f32
     let mut sizing = line(ui, room, UiBuilder::new().invisible());
     add(&mut sizing, cx);
     let width = sizing.min_rect().width() + 2.0 * PAD.x;
-    let left = if right { HUD_SIZE.x - EDGE - width } else { EDGE };
+    let left = EDGE + (HUD_SIZE.x - 2.0 * EDGE - width) * (side + 1.0) / 2.0;
     let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, height));
     let mut inner = line(ui, rect.shrink2(PAD), UiBuilder::new());
     widgets::pane(&inner, cx.theme, rect, TILE_ROUND);
@@ -421,12 +420,43 @@ mod tests {
         assert!(bounds.left() < 2.0 && bounds.bottom() > HUD_SIZE.y - 2.0, "{bounds:?}");
         assert!(bounds.width() < HUD_SIZE.x / 2.0 && bounds.height() <= ROW + 1.0, "{bounds:?}");
 
-        hud.state.hud.corner = Corner::TopRight;
+        hud.spot = Spot::TopRight;
+        assert!(draw(&mut hud).is_empty());
+        hud.state.hud.put(HudCard::Status, Spot::TopRight);
+        hud.state.hud.put(HudCard::Leash, Spot::TopRight);
         hud.state.hud.leash = true;
         hud.state.leash = Some(Pull { who: "Sam".into(), stretch: 0.5, right: 0.0, forward: 1.0 });
         let bounds = draw(&mut hud).iter().fold(Rect::NOTHING, |all, rect| all.union(*rect));
         assert!(bounds.right() > HUD_SIZE.x - 2.0 && bounds.top() < 2.0, "{bounds:?}");
         assert!(bounds.height() > ROW * 2.0, "{bounds:?}");
+
+        hud.state.leash = None;
+        let bounds = draw(&mut hud).iter().fold(Rect::NOTHING, |all, rect| all.union(*rect));
+        assert!(bounds.top() < 2.0 && bounds.height() <= ROW + 1.0, "{bounds:?}");
+
+        hud.spot = Spot::BottomCenter;
+        hud.state.hud.put(HudCard::Status, Spot::BottomCenter);
+        let bounds = draw(&mut hud).iter().fold(Rect::NOTHING, |all, rect| all.union(*rect));
+        assert!((bounds.center().x - HUD_SIZE.x / 2.0).abs() < 1.0 && bounds.bottom() > HUD_SIZE.y - 2.0, "{bounds:?}");
+    }
+
+    #[test]
+    fn what_does_not_fit_is_left_out_whole() {
+        for spot in [Spot::TopLeft, Spot::BottomLeft] {
+            let mut hud = Hud::new(spot);
+            HudCard::ALL.into_iter().for_each(|card| {
+                *hud.state.hud.on(card) = true;
+                hud.state.hud.put(card, spot);
+            });
+            let ask = Ask { peer_id: "1".into(), discord_id: "1".into(), name: "Kim".into(), avatar: String::new(), app: true };
+            hud.state.asking = vec![ask.clone(), ask];
+            hud.state.location = Some(Location { minutes: 75, people: 8, friends: None });
+            hud.state.leash = Some(Pull { who: "Sam".into(), stretch: 0.5, right: 0.0, forward: 1.0 });
+            hud.state.activity = vec![Entry { at: now_ms(), who: "Sam".into(), what: "turned on Ears".into() }];
+            hud.state.toys = vec![ToyRow { name: "Lush".into(), level: 0.5, touched: false, battery: None }];
+            let bounds = draw(&mut hud).iter().fold(Rect::NOTHING, |all, rect| all.union(*rect));
+            assert!(bounds.top() >= 0.0 && bounds.bottom() <= HUD_SIZE.y && bounds.height() > ROW * 5.0, "{bounds:?}");
+        }
     }
 
     #[test]

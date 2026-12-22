@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Pos2, Rect};
 
-use crate::overlay::model::{Follow, Hand, HudSettings, PANEL_WIDTH_CM};
+use crate::overlay::model::{Follow, Hand, HudSettings, Spot, PANEL_WIDTH_CM};
 use geometry::{look_angle, multiply, position, ray_hit, wrist_offset};
 use openvr::{Actions, Matrix34, OpenVr, TrackedDevicePose, HMD, INVALID_DEVICE, ROLE_LEFT, ROLE_RIGHT};
 use ui::View;
@@ -94,11 +94,12 @@ pub fn main(port: u16, token: String) -> Result<(), String> {
         vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.back", "ToolKitOSC")?
     ];
     let front = AtomicUsize::new(0);
-    let huds = [
-        vr.create_overlay("io.github.nekotiki.toolkitosc.hud", "ToolKitOSC HUD")?,
-        vr.create_overlay("io.github.nekotiki.toolkitosc.hud.back", "ToolKitOSC HUD")?
-    ];
-    let hud_front = AtomicUsize::new(0);
+    let mut huds = Vec::new();
+    for spot in Spot::ALL {
+        let key = format!("io.github.nekotiki.toolkitosc.hud.{}", spot.name().to_lowercase().replace(' ', "-"));
+        huds.push([vr.create_overlay(&key, "ToolKitOSC HUD")?, vr.create_overlay(&format!("{key}.back"), "ToolKitOSC HUD")?]);
+    }
+    let hud_fronts: [AtomicUsize; 6] = Default::default();
     let cursor = Cursor {
         dot: vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.cursor", "ToolKitOSC cursor")?,
         ring: vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.cursor.ring", "ToolKitOSC cursor")?,
@@ -113,21 +114,26 @@ pub fn main(port: u16, token: String) -> Result<(), String> {
     vr.set_raw(cursor.beam, &mut beam(64, 64), 64, 64)?;
     tracing::info!("Panel: on the wrist");
     let (to_render, render_rx) = std::sync::mpsc::channel();
-    let (to_hud, hud_rx) = std::sync::mpsc::channel();
     let pressed = link.actions.clone();
     let buzz = AtomicBool::new(false);
     let place = Mutex::new(None);
-    // Drawing runs beside tracking, so the cursor keeps up however long a frame takes. The HUD
-    // draws on its own, so neither waits for the other.
+    // Drawing runs beside tracking, so the cursor keeps up however long a frame takes. Each
+    // of the HUD's spots draws on its own, so none waits for another.
     let result = std::thread::scope(|scope| {
-        scope.spawn(|| render::<ui::Panel>(&vr, panels, &front, render_rx, pressed, &buzz, &place));
-        scope.spawn(|| render::<ui::Hud>(&vr, huds, &hud_front, hud_rx, link.actions.clone(), &buzz, &place));
+        scope.spawn(|| render(ui::Panel::default(), &vr, panels, &front, render_rx, pressed, &buzz, &place));
         let mut panel = Pair::new(panels, &front);
-        let mut hud = Pair::new(huds, &hud_front);
-        run(&vr, &link, &actions, &mut panel, cursor, to_render, &mut hud, to_hud, &buzz, &place)
+        let mut views: Vec<HudView> = Vec::new();
+        for ((spot, &overlays), front) in Spot::ALL.into_iter().zip(&huds).zip(&hud_fronts) {
+            let (to_hud, hud_rx) = std::sync::mpsc::channel();
+            let pressed = link.actions.clone();
+            let (vr, buzz, place) = (&vr, &buzz, &place);
+            scope.spawn(move || render(ui::Hud::new(spot), vr, overlays, front, hud_rx, pressed, buzz, place));
+            views.push(HudView::new(spot, overlays, front, to_hud));
+        }
+        run(&vr, &link, &actions, &mut panel, cursor, to_render, &mut views, &buzz, &place)
     });
     [cursor.dot, cursor.ring, cursor.beam].into_iter().for_each(|overlay| vr.destroy_overlay(overlay));
-    panels.iter().chain(&huds).for_each(|&overlay| vr.destroy_overlay(overlay));
+    panels.iter().chain(huds.iter().flatten()).for_each(|&overlay| vr.destroy_overlay(overlay));
     result
 }
 
@@ -219,67 +225,81 @@ impl<'a> Pair<'a> {
     }
 }
 
-/// Where the HUD is, and how it follows your head.
-#[derive(Default)]
-struct HudPlace {
+struct HudView<'a> {
+    spot: Spot,
+    pair: Pair<'a>,
+    to_render: std::sync::mpsc::Sender<ToRender>,
     width: f32,
     /// Lazy: where it is in the world now.
     placed: Option<Matrix34>,
     /// Glued: what it was attached to the headset with.
-    glued: Option<Matrix34>,
-    last_tick: Option<Instant>
+    glued: Option<Matrix34>
 }
 
-impl HudPlace {
-    /// Shows, hides and moves the HUD for this tick. Returns whether it's shown.
-    fn update(&mut self, vr: &OpenVr, hud: &mut Pair, settings: &HudSettings, hmd: Option<&TrackedDevicePose>, panel_shown: bool) -> bool {
-        let now = Instant::now();
-        let dt = self.last_tick.replace(now).map_or(0.0, |last| now.duration_since(last).as_secs_f32());
-        let hmd = hmd.filter(|_| settings.enabled && !(settings.hide_with_panel && panel_shown) && !vr.dashboard_open());
-        hud.set_visible(vr, hmd.is_some());
-        let Some(hmd) = hmd else {
-            // It shows up in its place next time, not where it was left.
-            self.placed = None;
-            return false;
-        };
-        let size = settings.size.clamp(0.5, 2.0);
-        let distance = settings.distance.clamp(0.5, 3.0);
-        let width = HUD_WIDTH * distance * size;
-        if self.width != width {
-            hud.each(|overlay| vr.set_width(overlay, width));
-            self.width = width;
+impl<'a> HudView<'a> {
+    fn new(spot: Spot, overlays: [u64; 2], front: &'a AtomicUsize, to_render: std::sync::mpsc::Sender<ToRender>) -> Self {
+        Self { spot, pair: Pair::new(overlays, front), to_render, width: 0.0, placed: None, glued: None }
+    }
+}
+
+fn update_huds(vr: &OpenVr, huds: &mut [HudView], settings: &HudSettings, hmd: Option<&TrackedDevicePose>, panel_shown: bool, dt: f32) {
+    let hmd = hmd.filter(|_| settings.enabled && !(settings.hide_with_panel && panel_shown) && !vr.dashboard_open());
+    for hud in huds.iter_mut() {
+        let shown = hmd.is_some() && settings.uses(hud.spot);
+        if hud.pair.visible != shown {
+            hud.pair.set_visible(vr, shown);
+            let _ = hud.to_render.send(ToRender::Visible(shown));
         }
-        hud.set_alpha(vr, settings.opacity.clamp(0.3, 1.0));
-        let half_width = (HUD_WIDTH * size / 2.0).atan().to_degrees();
-        let half_height = (HUD_WIDTH * size / 2.0 * ui::HUD_SIZE.y / ui::HUD_SIZE.x).atan().to_degrees();
-        let offset = geometry::hud_offset(settings.corner, settings.inset_deg.clamp(0.0, 25.0), distance, half_width, half_height);
+        if !shown {
+            // It shows up in its place next time, not where it was left.
+            hud.placed = None;
+        }
+    }
+    let Some(hmd) = hmd else { return };
+    let size = settings.size.clamp(0.5, 2.0);
+    let distance = settings.distance.clamp(0.5, 3.0);
+    let width = HUD_WIDTH * distance * size;
+    let half_width = (HUD_WIDTH * size / 2.0).atan().to_degrees();
+    let half_height = (HUD_WIDTH * size / 2.0 * ui::HUD_SIZE.y / ui::HUD_SIZE.x).atan().to_degrees();
+    let offset = |spot: Spot| geometry::hud_offset(spot, settings.inset_deg.clamp(0.0, 25.0), distance, half_width, half_height);
+    let head = &hmd.device_to_absolute;
+    let eye = position(head);
+    let target = |spot: Spot| position(&multiply(head, &offset(spot)));
+    let off = |hud: &HudView| {
+        hud.placed.as_ref().map_or(0.0, |placed| {
+            let at = position(placed);
+            // Leaning in or back counts too: as much as turning by the same share of its distance.
+            geometry::angle_between(eye, at, target(hud.spot)).max(((geometry::distance(eye, at) - distance).abs() / distance).min(1.0).asin().to_degrees())
+        })
+    };
+    let rate = lazy_rate(huds.iter().map(off).fold(0.0, f32::max), settings.catch_up);
+    for hud in huds.iter_mut().filter(|hud| hud.pair.visible) {
+        if hud.width != width {
+            hud.pair.each(|overlay| vr.set_width(overlay, width));
+            hud.width = width;
+        }
+        hud.pair.set_alpha(vr, settings.opacity.clamp(0.3, 1.0));
         match settings.follow {
             Follow::Glued => {
-                if self.glued.as_ref() != Some(&offset) {
-                    hud.each(|overlay| vr.attach(overlay, HMD, &offset));
-                    self.glued = Some(offset);
+                let offset = offset(hud.spot);
+                if hud.glued.as_ref() != Some(&offset) {
+                    hud.pair.each(|overlay| vr.attach(overlay, HMD, &offset));
+                    hud.glued = Some(offset);
                 }
-                self.placed = None;
+                hud.placed = None;
             }
             Follow::Lazy => {
-                self.glued = None;
-                let head = &hmd.device_to_absolute;
-                let eye = position(head);
-                let target = position(&multiply(head, &offset));
-                let at = self.placed.as_ref().map_or(target, position);
-                let off = geometry::angle_between(eye, at, target);
-                // Leaning in or back counts too: as much as turning by the same share of its distance.
-                let off = off.max(((geometry::distance(eye, at) - distance).abs() / distance).min(1.0).asin().to_degrees());
-                let rate = lazy_rate(off, settings.catch_up);
-                if rate > 0.0 || self.placed.is_none() {
-                    let share = if self.placed.is_some() { 1.0 - (-rate * dt).exp() } else { 1.0 };
+                hud.glued = None;
+                if rate > 0.0 || hud.placed.is_none() {
+                    let target = target(hud.spot);
+                    let at = hud.placed.as_ref().map_or(target, position);
+                    let share = if hud.placed.is_some() { 1.0 - (-rate * dt).exp() } else { 1.0 };
                     let placed = geometry::facing(geometry::lerp(at, target, share), eye, geometry::column(head, 1));
-                    hud.each(|overlay| vr.place(overlay, &placed));
-                    self.placed = Some(placed);
+                    hud.pair.each(|overlay| vr.place(overlay, &placed));
+                    hud.placed = Some(placed);
                 }
             }
         }
-        true
     }
 }
 
@@ -322,13 +342,15 @@ enum ToRender {
 /// Draws the panel or the HUD while it's shown: whenever it gets new state or input, or a hold is
 /// filling, and once a second for "8 s ago". What comes in while it's hidden is drawn when it shows
 /// again. Stops when tracking does.
-fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::sync::mpsc::Receiver<ToRender>, pressed: std::sync::mpsc::Sender<protocol::ToApp>, buzz: &AtomicBool, place: &Mutex<Option<ui::Place>>) {
+#[allow(clippy::too_many_arguments)]
+fn render<V: View>(mut panel: V, vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::sync::mpsc::Receiver<ToRender>, pressed: std::sync::mpsc::Sender<protocol::ToApp>, buzz: &AtomicBool, place: &Mutex<Option<ui::Place>>) {
     use std::sync::mpsc::RecvTimeoutError;
 
+    let Ok(first) = rx.recv() else { return };
+    let mut first = Some(first);
     let ctx = ui::context();
     // Text is laid out for the pixels it's drawn at.
     ctx.set_pixels_per_point(SCALE);
-    let mut panel = V::default();
     let mut raster = toolkitosc_raster::Raster::default();
     let size = V::SIZE * SCALE;
     let (width, height) = (size.x as usize, size.y as usize);
@@ -372,7 +394,7 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
                 }
             }
         };
-        match wait.map_or_else(|| rx.recv().map_err(|_| RecvTimeoutError::Disconnected), |wait| rx.recv_timeout(wait)) {
+        match first.take().map(Ok).unwrap_or_else(|| wait.map_or_else(|| rx.recv().map_err(|_| RecvTimeoutError::Disconnected), |wait| rx.recv_timeout(wait))) {
             Ok(message) => apply(message),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return
@@ -449,10 +471,10 @@ fn render<V: View>(vr: &OpenVr, panels: [u64; 2], front: &AtomicUsize, rx: std::
 /// Tracks the hands every tick: shows and hides the panel, moves the cursor, and turns pokes and
 /// trigger pulls into presses for `render`.
 #[allow(clippy::too_many_arguments)]
-fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: Cursor, to_render: std::sync::mpsc::Sender<ToRender>, hud: &mut Pair, to_hud: std::sync::mpsc::Sender<ToRender>, buzz: &AtomicBool, place: &Mutex<Option<ui::Place>>) -> Result<(), String> {
+fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: Cursor, to_render: std::sync::mpsc::Sender<ToRender>, huds: &mut [HudView], buzz: &AtomicBool, place: &Mutex<Option<ui::Place>>) -> Result<(), String> {
     let mut settings = crate::overlay::model::PanelSettings::default();
     let mut hud_settings = HudSettings::default();
-    let mut hud_place = HudPlace::default();
+    let mut hud_tick = Instant::now();
     let mut attached: Option<(u32, Matrix34)> = None;
     let mut width_set = 0.0f32;
     let mut faded_since: Option<Instant> = None;
@@ -481,7 +503,6 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
 
     // What the render threads were last told.
     let mut told_visible = false;
-    let mut told_hud = false;
     let mut batteries = Vec::new();
     let mut batteries_shown = false;
     let mut batteries_read: Option<Instant> = None;
@@ -508,7 +529,9 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                         saved = (floating, on_wrist);
                     }
                     hud_settings = state.hud.clone();
-                    let _ = to_hud.send(ToRender::State(Box::new(state.clone())));
+                    for hud in huds.iter().filter(|hud| hud_settings.uses(hud.spot)) {
+                        let _ = hud.to_render.send(ToRender::State(Box::new(state.clone())));
+                    }
                     let _ = to_render.send(ToRender::State(Box::new(state)));
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -526,11 +549,8 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         }
         let poses = vr.poses();
         let pose = |index: u32| poses.get(index as usize).filter(|pose| index != INVALID_DEVICE && pose.valid);
-        let hud_shown = hud_place.update(vr, hud, &hud_settings, pose(HMD), panel.visible);
-        if hud_shown != told_hud {
-            told_hud = hud_shown;
-            let _ = to_hud.send(ToRender::Visible(hud_shown));
-        }
+        let hud_dt = std::mem::replace(&mut hud_tick, Instant::now()).elapsed().as_secs_f32();
+        update_huds(vr, huds, &hud_settings, pose(HMD), panel.visible, hud_dt);
         if !settings.enabled {
             panel.set_visible(vr, false);
             continue;
