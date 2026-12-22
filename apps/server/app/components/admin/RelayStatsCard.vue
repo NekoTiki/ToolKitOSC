@@ -6,6 +6,7 @@ interface RelayDay {
   peakHosts: number
   peakViewers: number
   joins: number
+  appJoins: number
   rateLimited: number
 }
 
@@ -20,11 +21,14 @@ if (error.value) await redirectIfUnauthorized(error.value)
 const rows = computed(() => data.value?.days ?? [])
 const maxViewers = computed(() => Math.max(1, ...rows.value.map((row) => row.peakViewers)))
 
+const sum = (key: 'joins' | 'appJoins' | 'rateLimited'): number => rows.value.reduce((total, row) => total + row[key], 0)
+
 const totals = computed(() => [
   { label: 'Most hosts at once', value: Math.max(0, ...rows.value.map((row) => row.peakHosts)) },
   { label: 'Most viewers at once', value: Math.max(0, ...rows.value.map((row) => row.peakViewers)) },
-  { label: 'Viewers joined', value: rows.value.reduce((sum, row) => sum + row.joins, 0) },
-  { label: 'Messages rate limited', value: rows.value.reduce((sum, row) => sum + row.rateLimited, 0) }
+  { label: 'Joined on the website', value: sum('joins') - sum('appJoins') },
+  { label: 'Joined from the app', value: sum('appJoins') },
+  { label: 'Messages rate limited', value: sum('rateLimited') }
 ])
 </script>
 
@@ -33,7 +37,7 @@ const totals = computed(() => [
     <h2 class="text-base font-semibold text-highlighted">
       Share pages
     </h2>
-    <dl class="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <dl class="grid grid-cols-2 gap-3 md:grid-cols-5">
       <div
         v-for="total in totals"
         :key="total.label"
@@ -60,7 +64,7 @@ const totals = computed(() => [
           :key="row.day"
           class="min-h-px flex-1 rounded-t bg-secondary"
           :style="{ height: `${(row.peakViewers / maxViewers) * 100}%` }"
-          :title="`${row.day}: ${row.peakViewers} viewers, ${row.peakHosts} hosts, ${row.joins} joins`"
+          :title="`${row.day}: ${row.peakViewers} viewers, ${row.peakHosts} hosts, ${row.joins - row.appJoins} website joins, ${row.appJoins} app joins`"
         />
       </div>
       <p

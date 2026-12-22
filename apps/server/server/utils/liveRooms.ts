@@ -12,6 +12,7 @@ export interface LiveRoom {
   paused: boolean
   viewers: number
   signedInViewers: number
+  appViewers: number
   lastActionAt: number | null
   shareCode: string
 }
@@ -34,6 +35,7 @@ export async function liveRooms(): Promise<LiveRoom[]> {
         paused: hostPaused.has(discordId),
         viewers: clients.length,
         signedInViewers: clients.filter((client) => client.user?.discord?.id).length,
+        appViewers: clients.filter((client) => client.via === 'app').length,
         lastActionAt: hostLastAction.get(discordId)?.at ?? null,
         shareCode: await mainShareCode(discordId)
       }

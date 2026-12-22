@@ -1,0 +1,1 @@
+ALTER TABLE `relay_daily` ADD `app_joins` integer DEFAULT 0 NOT NULL;

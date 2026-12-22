@@ -6,6 +6,7 @@ import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useBannedClientsDb } from '@renderer/composables/useBannedClientsDb'
 import { useBanViewerModal } from '@renderer/composables/useBanViewerModal'
+import type { ViewerSource } from '@renderer/composables/useClientsDb'
 import { useClientsDb } from '@renderer/composables/useClientsDb'
 import { useClientType } from '@renderer/composables/useClientType'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
@@ -40,11 +41,16 @@ const KINDS: { value: Kind | null; label: string }[] = [
   { value: 'guest', label: 'Guests' }
 ]
 
+const SOURCES: Record<ViewerSource, { label: string; icon: string }> = {
+  web: { label: 'Website', icon: 'i-lucide-globe' },
+  app: { label: 'App', icon: 'i-lucide-monitor' }
+}
+
 const route = useRoute()
 const assistants = useMcpClients()
 const router = useRouter()
 const toast = useToast()
-const { isOnline, clearViewerActivity, deleteViewer } = useClientsDb()
+const { isOnline, sourcesOf, clearViewerActivity, deleteViewer } = useClientsDb()
 const { isBanned, ban, unban } = useBannedClientsDb()
 const { openModal: openBanModal } = useBanViewerModal()
 const { openModal: confirm } = useAreYouSureModal()
@@ -401,8 +407,19 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
                   :title="membership.group.name"
                 />
               </span>
-              <small class="col-start-2 truncate text-xs text-muted">
-                {{ client.discordId ? 'Discord' : 'Guest' }}<template v-if="section.key !== 'online' && lastSeen(client)"> · last seen {{ lastSeen(client) }}</template>
+              <small class="col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted">
+                <span class="truncate">{{ client.discordId ? 'Discord' : 'Guest' }}<template v-if="section.key !== 'online' && lastSeen(client)"> · last seen {{ lastSeen(client) }}</template></span>
+                <span
+                  v-for="source in sourcesOf(client)"
+                  :key="source"
+                  class="flex shrink-0 items-center gap-1"
+                >
+                  <UIcon
+                    :name="SOURCES[source].icon"
+                    class="size-3.5"
+                  />
+                  {{ SOURCES[source].label }}
+                </span>
               </small>
             </RouterLink>
           </UContextMenu>
@@ -444,6 +461,17 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
               class="rounded-full px-2.5 py-0.5"
               :class="selected.discordId ? 'bg-secondary/15 text-secondary' : 'bg-(--aurora-well) text-muted'"
             >{{ selected.discordId ? 'Discord account' : 'Guest' }}</span>
+            <span
+              v-for="source in sourcesOf(selected)"
+              :key="source"
+              class="flex items-center gap-1 rounded-full bg-(--aurora-well) px-2.5 py-0.5 text-muted"
+            >
+              <UIcon
+                :name="SOURCES[source].icon"
+                class="size-3.5"
+              />
+              {{ SOURCES[source].label }}
+            </span>
           </div>
         </div>
       </div>
