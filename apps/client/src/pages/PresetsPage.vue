@@ -50,17 +50,61 @@ interface Draft {
   name: string
   icon?: string
   parameters: PresetParameter[]
+  sharedWith: string[]
 }
 
 const initial = (): Draft | null => {
-  if (isNew) return { name: '', icon: '', parameters: captureParameters() }
+  if (isNew) return { name: '', icon: '', parameters: captureParameters(), sharedWith: [] }
   if (!preset.value) return null
 
-  return { name: preset.value.name, icon: preset.value.icon, parameters: _.cloneDeep(preset.value.parameters) }
+  return { name: preset.value.name, icon: preset.value.icon, parameters: _.cloneDeep(preset.value.parameters), sharedWith: [...(preset.value.sharedWith ?? [])] }
 }
 
 const draft = ref<Draft | null>(initial())
 let snapshot = JSON.stringify(draft.value)
+
+const avatars = ref<{ id: string; name: string; matches: number }[]>([])
+
+watch(
+  () => draft.value?.parameters.length,
+  _.debounce(() => {
+    if (draft.value) void api.listAvatars(draft.value.parameters.map((param) => param.address)).then((list) => (avatars.value = list))
+  }, 300),
+  { immediate: true }
+)
+
+const avatarItems = computed(() => {
+  const others = avatars.value.filter((avatar) => avatar.id !== avatarDetails.value?.id)
+  const missing = (draft.value?.sharedWith ?? [])
+    .filter((id) => id !== avatarDetails.value?.id && !others.some((avatar) => avatar.id === id))
+    .map((id) => ({ id, name: 'Unknown avatar', matches: 0 }))
+  const total = draft.value?.parameters.length ?? 0
+
+  return [...others, ...missing].map((avatar) => ({
+    value: avatar.id,
+    label: avatar.name,
+    description: avatar.matches ? `${avatar.matches} of ${total} parameters` : undefined
+  }))
+})
+
+const otherAvatars = computed(() => draft.value?.sharedWith.filter((id) => id !== avatarDetails.value?.id) ?? [])
+const sharedItems = computed(() => avatarItems.value.filter((item) => otherAvatars.value.includes(item.value)))
+const addableItems = computed(() => avatarItems.value.filter((item) => !otherAvatars.value.includes(item.value)))
+
+const setOtherAvatars = (ids: string[]): void => {
+  if (draft.value && avatarDetails.value) draft.value.sharedWith = ids.length ? [avatarDetails.value.id, ...ids] : []
+}
+
+const adding = ref<string>()
+
+watch(adding, (id) => {
+  if (!id) return
+
+  setOtherAvatars([...otherAvatars.value, id])
+  void nextTick(() => (adding.value = undefined))
+})
+
+const removeAvatar = (id: string): void => setOtherAvatars(otherAvatars.value.filter((other) => other !== id))
 
 // The preset list loads asynchronously per avatar, so a direct link can arrive before it does.
 watch(preset, (value) => {
@@ -134,7 +178,7 @@ const save = (): void => {
   saved.value = true
 
   if (isNew || isOriginal.value) {
-    const id = addPreset(name, draft.value.icon, draft.value.parameters)
+    const id = addPreset(name, draft.value.icon, draft.value.parameters, draft.value.sharedWith)
 
     toast.add({ title: `Created "${name}"`, icon: 'i-lucide-check', color: 'success' })
     void router.push(id ? `/presets/${id}` : '/presets')
@@ -142,7 +186,7 @@ const save = (): void => {
     return
   }
 
-  updatePreset(presetId.value!, { name, icon: draft.value.icon, parameters: draft.value.parameters })
+  updatePreset(presetId.value!, { name, icon: draft.value.icon, parameters: draft.value.parameters, sharedWith: draft.value.sharedWith })
   snapshot = JSON.stringify(draft.value)
   saved.value = false
   toast.add({ title: `Saved "${name}"`, icon: 'i-lucide-check', color: 'success' })
@@ -160,12 +204,17 @@ const applyItem = (item: Preset): void => {
   toast.add({ title: `Applied "${item.name}"`, icon: 'i-lucide-play', color: 'success' })
 }
 
+const deleteMessage = (item: Preset): string =>
+  item.sharedWith?.length
+    ? `Remove **${item.name}** from this avatar? The other avatars it's shared with keep it. To delete it everywhere, stop sharing it first.`
+    : `Delete **${item.name}**? Preset controls that use it become unavailable.`
+
 const remove = async (): Promise<void> => {
   if (!preset.value) return
 
   const ok = await confirm({
     title: 'Delete preset?',
-    message: `Delete **${preset.value.name}**? Preset controls that use it become unavailable.`,
+    message: deleteMessage(preset.value),
     confirmText: 'Delete'
   })
 
@@ -204,7 +253,7 @@ const removeFromMenu = async (item: Preset): Promise<void> => {
 
   const ok = await confirm({
     title: 'Delete preset?',
-    message: `Delete **${item.name}**? Preset controls that use it become unavailable.`,
+    message: deleteMessage(item),
     confirmText: 'Delete'
   })
 
@@ -304,7 +353,7 @@ onBeforeRouteLeave(async () => {
                 @click.prevent.stop
               />
             </UDropdownMenu>
-            <small class="col-start-2 truncate text-xs text-muted">{{ item.parameters.length }} parameters · {{ item.id === ORIGINAL_STATE_ID ? 'This session' : timeAgo(item.updatedAt) }}</small>
+            <small class="col-start-2 truncate text-xs text-muted">{{ item.parameters.length }} parameters · {{ item.sharedWith?.length ? `Shared with ${item.sharedWith.length - 1} more · ` : '' }}{{ item.id === ORIGINAL_STATE_ID ? 'This session' : timeAgo(item.updatedAt) }}</small>
           </RouterLink>
         </UContextMenu>
         <p
@@ -406,6 +455,56 @@ onBeforeRouteLeave(async () => {
             />
           </UFormField>
         </div>
+      </FormSection>
+
+      <FormSection
+        v-if="!isOriginal"
+        title="Shared with"
+        description="Other avatars that have this preset too. Editing it here changes it for all of them. Applying it only sets the parameters an avatar has."
+      >
+        <div
+          v-if="sharedItems.length"
+          class="grid gap-2"
+        >
+          <div
+            v-for="item in sharedItems"
+            :key="item.value"
+            class="flex items-center gap-2.5 rounded-2xl bg-(--aurora-well) px-3 py-2"
+          >
+            <span class="grid size-8.5 shrink-0 place-items-center rounded-xl bg-(--aurora-glass) text-muted">
+              <UIcon
+                name="i-lucide-user-round"
+                class="size-4.5"
+              />
+            </span>
+            <span class="grid min-w-0 flex-1">
+              <b class="truncate font-semibold text-highlighted">{{ item.label }}</b>
+              <small class="truncate text-xs text-muted">{{ item.description ?? 'No matching parameters' }}</small>
+            </span>
+            <UButton
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              :aria-label="`Stop sharing with ${item.label}`"
+              @click="removeAvatar(item.value)"
+            />
+          </div>
+        </div>
+        <p
+          v-else
+          class="text-sm text-muted"
+        >
+          Only this avatar has this preset.
+        </p>
+        <USelectMenu
+          v-model="adding"
+          :items="addableItems"
+          value-key="value"
+          icon="i-lucide-plus"
+          placeholder="Add an avatar…"
+          class="w-full sm:w-80"
+          virtualize
+        />
       </FormSection>
 
       <CoverageBanner

@@ -26,10 +26,10 @@ const loadedAvatarId = ref<string | null>(null)
 // The unsaved "Original state" preset of the avatar we're on: its values when it first loaded this
 // session. Kept apart from `presets` so only the Presets page offers it, not control pickers.
 export const ORIGINAL_STATE_ID = 'original'
-const originalState = ref<Preset | null>(null)
+const rawOriginalState = ref<Preset | null>(null)
 
 api.onOriginalState((preset) => {
-  if (preset.avatarId === loadedAvatarId.value) originalState.value = preset
+  if (preset.avatarId === loadedAvatarId.value) rawOriginalState.value = preset
 })
 
 // All of this is shared, and set up once: per call, every computed below would rebuild separately,
@@ -41,10 +41,10 @@ const avatarId = computed(() => avatarDetails.value?.id)
 
 const loadForAvatar = (id: string): void => {
   loadedAvatarId.value = id
-  originalState.value = null
+  rawOriginalState.value = null
 
   void api.originalState(id).then((preset) => {
-    if (loadedAvatarId.value === id && preset) originalState.value = preset
+    if (loadedAvatarId.value === id && preset) rawOriginalState.value = preset
   })
 
   void api.loadPresets(id).then((store) => {
@@ -98,6 +98,17 @@ const includedParameters = computed(() =>
   filterableParameters.value.filter((param) => !param.excluded && !isNoisyAddress(param.name))
 )
 
+const originalState = computed<Preset | null>(() => {
+  if (!rawOriginalState.value) return null
+
+  const excluded = new Set(excludedAddresses.value)
+
+  return {
+    ...rawOriginalState.value,
+    parameters: rawOriginalState.value.parameters.filter((param) => !excluded.has(param.address) && !isNoisyAddress(param.name))
+  }
+})
+
 const coverage = computed(() => {
   const total = includedParameters.value.length
   const captured = includedParameters.value.filter((param) => param.captured).length
@@ -134,7 +145,7 @@ const captureParameters = (): PresetParameter[] => {
 const getPreset = (id: string): Preset | undefined =>
   id === ORIGINAL_STATE_ID ? (originalState.value ?? undefined) : presets.value.find((p) => p.id === id)
 
-const addPreset = (name: string, icon: string | undefined, parameters: PresetParameter[]): string | null => {
+const addPreset = (name: string, icon: string | undefined, parameters: PresetParameter[], sharedWith: string[] = []): string | null => {
   if (!avatarId.value) return null
 
   const now = new Date().toISOString()
@@ -148,7 +159,8 @@ const addPreset = (name: string, icon: string | undefined, parameters: PresetPar
     icon,
     createdAt: now,
     updatedAt: now,
-    parameters
+    parameters,
+    sharedWith
   })
 
   persist()
@@ -158,7 +170,7 @@ const addPreset = (name: string, icon: string | undefined, parameters: PresetPar
 
 const updatePreset = (
   id: string,
-  patch: Partial<Pick<Preset, 'name' | 'icon' | 'parameters'>>
+  patch: Partial<Pick<Preset, 'name' | 'icon' | 'parameters' | 'sharedWith'>>
 ): void => {
   const preset = getPreset(id)
 
@@ -197,10 +209,10 @@ export function usePresets(): {
   currentValue: (address: string) => OSCArg | undefined
   getPreset: (id: string) => Preset | undefined
   // Returns the new preset's id, or null when no avatar is loaded.
-  addPreset: (name: string, icon: string | undefined, parameters: PresetParameter[]) => string | null
+  addPreset: (name: string, icon: string | undefined, parameters: PresetParameter[], sharedWith?: string[]) => string | null
   updatePreset: (
     id: string,
-    patch: Partial<Pick<Preset, 'name' | 'icon' | 'parameters'>>
+    patch: Partial<Pick<Preset, 'name' | 'icon' | 'parameters' | 'sharedWith'>>
   ) => void
   deletePreset: (id: string) => void
   applyPresetParameters: (parameters: PresetParameter[]) => void

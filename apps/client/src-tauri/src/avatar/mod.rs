@@ -82,3 +82,41 @@ pub fn get_avatar_details(avatar_id: &str) -> Option<AvatarDetails> {
 
     None
 }
+
+#[derive(serde::Deserialize)]
+struct AvatarConfig {
+    id: String,
+    name: String,
+    #[serde(default)]
+    parameters: Vec<crate::types::AvatarParameter>
+}
+
+#[derive(serde::Serialize)]
+pub struct AvatarSummary {
+    pub id: String,
+    pub name: String,
+    pub matches: usize
+}
+
+#[tauri::command(async)]
+pub fn list_avatars(addresses: Vec<String>) -> Vec<AvatarSummary> {
+    let Some(user_dirs) = vrchat_osc_dir().and_then(|dir| std::fs::read_dir(dir).ok()) else {
+        return Vec::new();
+    };
+    let wanted: std::collections::HashSet<&str> = addresses.iter().map(String::as_str).collect();
+    let mut avatars: Vec<AvatarSummary> = user_dirs
+        .flatten()
+        .filter_map(|user| std::fs::read_dir(user.path().join("Avatars")).ok())
+        .flat_map(|files| files.flatten())
+        .filter_map(|file| {
+            let data = std::fs::read_to_string(file.path()).ok()?;
+            let config = serde_json::from_str::<AvatarConfig>(data.trim().trim_start_matches('\u{FEFF}').trim()).ok()?;
+            let matches = config.parameters.iter().filter(|param| param.input.as_ref().is_some_and(|input| wanted.contains(input.address.as_str()))).count();
+            Some(AvatarSummary { id: config.id, name: config.name, matches })
+        })
+        .collect();
+    avatars.sort_by(|a, b| a.id.cmp(&b.id));
+    avatars.dedup_by(|a, b| a.id == b.id);
+    avatars.sort_by(|a, b| b.matches.cmp(&a.matches).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    avatars
+}
