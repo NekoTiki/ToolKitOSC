@@ -138,16 +138,6 @@ impl Page for Remote {
     fn show(&mut self, ui: &mut Ui, state: &State, cx: &mut Cx) {
         self.follow(state);
         let remote = &state.remote;
-        for ask in &remote.asking {
-            widgets::initial_row(ui, cx, &ask.name, "Asks to control you from their app", |ui, cx| {
-                if widgets::button(ui, cx, "Let in", 84.0) {
-                    cx.actions.push(ToApp::RemoteAnswer { peer_id: ask.peer_id.clone(), discord_id: ask.discord_id.clone(), let_in: true });
-                }
-                if widgets::button(ui, cx, "No", 60.0) {
-                    cx.actions.push(ToApp::RemoteAnswer { peer_id: ask.peer_id.clone(), discord_id: ask.discord_id.clone(), let_in: false });
-                }
-            });
-        }
         if remote.folders.is_empty() {
             widgets::header(ui, cx, "Remote", "", |_, _| {});
             return widgets::empty(ui, cx, "No radial on this avatar");

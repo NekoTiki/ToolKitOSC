@@ -65,7 +65,7 @@ const HUD_ELEMENTS: { key: HudElement; label: string; description: string }[] = 
   { key: 'location', label: 'Location', description: 'Time in this instance, how many people and friends are here' },
   { key: 'radialHelper', label: 'Radial helper', description: 'The avatar remote slot you just touched and what it does, for a few seconds' },
   { key: 'remotes', label: 'Remotes', description: "A person in your radial who isn't connected right now" },
-  { key: 'controlledBy', label: 'Controlling you', description: 'Who asks to control you from their app. Let them in on your wrist.' }
+  { key: 'controlledBy', label: 'Requests', description: 'Who asks to join your share page or to control you. Answer on your wrist.' }
 ]
 
 const EVENTS: { key: Exclude<keyof OverlayNotify, 'to'>; label: string; description: string }[] = [

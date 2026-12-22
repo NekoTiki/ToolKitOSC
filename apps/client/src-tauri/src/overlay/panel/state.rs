@@ -37,6 +37,7 @@ pub fn build(app: &AppHandle) -> State {
         leash: pull(app),
         location: crate::instance::current(),
         remote: crate::remotes::avatar::panel(app),
+        asking: crate::server::waiting(app),
         hud: settings.hud,
         notify: settings.notify
     }

@@ -199,14 +199,15 @@ pub struct State {
     pub leash: Option<Pull>,
     pub location: Option<Location>,
     #[serde(default)]
-    pub remote: Remote
+    pub remote: Remote,
+    #[serde(default)]
+    pub asking: Vec<Ask>
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Remote {
     pub folders: Vec<RemoteFolder>,
-    pub last: Option<RemoteLast>,
-    pub asking: Vec<RemoteAsk>
+    pub last: Option<RemoteLast>
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -248,10 +249,27 @@ pub struct RemoteLast {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RemoteAsk {
+pub struct Ask {
     pub peer_id: String,
     pub discord_id: String,
-    pub name: String
+    pub name: String,
+    #[serde(default)]
+    pub avatar: String,
+    pub app: bool
+}
+
+impl Ask {
+    pub fn wants(&self) -> &'static str {
+        if self.app { "wants to control you" } else { "wants to join" }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Answer {
+    Always,
+    Once,
+    No
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -281,7 +299,7 @@ pub enum ToApp {
     RemoteBind { slot: String, group_id: String, control_id: String },
     RemoteClear { slot: String },
     #[serde(rename_all = "camelCase")]
-    RemoteAnswer { peer_id: String, discord_id: String, let_in: bool },
+    Answer { peer_id: String, answer: Answer },
     Stop,
     /// Only after the hold on Resume.
     Resume,

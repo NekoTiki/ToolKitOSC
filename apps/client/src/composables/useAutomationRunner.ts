@@ -1,6 +1,7 @@
 import { useAutomations } from '@renderer/composables/useAutomations'
 import { useChatbox } from '@renderer/composables/useChatbox'
 import { useClientsDb } from '@renderer/composables/useClientsDb'
+import { notify } from '@renderer/composables/useNotifications'
 import { useStopEverything } from '@renderer/composables/useStopEverything'
 import { api } from '@renderer/lib/tauri-bridge'
 import { watch } from 'vue'
@@ -20,10 +21,9 @@ export function useAutomationRunner(): void {
   const { paused } = useStopEverything()
   const { onlineClients } = useClientsDb()
   const { automations } = useAutomations()
-  const toast = useToast()
 
   // A step of an add-on that's off was skipped. Rust says so once per automation.
-  api.onAutomationSkipped(({ message }) => toast.add({ title: 'Automation step skipped', description: message, icon: 'i-lucide-puzzle', color: 'warning' }))
+  api.onAutomationSkipped(({ message }) => notify({ title: 'Automation step skipped', description: message, icon: 'i-lucide-puzzle', color: 'warning', to: '/automations' }))
 
   // Before the events below, so "only if viewers are on" already counts a first viewer.
   watch(

@@ -295,7 +295,7 @@ impl Panel {
             }
             if state.paused {
                 resume(ui, &mut cx, bar_card);
-            } else if let Some(picked) = bar(ui, &mut cx, bar_card, pages, *page) {
+            } else if let Some(picked) = bar(ui, &mut cx, bar_card, pages, *page, state) {
                 pages[*page].leave();
                 *page = picked;
             }
@@ -332,7 +332,7 @@ impl Panel {
 /// The bar while viewers can use your controls: a button per page, then Stop on the right, with a
 /// clear gap so a poke can't land on both. Stop acts the moment it's poked, not when you let go.
 /// Returns the page clicked.
-fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], current: usize) -> Option<usize> {
+fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], current: usize, state: &State) -> Option<usize> {
     let theme = cx.theme;
     let inner = card.shrink(8.0);
     let stop = inner.with_min_x(inner.right() - 100.0);
@@ -347,6 +347,12 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
             ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.raised);
         }
         widgets::icon(ui, rect.center(), page.icon(), 24.0, if on { theme.fg } else { theme.muted });
+        let badge = page.badge(state);
+        if badge > 0 {
+            let at = rect.right_top() + Vec2::new(-13.0, 13.0);
+            ui.painter().circle_filled(at, 9.0, theme.hot);
+            widgets::bold(ui, at, Align2::CENTER_CENTER, &badge.min(9).to_string(), 12.0, theme.base, 18.0);
+        }
         cx.mark(page.name(), rect);
         if cx.clicked(rect) {
             picked = Some(i);
@@ -459,6 +465,17 @@ mod tests {
         let mut panel = Panel::default();
         panel.page = panel.pages.iter().position(|page| page.name() == name).unwrap();
         panel
+    }
+
+    #[test]
+    fn requests_are_answered_on_the_users_page() {
+        use crate::wrist::protocol::{Answer, Ask};
+        for (label, answer) in [("Let in", Answer::Always), ("Once", Answer::Once), ("No", Answer::No)] {
+            let ctx = context();
+            let mut panel = on_page("Users");
+            panel.state.asking = vec![Ask { peer_id: "s1".into(), discord_id: "1".into(), name: "Kim".into(), avatar: String::new(), app: false }];
+            assert_eq!(press(&ctx, &mut panel, label), vec![ToApp::Answer { peer_id: "s1".into(), answer }]);
+        }
     }
 
     fn tile(id: &str, kind: TileKind, locked: bool) -> Tile {

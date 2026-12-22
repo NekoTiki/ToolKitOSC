@@ -22,7 +22,7 @@ export interface Approval {
   arguments: Record<string, unknown> | null
 }
 
-// Waiting for you, oldest first. ApprovalPopup.vue shows the first.
+// Waiting for you, oldest first. The notification center lists them.
 const approvals = ref<Approval[]>([])
 
 const answerApproval = (id: number, answer: ApprovalAnswer): void => {

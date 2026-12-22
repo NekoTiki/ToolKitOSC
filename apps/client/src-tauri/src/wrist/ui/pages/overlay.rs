@@ -97,7 +97,7 @@ fn rows(c: &Settings) -> Vec<Row> {
             switch(c, "Location", "Time in this instance, people and friends here", |s| &mut s.hud.location),
             switch(c, "Radial helper", "The radial slot you touched and what it does", |s| &mut s.hud.radial_helper),
             switch(c, "Remotes", "A person in your radial who isn't connected", |s| &mut s.hud.remotes),
-            switch(c, "Controlling you", "Who asks to control you from their app", |s| &mut s.hud.controlled_by),
+            switch(c, "Requests", "Who asks to join or to control you", |s| &mut s.hud.controlled_by),
         ]);
     }
     let to = |s: &mut Settings, to| s.notify.to = to;

@@ -54,6 +54,11 @@ pub fn auth_sign_in_cancel(app: AppHandle) {
 }
 
 #[tauri::command]
+pub fn server_answer_request(app: AppHandle, peer_id: String, answer: crate::wrist::protocol::Answer) -> Result<(), String> {
+    super::answer_request(&app, &peer_id, answer)
+}
+
+#[tauri::command]
 pub fn server_disconnect(app: AppHandle) {
     super::disconnect(&app);
 }

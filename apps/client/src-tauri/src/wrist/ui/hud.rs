@@ -11,7 +11,7 @@ use super::theme::{icon, slot_color, Theme, BOLD, TILE_ROUND};
 use super::{widgets, Cx, Touch};
 use crate::addons::State as Status;
 use crate::overlay::model::Corner;
-use crate::wrist::protocol::{Entry, Location, RemoteFolder, RemoteLast, RemoteSlot, State, ToApp, ToyRow};
+use crate::wrist::protocol::{Ask, Entry, Location, RemoteFolder, RemoteLast, RemoteSlot, State, ToApp, ToyRow};
 
 /// The HUD's layout size in points, enough for everything at once. The cards take what they need
 /// of it, from its corner; the rest stays clear.
@@ -120,7 +120,7 @@ impl Hud {
             rows.extend(away.take(MAX_REMOTE_LINES).map(|folder| (ROW, 1.0, Row::RemoteAway(folder))));
         }
         if hud.controlled_by {
-            rows.extend(state.remote.asking.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(&ask.name))));
+            rows.extend(state.asking.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(ask))));
         }
         if hud.leash && state.leash.is_some() {
             rows.push((ROW, 1.0, Row::Leash));
@@ -156,7 +156,7 @@ enum Row<'a> {
     Warning(&'a str, &'a str, bool),
     Radial(&'a RemoteFolder, &'a RemoteSlot, &'a RemoteLast),
     RemoteAway(&'a RemoteFolder),
-    Asking(&'a str)
+    Asking(&'a Ask)
 }
 
 impl Row<'_> {
@@ -244,11 +244,11 @@ impl Row<'_> {
                 label(ui, &format!("P{} {}", folder.person, folder.who.as_deref().unwrap_or("")), TEXT, theme.fg, true, 130.0);
                 label(ui, &folder.status, SMALL, theme.muted, false, 150.0);
             }
-            Row::Asking(name) => {
+            Row::Asking(ask) => {
                 let disc = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover()).0;
-                widgets::initial(ui, disc.center(), 13.0, name);
-                who_did(ui, theme, name, "asks to control you", 190.0);
-                label(ui, "Let in on your wrist", SMALL, theme.muted, false, 120.0);
+                widgets::initial(ui, disc.center(), 13.0, &ask.name);
+                who_did(ui, theme, &ask.name, ask.wants(), 190.0);
+                label(ui, "Answer on your wrist", SMALL, theme.muted, false, 120.0);
             }
             Row::Warning(name, status, error) => {
                 let rect = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover()).0;
@@ -437,7 +437,7 @@ mod tests {
             hud.state.hud = crate::overlay::model::HudSettings { last_action: false, ..Default::default() };
             let slot = RemoteSlot { key: "P1/x/3".into(), kind: kind.into(), index: 3, control: Some("Lush".into()), value: None, hold };
             let folder = RemoteFolder { person: 1, who: None, status: String::new(), online: true, slots: vec![slot], choices: vec![] };
-            hud.state.remote = Remote { folders: vec![folder], last: Some(RemoteLast { key: "P1/x/3".into(), value, at: now_ms() - age }), asking: vec![] };
+            hud.state.remote = Remote { folders: vec![folder], last: Some(RemoteLast { key: "P1/x/3".into(), value, at: now_ms() - age }) };
             let mut again = true;
             let _ = super::super::context().run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, HUD_SIZE)), ..Default::default() }, |ctx| again = hud.show(ctx).1);
             again
@@ -450,16 +450,16 @@ mod tests {
 
     #[test]
     fn the_radial_helper_shows_the_slot_just_touched() {
-        use crate::wrist::protocol::{Remote, RemoteAsk};
+        use crate::wrist::protocol::Remote;
         let mut hud = Hud::default();
         hud.state.hud = crate::overlay::model::HudSettings { status: false, viewers: false, last_action: false, warnings: false, controlled_by: false, ..Default::default() };
         let slot = RemoteSlot { key: "P1/Toggle/1".into(), kind: "Toggle".into(), index: 1, control: Some("Ears".into()), value: Some(1.0), hold: false };
         let folder = RemoteFolder { person: 1, who: Some("Sam".into()), status: "Connected".into(), online: true, slots: vec![slot], choices: vec![] };
-        hud.state.remote = Remote { folders: vec![folder], last: Some(RemoteLast { key: "P1/Toggle/1".into(), value: 1.0, at: now_ms() }), asking: vec![] };
+        hud.state.remote = Remote { folders: vec![folder], last: Some(RemoteLast { key: "P1/Toggle/1".into(), value: 1.0, at: now_ms() }) };
         assert!(!draw(&mut hud).is_empty());
         hud.state.remote.last.as_mut().unwrap().at = now_ms() - 9_000;
         assert!(draw(&mut hud).is_empty());
-        hud.state.remote.asking = vec![RemoteAsk { peer_id: "app:1".into(), discord_id: "1".into(), name: "Kim".into() }];
+        hud.state.asking = vec![Ask { peer_id: "app:1".into(), discord_id: "1".into(), name: "Kim".into(), avatar: String::new(), app: true }];
         assert!(draw(&mut hud).is_empty());
         hud.state.hud.controlled_by = true;
         assert!(!draw(&mut hud).is_empty());

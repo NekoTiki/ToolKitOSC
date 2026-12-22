@@ -67,7 +67,25 @@ pub struct ViewersFile {
     pub bans: Vec<Ban>,
     /// Discord ids you let in, for "Only people you let in" (`approved` client type).
     #[serde(default)]
-    pub approved: Vec<String>
+    pub approved: Vec<String>,
+    #[serde(default, rename = "approvedUntil", skip_serializing_if = "BTreeMap::is_empty")]
+    pub approved_until: BTreeMap<String, u64>
+}
+
+fn approve(file: &mut ViewersFile, discord_id: &str, until: Option<u64>) {
+    if !file.approved.iter().any(|id| id == discord_id) {
+        file.approved.push(discord_id.to_owned());
+    }
+    match until {
+        Some(until) => file.approved_until.insert(discord_id.to_owned(), until),
+        None => file.approved_until.remove(discord_id)
+    };
+}
+
+fn drop_expired_approvals(file: &mut ViewersFile, now: u64) {
+    let ended: Vec<String> = file.approved_until.iter().filter(|(_, until)| **until <= now).map(|(id, _)| id.clone()).collect();
+    file.approved.retain(|id| !ended.contains(id));
+    file.approved_until.retain(|_, until| *until > now);
 }
 
 pub fn now_ms() -> u64 {
@@ -109,6 +127,7 @@ fn with<T>(app: &AppHandle, f: impl FnOnce(&mut ViewersFile) -> (T, bool)) -> Re
     let (result, changed) = {
         let mut guard = super::setup(app).viewers.lock().unwrap();
         let file = guard.get_or_insert_with(|| read_file(app));
+        drop_expired_approvals(file, now_ms());
         let (result, changed) = f(file);
         if changed {
             write_file(app, file)?;
@@ -168,10 +187,10 @@ pub fn member_count(app: &AppHandle, group_id: &str) -> usize {
     read(app, |file| file.memberships.values().filter(|list| list.iter().any(|m| m.id == group_id && active(m, now))).count())
 }
 
-/// When the next temporary membership ends.
+/// When the next temporary membership or approval ends.
 pub fn next_expiry(app: &AppHandle) -> Option<u64> {
     let now = now_ms();
-    read(app, |file| file.memberships.values().flatten().filter_map(|m| m.until).filter(|until| *until > now).min())
+    read(app, |file| file.memberships.values().flatten().filter_map(|m| m.until).chain(file.approved_until.values().copied()).filter(|until| *until > now).min())
 }
 
 pub fn banned(app: &AppHandle, ip: &str, discord_id: Option<&str>) -> Option<Ban> {
@@ -279,15 +298,15 @@ pub fn is_approved(app: &AppHandle, discord_id: &str) -> bool {
 }
 
 /// Lets a Discord account in, or takes them back out (`approved` false).
-pub fn set_approved(app: &AppHandle, discord_id: &str, approved: bool) -> Result<(), String> {
+pub fn set_approved(app: &AppHandle, discord_id: &str, approved: bool, duration_ms: Option<u64>) -> Result<(), String> {
     with(app, |file| {
-        let listed = file.approved.iter().any(|id| id == discord_id);
-        if approved && !listed {
-            file.approved.push(discord_id.to_owned());
-        } else if !approved && listed {
+        if approved {
+            approve(file, discord_id, duration_ms.map(|ms| now_ms() + ms));
+        } else {
             file.approved.retain(|id| id != discord_id);
+            file.approved_until.remove(discord_id);
         }
-        ((), approved != listed)
+        ((), true)
     })
 }
 
@@ -312,7 +331,7 @@ pub fn migrate(app: &AppHandle, legacy: ViewersFile) -> Result<(), String> {
     })
 }
 
-/// Tells the webview, the share page and the panel when a temporary membership ends.
+/// Tells the webview, the share page and the panel when a temporary membership or approval ends.
 pub async fn watch_expiry(app: AppHandle) {
     loop {
         // Checked again every minute, so a membership added meanwhile is never waited past by long.
@@ -322,10 +341,9 @@ pub async fn watch_expiry(app: AppHandle) {
         if next.is_none_or(|until| until > now_ms()) {
             continue;
         }
-        let _ = app.emit("setup-viewers", snapshot(&app));
-        super::refresh(&app);
-        super::sync(&app, false);
-        crate::overlay::viewers_changed(&app);
+        if let Err(err) = with(&app, |_| ((), true)) {
+            tracing::error!("Couldn't save who's still let in: {err}");
+        }
     }
 }
 
@@ -353,10 +371,24 @@ mod tests {
             groups: vec![ViewerGroup { id: "a".into(), name: "A".into(), color: String::new() }],
             memberships: BTreeMap::from([("guest:1".to_owned(), vec![m("a", Some(100)), m("gone", None)])]),
             bans: vec![],
-            approved: vec![]
+            ..Default::default()
         };
         assert_eq!(active_ids(&file, "guest:1", 50), vec!["a".to_owned()]);
         assert!(active_ids(&file, "guest:1", 100).is_empty());
+    }
+
+    #[test]
+    fn a_temporary_approval_ends_and_a_lasting_one_replaces_it() {
+        let mut file = ViewersFile::default();
+        approve(&mut file, "1", Some(100));
+        approve(&mut file, "2", Some(100));
+        approve(&mut file, "3", None);
+        approve(&mut file, "2", None);
+        drop_expired_approvals(&mut file, 99);
+        assert_eq!(file.approved, ["1", "2", "3"]);
+        drop_expired_approvals(&mut file, 100);
+        assert_eq!(file.approved, ["2", "3"]);
+        assert!(file.approved_until.is_empty());
     }
 
     #[test]
@@ -369,7 +401,7 @@ mod tests {
                 ("guest:3".to_owned(), vec![m(REMOTE, None)])
             ]),
             bans: vec![],
-            approved: vec![]
+            ..Default::default()
         };
         assert_eq!(active_ids(&file, "discord:1", 50), vec![REMOTE.to_owned()]);
         assert_eq!(remote_ids(&file, 5), vec!["1".to_owned(), "2".to_owned()]);

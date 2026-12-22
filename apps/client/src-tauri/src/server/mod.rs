@@ -23,6 +23,9 @@ use tokio::sync::mpsc;
 
 use crate::state::AppState;
 use crate::types::OscMessage;
+use crate::wrist::protocol::{Answer, Ask};
+
+const JUST_THIS_TIME_MS: u64 = 4 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -65,7 +68,7 @@ struct Inner {
     client_list: Option<String>,
     /// The viewers connected now, from the last `client-list`, with names kept up to date.
     clients: Vec<serde_json::Value>,
-    remote_waiting: Vec<serde_json::Value>,
+    waiting: Vec<serde_json::Value>,
     /// The rules viewer commands are checked against (see `policy`). Kept across
     /// reconnects and webview reloads.
     policy: Option<policy::Policy>
@@ -100,7 +103,7 @@ pub fn connect(app: &AppHandle, url: String, protocol_version: u32) {
             inner.auth_success = None;
             inner.client_list = None;
             inner.clients.clear();
-            inner.remote_waiting.clear();
+            inner.waiting.clear();
 
             let id = inner.next_id;
             let app_version = app.package_info().version.to_string();
@@ -142,7 +145,7 @@ pub fn disconnect(app: &AppHandle) {
         inner.auth_success = None;
         inner.client_list = None;
         inner.clients.clear();
-        inner.remote_waiting.clear();
+        inner.waiting.clear();
         inner.link.take()
     };
 
@@ -211,19 +214,26 @@ fn policy_and_client(app: &AppHandle, peer_id: &str) -> Option<(policy::Policy, 
     Some((inner.policy.clone()?, client))
 }
 
-pub fn remote_waiting(app: &AppHandle) -> Vec<(String, String, String)> {
-    let text = |entry: &serde_json::Value, key: &str| entry.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
-    server(app).inner.lock().unwrap().remote_waiting.iter().map(|entry| (text(entry, "peerId"), text(entry, "discordId"), text(entry, "name"))).collect()
+fn ask_of(entry: &serde_json::Value) -> Ask {
+    let text = |key: &str| entry.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+    Ask { peer_id: text("peerId"), discord_id: text("discordId"), name: text("name"), avatar: text("avatar"), app: text("via") == "app" }
 }
 
-pub fn answer_remote(app: &AppHandle, peer_id: &str, discord_id: &str, let_in: bool) {
-    if !let_in {
-        send_message(app, "viewer-declined", serde_json::json!({ "peerId": peer_id }));
-        return;
+pub fn waiting(app: &AppHandle) -> Vec<Ask> {
+    server(app).inner.lock().unwrap().waiting.iter().map(ask_of).collect()
+}
+
+pub fn answer_request(app: &AppHandle, peer_id: &str, answer: Answer) -> Result<(), String> {
+    use crate::setup::viewers;
+    let ask = waiting(app).into_iter().find(|ask| ask.peer_id == peer_id).ok_or("They're not waiting any more")?;
+    let duration = (answer == Answer::Once).then_some(JUST_THIS_TIME_MS);
+    match (answer, ask.app) {
+        (Answer::No, _) => send_message(app, "viewer-declined", serde_json::json!({ "peerId": peer_id })),
+        (_, true) => viewers::add_to_group(app, &format!("discord:{}", ask.discord_id), viewers::REMOTE, duration)?,
+        (_, false) => viewers::set_approved(app, &ask.discord_id, true, duration)?
     }
-    if let Err(err) = crate::setup::viewers::add_to_group(app, &format!("discord:{discord_id}"), crate::setup::viewers::REMOTE, None) {
-        tracing::warn!("Couldn't let {discord_id} in: {err}");
-    }
+    let _ = app.emit("request-answered", serde_json::json!({ "ask": ask, "answer": answer }));
+    Ok(())
 }
 
 /// Sends a `{type, message}` envelope Rust built itself.
@@ -300,7 +310,7 @@ fn set_status(app: &AppHandle, id: u64, status: Status) {
             inner.auth_success = None;
             inner.client_list = None;
             inner.clients.clear();
-            inner.remote_waiting.clear();
+            inner.waiting.clear();
         }
         if inner.status == Some(status) {
             return;
@@ -347,7 +357,7 @@ fn on_message(app: &AppHandle, id: u64, text: String) -> After {
             }
             Some("viewers-waiting") => {
                 let list = value.get("message").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
-                inner.remote_waiting = list.into_iter().filter(|entry| entry.get("via").and_then(serde_json::Value::as_str) == Some("app")).collect();
+                inner.waiting = list;
             }
             Some("update-username") => {
                 let from = value.get("from").and_then(serde_json::Value::as_str);
@@ -382,7 +392,7 @@ fn on_message(app: &AppHandle, id: u64, text: String) -> After {
         crate::setup::sync(app, false);
     }
     if kind.as_deref() == Some("viewers-waiting") {
-        crate::overlay::remotes_changed(app);
+        crate::overlay::viewers_changed(app);
     }
     if kind.as_deref() == Some("auth-success") {
         crate::setup::sync(app, true);

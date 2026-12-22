@@ -1,4 +1,5 @@
 import { useChatbox } from '@renderer/composables/useChatbox'
+import { notify } from '@renderer/composables/useNotifications'
 import { api } from '@renderer/lib/tauri-bridge'
 import { isRegistered, register, unregister } from '@tauri-apps/plugin-global-shortcut'
 import { useIntifaceControl } from '@toolkitosc/shared-ui'
@@ -61,8 +62,6 @@ export function useStopEverything(): {
   // Registers the saved hotkey. Called once at startup (see useStopEverythingTriggers).
   registerHotkey: () => Promise<void>
 } {
-  const toast = useToast()
-
   const stop = (): void => {
     // Every add-on that's on stops: OpenShock drops shocks still waiting for their animation and
     // sends a Stop to every shocker on the account, Intiface stops every pattern and toy (not only
@@ -70,9 +69,10 @@ export function useStopEverything(): {
     paused.value = true
     void api.addonsStopEverything().then((failures) =>
       failures.forEach((failure) =>
-        toast.add({
+        notify({
           title: failure.id === 'openshock' ? 'Could not reach OpenShock to stop the shockers' : `Could not stop ${failure.id}`,
           description: failure.message,
+          icon: 'i-lucide-octagon-x',
           color: 'error'
         })
       )
