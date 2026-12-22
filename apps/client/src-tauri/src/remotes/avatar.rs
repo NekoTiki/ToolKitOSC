@@ -259,12 +259,15 @@ pub fn command_for(kind: Kind, control: &Value, value: f64) -> Option<Value> {
         return None;
     }
     match kind {
-        Kind::Toggle => Some(json!({ "type": control_type, "value": value > 0.5 })),
+        Kind::Toggle => {
+            let reverse = control_type == "boolean" && control.get("reverse").and_then(Value::as_bool).unwrap_or(false);
+            Some(json!({ "type": control_type, "value": (value > 0.5) != reverse }))
+        }
         Kind::Slider => Some(json!({ "type": "slider", "value": value.clamp(0.0, 1.0) })),
         Kind::Option => {
-            let n = value.round() as usize;
-            let option = control.get("options")?.as_array()?.get(n.checked_sub(1)?)?;
-            Some(json!({ "type": control_type, "value": option.get("value")? }))
+            let index = (value.round() as usize).checked_sub(1)?;
+            control.get("options")?.as_array()?.get(index)?;
+            Some(json!({ "type": control_type, "value": index }))
         }
         Kind::Button => match control_type {
             "intiface-toy" => Some(json!({ "type": control_type, "value": 1.0 })),
@@ -572,8 +575,10 @@ pub fn on_parameter(app: &AppHandle, msg: &OscMessage) {
             engine.pressed.remove(&slot.key);
             engine.fired.remove(&slot.key)
         });
-        if let Some((remote, release)) = fired {
-            send(app, &remote, release);
+        if let Some((remote, Some(release))) = fired {
+            if let Err(err) = super::send_release(app, &remote, release) {
+                tracing::debug!("Radial release not sent: {err}");
+            }
         }
         return;
     }
@@ -802,10 +807,11 @@ mod tests {
     #[test]
     fn slot_values_become_commands() {
         let options = json!({ "type": "enum", "options": [{ "value": 4 }, { "value": 9 }] });
-        assert_eq!(command_for(Kind::Option, &options, 2.0), Some(json!({ "type": "enum", "value": 9 })));
+        assert_eq!(command_for(Kind::Option, &options, 2.0), Some(json!({ "type": "enum", "value": 1 })), "its place in the list, not its value");
         assert_eq!(command_for(Kind::Option, &options, 0.0), None);
         assert_eq!(command_for(Kind::Option, &options, 3.0), None);
         assert_eq!(command_for(Kind::Toggle, &json!({ "type": "boolean" }), 1.0), Some(json!({ "type": "boolean", "value": true })));
+        assert_eq!(command_for(Kind::Toggle, &json!({ "type": "boolean", "reverse": true }), 1.0), Some(json!({ "type": "boolean", "value": false })));
         assert_eq!(command_for(Kind::Slider, &json!({ "type": "slider" }), 1.4), Some(json!({ "type": "slider", "value": 1.0 })));
         let pattern = json!({ "type": "intiface-pattern", "allowedPatterns": [{ "id": "wave" }] });
         assert_eq!(command_for(Kind::Button, &pattern, 1.0), Some(json!({ "type": "intiface-pattern", "value": "wave" })));

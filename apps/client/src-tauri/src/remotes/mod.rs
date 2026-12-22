@@ -326,6 +326,10 @@ pub fn send_command(app: &AppHandle, id: &str, command: Value) -> Result<(), Str
     if crate::automations::is_paused(app) {
         return Err("Stop everything is on".to_owned());
     }
+    send_release(app, id, command)
+}
+
+pub fn send_release(app: &AppHandle, id: &str, command: Value) -> Result<(), String> {
     let text = json!({ "type": "command", "message": command }).to_string();
     with(app, |remotes| {
         let live = remotes.live.get(id).ok_or("Not connected")?;
