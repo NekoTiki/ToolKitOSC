@@ -208,8 +208,17 @@ const shownValue = (slot: RadialSlot): string | null => {
       v-else-if="!people.length"
       icon="i-lucide-circle-dashed"
       title="No radial on this avatar"
-      description="Add the ToolKitOSC Remote component to your avatar in Unity, or add TKOSC/Remote/P1/Toggle/1 style parameters by hand."
-    />
+      description="Your avatar needs the ToolKitOSC Remote menu. The guide shows how to add it in Unity."
+    >
+      <template #actions>
+        <UButton
+          icon="i-lucide-book-open"
+          to="/remotes/setup"
+        >
+          Avatar menu setup
+        </UButton>
+      </template>
+    </EmptyState>
     <template v-else>
       <UAlert
         v-if="!remote"

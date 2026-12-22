@@ -111,6 +111,15 @@ const toneClass: Record<string, string> = { success: 'bg-success', warning: 'bg-
           </div>
         </template>
       </nav>
+      <UButton
+        icon="i-lucide-book-open"
+        color="neutral"
+        variant="subtle"
+        to="/remotes/setup"
+        class="shrink-0"
+      >
+        Avatar menu setup
+      </UButton>
     </template>
 
     <template
