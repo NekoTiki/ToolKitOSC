@@ -28,9 +28,12 @@ export const MEMBERSHIP_DURATIONS: { label: string; ms: number | null }[] = [
 // can't be renamed or deleted, so it's left out of the Viewer groups page.
 export const ASSISTANTS_GROUP: ViewerGroup = { id: 'assistants', name: 'Assistants', color: '#a78bfa' }
 
+export const REMOTE_GROUP: ViewerGroup = { id: 'remote', name: 'Remote', color: '#2dd4bf' }
+
 // The groups you made.
 const savedGroups = computed<ViewerGroup[]>(() => viewersSetup.value.groups)
-const viewerGroups = computed<ViewerGroup[]>(() => (useAddons().isOn('mcp') ? [...savedGroups.value, ASSISTANTS_GROUP] : savedGroups.value))
+const assignableGroups = computed<ViewerGroup[]>(() => [...savedGroups.value, REMOTE_GROUP])
+const viewerGroups = computed<ViewerGroup[]>(() => (useAddons().isOn('mcp') ? [...assignableGroups.value, ASSISTANTS_GROUP] : assignableGroups.value))
 
 // Who is in which group, by viewer key, expired memberships included.
 const memberships = computed(() => new Map(Object.entries(viewersSetup.value.memberships)))
@@ -119,6 +122,7 @@ export function useViewerGroups(): {
   viewerGroups: typeof viewerGroups
   // Only the groups you made, without Assistants.
   savedGroups: typeof savedGroups
+  assignableGroups: typeof assignableGroups
   memberships: typeof memberships
   now: typeof now
   getGroup: typeof getGroup
@@ -134,6 +138,7 @@ export function useViewerGroups(): {
   return {
     viewerGroups,
     savedGroups,
+    assignableGroups,
     memberships,
     now,
     getGroup,

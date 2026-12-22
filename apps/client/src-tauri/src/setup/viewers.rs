@@ -13,6 +13,16 @@ const FILE: &str = "viewers.json";
 /// Built in while the AI assistants add-on is on: every assistant is in it (see `mcp`).
 pub const ASSISTANTS: &str = "assistants";
 
+pub const REMOTE: &str = "remote";
+
+fn remote_group() -> ViewerGroup {
+    ViewerGroup { id: REMOTE.to_owned(), name: "Remote".to_owned(), color: "#2dd4bf".to_owned() }
+}
+
+fn built_in(id: &str) -> bool {
+    id == ASSISTANTS || id == REMOTE
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ViewerGroup {
     pub id: String,
@@ -46,7 +56,7 @@ pub struct Ban {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ViewersFile {
-    /// The groups you made, without Assistants.
+    /// The groups you made, without Assistants and Remote.
     #[serde(default)]
     pub groups: Vec<ViewerGroup>,
     /// Viewer key (`discord:<id>` or `guest:<peerId>`) -> their groups, expired ones included until
@@ -125,6 +135,7 @@ pub fn snapshot(app: &AppHandle) -> ViewersFile {
 /// The groups you made, plus Assistants while that add-on is on.
 pub fn group_ids(app: &AppHandle) -> Vec<String> {
     let mut ids = read(app, |file| file.groups.iter().map(|group| group.id.clone()).collect::<Vec<_>>());
+    ids.push(REMOTE.to_owned());
     if crate::addons::is_on(app, "mcp") {
         ids.push(ASSISTANTS.to_owned());
     }
@@ -134,6 +145,7 @@ pub fn group_ids(app: &AppHandle) -> Vec<String> {
 /// The groups you made with their names, plus Assistants while that add-on is on.
 pub fn groups(app: &AppHandle) -> Vec<ViewerGroup> {
     let mut groups = read(app, |file| file.groups.clone());
+    groups.push(remote_group());
     if crate::addons::is_on(app, "mcp") {
         groups.push(ViewerGroup { id: ASSISTANTS.to_owned(), name: "Assistants".to_owned(), color: "#a78bfa".to_owned() });
     }
@@ -141,7 +153,7 @@ pub fn groups(app: &AppHandle) -> Vec<ViewerGroup> {
 }
 
 fn active_ids(file: &ViewersFile, key: &str, now: u64) -> Vec<String> {
-    let exists = |id: &str| file.groups.iter().any(|group| group.id == id);
+    let exists = |id: &str| id == REMOTE || file.groups.iter().any(|group| group.id == id);
     file.memberships.get(key).into_iter().flatten().filter(|m| active(m, now) && exists(&m.id)).map(|m| m.id.clone()).collect()
 }
 
@@ -169,9 +181,9 @@ pub fn banned(app: &AppHandle, ip: &str, discord_id: Option<&str>) -> Option<Ban
 /// Saves the groups you made, in this order. Anyone in a group that's gone is taken out of it.
 pub fn save_groups(app: &AppHandle, groups: Vec<ViewerGroup>) -> Result<(), String> {
     with(app, |file| {
-        let groups: Vec<ViewerGroup> = groups.into_iter().filter(|group| group.id != ASSISTANTS).collect();
+        let groups: Vec<ViewerGroup> = groups.into_iter().filter(|group| !built_in(&group.id)).collect();
         for list in file.memberships.values_mut() {
-            list.retain(|m| groups.iter().any(|group| group.id == m.id));
+            list.retain(|m| m.id == REMOTE || groups.iter().any(|group| group.id == m.id));
         }
         file.memberships.retain(|_, list| !list.is_empty());
         file.groups = groups;
@@ -194,7 +206,7 @@ fn set_memberships(app: &AppHandle, key: &str, f: impl FnOnce(&mut Vec<Membershi
 }
 
 pub fn add_to_group(app: &AppHandle, key: &str, group_id: &str, duration_ms: Option<u64>) -> Result<(), String> {
-    if group_id == ASSISTANTS || !read(app, |file| file.groups.iter().any(|group| group.id == group_id)) {
+    if group_id == ASSISTANTS || (group_id != REMOTE && !read(app, |file| file.groups.iter().any(|group| group.id == group_id))) {
         return Err("No such viewer group".to_owned());
     }
     set_memberships(app, key, |list| {
@@ -248,6 +260,18 @@ pub fn ban(app: &AppHandle, scope: String, value: String, reason: Option<String>
         }
         ((), true)
     })
+}
+
+pub fn remote_members(app: &AppHandle) -> Vec<String> {
+    read(app, |file| remote_ids(file, now_ms()))
+}
+
+fn remote_ids(file: &ViewersFile, now: u64) -> Vec<String> {
+    file.memberships
+        .iter()
+        .filter(|(_, list)| list.iter().any(|m| m.id == REMOTE && active(m, now)))
+        .filter_map(|(key, _)| key.strip_prefix("discord:").map(str::to_owned))
+        .collect()
 }
 
 pub fn is_approved(app: &AppHandle, discord_id: &str) -> bool {
@@ -333,5 +357,22 @@ mod tests {
         };
         assert_eq!(active_ids(&file, "guest:1", 50), vec!["a".to_owned()]);
         assert!(active_ids(&file, "guest:1", 100).is_empty());
+    }
+
+    #[test]
+    fn remote_group_is_built_in_and_lists_discord_members() {
+        let file = ViewersFile {
+            groups: vec![],
+            memberships: BTreeMap::from([
+                ("discord:1".to_owned(), vec![m(REMOTE, None)]),
+                ("discord:2".to_owned(), vec![m(REMOTE, Some(10))]),
+                ("guest:3".to_owned(), vec![m(REMOTE, None)])
+            ]),
+            bans: vec![],
+            approved: vec![]
+        };
+        assert_eq!(active_ids(&file, "discord:1", 50), vec![REMOTE.to_owned()]);
+        assert_eq!(remote_ids(&file, 5), vec!["1".to_owned(), "2".to_owned()]);
+        assert_eq!(remote_ids(&file, 50), vec!["1".to_owned()]);
     }
 }

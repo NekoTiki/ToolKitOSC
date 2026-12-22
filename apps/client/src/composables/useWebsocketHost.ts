@@ -8,6 +8,7 @@ import { useClientType } from '@renderer/composables/useClientType'
 import { useCommandsDb } from '@renderer/composables/useCommandsDb'
 import { useControls } from '@renderer/composables/useControls'
 import { onPatternRunEnd } from '@renderer/composables/useIntifacePatterns'
+import { useRemoteAccess } from '@renderer/composables/useRemoteAccess'
 import { useShareSettings } from '@renderer/composables/useShareSettings'
 import { useTheme } from '@renderer/composables/useTheme'
 import { serverWsUrl } from '@renderer/composables/useWebsocketSettings'
@@ -29,6 +30,8 @@ export const clients = ref<Client[]>([])
 // more than once - this counts people instead, keyed the same way the Viewers page groups them.
 // Signed-in viewers waiting on the share page for you to let them in ("Only people you let in").
 export const waitingViewers = ref<WaitingViewer[]>([])
+export const shareWaiting = computed(() => waitingViewers.value.filter((viewer) => viewer.via !== 'app'))
+export const remoteWaiting = computed(() => waitingViewers.value.filter((viewer) => viewer.via === 'app'))
 
 // This stream so far, as the server counts it: when it started and the most viewers at once.
 export const roomStats = ref<RoomStatsMessage | null>(null)
@@ -134,6 +137,7 @@ export function useWebsocketHost(): {
   const { state: owoState } = useOwoControl()
   const { controls: voiceFxControls } = useVoiceFxControl()
   const { clientType } = useClientType()
+  const { remoteAccess, letIn: remoteLetIn } = useRemoteAccess()
   const { shareSettings, showViewers } = useShareSettings()
   const { announceAction } = useChatbox()
   const { selectedPrimary, selectedSecondary } = useTheme()
@@ -186,7 +190,8 @@ export function useWebsocketHost(): {
   // whether viewers see each other's names. Controls, groups and bans are Rust's own.
   const policy = computed<ServerPolicy>(() => ({
     clientType: clientType.value,
-    showViewers: showViewers.value
+    showViewers: showViewers.value,
+    remoteAccess: remoteAccess.value
   }))
 
   watch(policy, (value) => void api.serverSetPolicy(JSON.parse(JSON.stringify(value))), { deep: true, immediate: true })
@@ -278,7 +283,24 @@ export function useWebsocketHost(): {
     } else if (data.type === 'room-stats') {
       roomStats.value = data.message
     } else if (data.type === 'viewers-waiting') {
+      const before = new Set(remoteWaiting.value.map((viewer) => viewer.peerId))
+
       waitingViewers.value = data.message
+
+      for (const viewer of remoteWaiting.value.filter((viewer) => !before.has(viewer.peerId))) {
+        useToast().add({
+          id: `remote-ask-${viewer.peerId}`,
+          title: `${viewer.name} asks to control you`,
+          description: 'From their ToolKitOSC app. Settings > Remote access lists everyone you let in.',
+          avatar: viewer.avatar ? { src: viewer.avatar } : undefined,
+          icon: viewer.avatar ? undefined : 'i-lucide-gamepad-2',
+          duration: 0,
+          actions: [
+            { label: 'Let in', icon: 'i-lucide-check', onClick: () => void remoteLetIn(viewer.discordId) },
+            { label: 'No', color: 'neutral', variant: 'subtle', onClick: () => declineWaitingViewer(viewer.peerId) }
+          ]
+        })
+      }
     } else if (data.type === 'server-notice') {
       showServerNotice(data.message)
     } else if (data.type === 'admin-stop') {

@@ -12,7 +12,10 @@ pub struct Policy {
     pub client_type: String,
     /// Whether viewers see each other's names (a viewer's pattern says whose it is).
     #[serde(default)]
-    pub show_viewers: bool
+    pub show_viewers: bool,
+    /// Who may control you from their app: `off`, `discord` or `ask`.
+    #[serde(default)]
+    pub remote_access: String
 }
 
 /// The widest limits any viewer gets on a control: the profile's, opened up by every group rule.

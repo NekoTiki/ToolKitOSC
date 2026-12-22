@@ -1,4 +1,5 @@
 import { useClientType } from '@renderer/composables/useClientType'
+import { useRemoteAccess } from '@renderer/composables/useRemoteAccess'
 import { viewersSetup } from '@renderer/composables/useSetup'
 import type { ShareSettingsMessage } from '@toolkitosc/shared-ui'
 import { computed, ref } from 'vue'
@@ -14,6 +15,7 @@ const showTopViewers = ref(localStorage.getItem(TOP_STORAGE_KEY) === 'true')
 
 // What the server enforces on the share page (see useWebsocketHost.ts, which sends it).
 const { clientType } = useClientType()
+const { remoteAccess, remoteMembers } = useRemoteAccess()
 
 const shareSettings = computed<ShareSettingsMessage>(() => ({
   showViewers: showViewers.value,
@@ -21,7 +23,9 @@ const shareSettings = computed<ShareSettingsMessage>(() => ({
   // "Only people you let in": the server keeps everyone else waiting on the share page.
   approval: clientType.value === 'approved',
   approved: viewersSetup.value.approved ?? [],
-  showTopViewers: showTopViewers.value
+  showTopViewers: showTopViewers.value,
+  remoteAccess: remoteAccess.value,
+  remoteApproved: remoteMembers.value
 }))
 
 export function useShareSettings(): {

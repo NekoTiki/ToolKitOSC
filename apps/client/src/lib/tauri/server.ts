@@ -38,6 +38,7 @@ export interface AuthUser {
 export interface ServerPolicy {
   clientType: string
   showViewers: boolean
+  remoteAccess: string
 }
 
 export interface CommandExecuted {

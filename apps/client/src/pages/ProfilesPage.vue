@@ -89,11 +89,15 @@ const saved = ref(false)
 // a group's view every control starts as "same as everyone", and only what's changed is saved.
 
 // The viewer group being edited, or null for everyone.
-const editingFor = ref<string | null>(null)
+const editingFor = ref<string | null>(typeof route.query.group === 'string' ? route.query.group : null)
 const editingGroup = computed(() => viewerGroups.value.find((group) => group.id === editingFor.value) ?? null)
 
 watch(viewerGroups, () => {
   if (editingFor.value && !editingGroup.value) editingFor.value = null
+})
+
+watch(() => route.query.group, (group) => {
+  if (typeof group === 'string') editingFor.value = group
 })
 
 const ruleOf = (control: ControlType): ViewerGroupRule | undefined =>
