@@ -6,6 +6,8 @@ import { isNoisyAddress } from '@renderer/utils/addressFilter'
 import type { PresetParameter } from '@toolkitosc/shared-ui'
 import { computed, ref } from 'vue'
 
+defineProps<{ lanes: number }>()
+
 const parameters = defineModel<PresetParameter[]>('parameters', { required: true })
 
 const { filterableParameters, setExcluded, currentValue } = usePresets()
@@ -44,9 +46,9 @@ const add = (param: FilterableParameter): void => {
     <UScrollArea
       v-else
       :items="availableParameters"
-      virtualize
-      class="h-80"
-      :ui="{ item: 'pb-2 last:pb-0' }"
+      :virtualize="{ lanes }"
+      class="h-80 @4xl:h-auto @4xl:min-h-0 @4xl:flex-1"
+      :ui="{ item: lanes > 1 ? 'pr-6 pb-2' : 'pb-2 last:pb-0' }"
     >
       <template #default="{ item: parameter }">
         <div class="flex items-center gap-2">
