@@ -188,6 +188,10 @@ fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
                 tracing::debug!("Panel: couldn't clear {slot}: {err}");
             }
         }
-        ToApp::RemoteAnswer { peer_id, discord_id, let_in } => crate::server::answer_remote(app, peer_id, discord_id, *let_in),
+        ToApp::Answer { peer_id, answer } => {
+            if let Err(err) = crate::server::answer_request(app, peer_id, *answer) {
+                tracing::debug!("Panel: couldn't answer {peer_id}: {err}");
+            }
+        }
     }
 }

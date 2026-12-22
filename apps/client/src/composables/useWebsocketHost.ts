@@ -8,6 +8,7 @@ import { useClientType } from '@renderer/composables/useClientType'
 import { useCommandsDb } from '@renderer/composables/useCommandsDb'
 import { useControls } from '@renderer/composables/useControls'
 import { onPatternRunEnd } from '@renderer/composables/useIntifacePatterns'
+import { notify } from '@renderer/composables/useNotifications'
 import { useRemoteAccess } from '@renderer/composables/useRemoteAccess'
 import { useShareSettings } from '@renderer/composables/useShareSettings'
 import { useTheme } from '@renderer/composables/useTheme'
@@ -31,13 +32,9 @@ export const clients = ref<Client[]>([])
 // Signed-in viewers waiting on the share page for you to let them in ("Only people you let in").
 export const waitingViewers = ref<WaitingViewer[]>([])
 export const shareWaiting = computed(() => waitingViewers.value.filter((viewer) => viewer.via !== 'app'))
-export const remoteWaiting = computed(() => waitingViewers.value.filter((viewer) => viewer.via === 'app'))
 
 // This stream so far, as the server counts it: when it started and the most viewers at once.
 export const roomStats = ref<RoomStatsMessage | null>(null)
-
-// Letting one in is adding them to the approved list (useShareSettings.ts sends it).
-export const declineWaitingViewer = (peerId: string): void => void api.serverSend(JSON.stringify({ type: 'viewer-declined', message: { peerId } }))
 
 export const uniqueClientCount = computed(() => new Set(clients.value.map((client) => describeViewer(client).key)).size)
 
@@ -77,13 +74,13 @@ const showServerNotice = (notice: ServerNotice | null): void => {
   if (!notice || notice.id === shownNoticeId) return
 
   shownNoticeId = notice.id
-  useToast().add({
+  notify({
+    key: `server-notice-${notice.id}`,
     title: 'Message from the server',
     description: notice.text,
     icon: 'i-lucide-megaphone',
-    color: notice.level === 'warning' ? 'warning' : 'info',
-    duration: 20_000
-  })
+    color: notice.level === 'warning' ? 'warning' : 'info'
+  }, 20_000)
 }
 
 const clientsMap = computed<Record<string, Client>>(() => {
@@ -137,7 +134,7 @@ export function useWebsocketHost(): {
   const { state: owoState } = useOwoControl()
   const { controls: voiceFxControls } = useVoiceFxControl()
   const { clientType } = useClientType()
-  const { remoteAccess, letIn: remoteLetIn } = useRemoteAccess()
+  const { remoteAccess } = useRemoteAccess()
   const { shareSettings, showViewers } = useShareSettings()
   const { announceAction } = useChatbox()
   const { selectedPrimary, selectedSecondary } = useTheme()
@@ -239,15 +236,17 @@ export function useWebsocketHost(): {
       // Rust forgets this token and connects again, signed out. The reason is the server's own
       // words: an expired token, a suspension, or an admin signing you out.
       console.error('Authentication failed:', data.message)
-      useToast().add({ title: 'Signed out of the server', description: data.message, icon: 'i-lucide-log-out', color: 'warning', duration: 0 })
+      notify({ title: 'Signed out of the server', description: data.message, icon: 'i-lucide-log-out', color: 'warning', to: '/settings/account' }, 0)
     } else if (data.type === 'protocol-mismatch') {
       console.error('Protocol mismatch:', data.message.reason)
       serverProtocolVersion.value = data.message.serverVersion
       protocolMismatchReason.value = data.message.reason
-      useToast().add({
+      notify({
         title: 'App update required',
         description: data.message.reason,
-        color: 'error'
+        icon: 'i-lucide-download',
+        color: 'error',
+        to: '/settings/about'
       })
       // Not an auth problem - don't clear the token. Rust stops retrying against a server it can
       // never satisfy until the app is updated.
@@ -283,29 +282,12 @@ export function useWebsocketHost(): {
     } else if (data.type === 'room-stats') {
       roomStats.value = data.message
     } else if (data.type === 'viewers-waiting') {
-      const before = new Set(remoteWaiting.value.map((viewer) => viewer.peerId))
-
       waitingViewers.value = data.message
-
-      for (const viewer of remoteWaiting.value.filter((viewer) => !before.has(viewer.peerId))) {
-        useToast().add({
-          id: `remote-ask-${viewer.peerId}`,
-          title: `${viewer.name} asks to control you`,
-          description: 'From their ToolKitOSC app. Settings > Remote access lists everyone you let in.',
-          avatar: viewer.avatar ? { src: viewer.avatar } : undefined,
-          icon: viewer.avatar ? undefined : 'i-lucide-gamepad-2',
-          duration: 0,
-          actions: [
-            { label: 'Let in', icon: 'i-lucide-check', onClick: () => void remoteLetIn(viewer.discordId) },
-            { label: 'No', color: 'neutral', variant: 'subtle', onClick: () => declineWaitingViewer(viewer.peerId) }
-          ]
-        })
-      }
     } else if (data.type === 'server-notice') {
       showServerNotice(data.message)
     } else if (data.type === 'admin-stop') {
       // Rust already stopped everything.
-      useToast().add({
+      notify({
         title: 'An admin of the server stopped everything',
         description: 'Resume when you are ready.',
         icon: 'i-lucide-octagon-x',
@@ -321,7 +303,10 @@ export function useWebsocketHost(): {
       // Nobody can reach your controls while this socket is down, so nobody is online - this also
       // stamps everyone's "last seen" (see useClientsDb.ts). The server resends the list on
       // reconnect.
-      if (value !== 'OPEN') onlineClients.value = new Set()
+      if (value !== 'OPEN') {
+        onlineClients.value = new Set()
+        waitingViewers.value = []
+      }
     },
     { immediate: true }
   )

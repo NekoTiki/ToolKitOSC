@@ -201,6 +201,7 @@ pub fn run() {
             server::commands::server_send,
             server::commands::server_request,
             server::commands::server_set_policy,
+            server::commands::server_answer_request,
             server::commands::auth_state,
             server::commands::auth_migrate,
             server::commands::auth_sign_out,

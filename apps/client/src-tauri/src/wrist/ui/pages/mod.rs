@@ -21,6 +21,9 @@ pub trait Page {
     fn icon(&self) -> &'static str;
     fn name(&self) -> &'static str;
     fn show(&mut self, ui: &mut Ui, state: &State, cx: &mut Cx);
+    fn badge(&self, _state: &State) -> usize {
+        0
+    }
     /// The bar was pressed: back to how the page starts.
     fn leave(&mut self) {}
 }

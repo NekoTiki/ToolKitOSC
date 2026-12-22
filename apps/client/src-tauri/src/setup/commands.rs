@@ -66,7 +66,7 @@ pub fn setup_ban(app: AppHandle, scope: String, value: String, reason: Option<St
 
 #[tauri::command]
 pub fn setup_set_approved(app: AppHandle, discord_id: String, approved: bool) -> Result<(), String> {
-    super::viewers::set_approved(&app, &discord_id, approved)
+    super::viewers::set_approved(&app, &discord_id, approved, None)
 }
 
 #[tauri::command]

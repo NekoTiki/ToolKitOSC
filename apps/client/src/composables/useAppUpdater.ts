@@ -1,4 +1,5 @@
 import { TAG_PREFIX, useChangelog } from '@renderer/composables/useChangelog'
+import { addNotice, dropNotices, notices } from '@renderer/composables/useNotifications'
 import { api } from '@renderer/lib/tauri-bridge'
 import { router } from '@renderer/router'
 import { check, Update } from '@tauri-apps/plugin-updater'
@@ -176,6 +177,7 @@ export function useAppUpdater(): {
 
     checking.value = false
     pendingUpdate.value = update ?? undefined
+    if (!notices.value.some((notice) => notice.key === `update-${update?.version}`)) dropNotices('update-')
 
     if (!update) {
       if (!options.silent) {
@@ -185,6 +187,7 @@ export function useAppUpdater(): {
     }
 
     showUpdateToast(update)
+    addNotice({ key: `update-${update.version}`, title: `Update available: v${update.version}`, icon: 'i-lucide-download', color: 'info', to: '/settings/about' })
   }
 
   onMounted(() => {

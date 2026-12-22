@@ -3,13 +3,12 @@ import ChoiceCard from '@renderer/components/ui/ChoiceCard.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
 import { useRemoteAccess } from '@renderer/composables/useRemoteAccess'
-import { declineWaitingViewer, remoteWaiting } from '@renderer/composables/useWebsocketHost'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
 import type { RemoteAccess } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
-const { remoteAccess, remoteMembers, setRemoteAccess, letIn, forget } = useRemoteAccess()
+const { remoteAccess, remoteMembers, setRemoteAccess, forget } = useRemoteAccess()
 const toast = useToast()
 
 const known = useLiveQuery(
@@ -37,7 +36,7 @@ const run = async (action: Promise<void>, failure: string): Promise<void> => {
 const OPTIONS: { value: RemoteAccess; label: string; description: string; icon: string }[] = [
   { value: 'off', label: 'Off', description: 'Nobody can control you from their app. Your share link still works.', icon: 'i-lucide-power-off' },
   { value: 'discord', label: 'Anyone signed in with Discord', description: 'Anyone with your link can connect from their app.', icon: 'ic:baseline-discord' },
-  { value: 'ask', label: 'Ask me first', description: 'People wait until you let them in. You only answer once.', icon: 'i-lucide-hand' }
+  { value: 'ask', label: 'Ask me first', description: 'People wait until you let them in, from the bell at the top or in VR.', icon: 'i-lucide-hand' }
 ]
 </script>
 
@@ -56,37 +55,6 @@ const OPTIONS: { value: RemoteAccess; label: string; description: string; icon: 
         :selected="remoteAccess === option.value"
         @click="setRemoteAccess(option.value)"
       />
-    </div>
-  </FormSection>
-
-  <FormSection
-    v-if="remoteWaiting.length"
-    title="Asking now"
-  >
-    <div
-      v-for="viewer in remoteWaiting"
-      :key="viewer.peerId"
-      class="flex items-center gap-3 rounded-field border border-primary/30 bg-primary/8 px-3 py-2"
-    >
-      <UAvatar
-        :src="viewer.avatar"
-        :alt="viewer.name"
-        size="md"
-      />
-      <b class="min-w-0 flex-1 truncate text-[14.5px] font-semibold text-highlighted">{{ viewer.name }}</b>
-      <UButton
-        icon="i-lucide-check"
-        @click="run(letIn(viewer.discordId), 'Could not let them in')"
-      >
-        Let in
-      </UButton>
-      <UButton
-        color="neutral"
-        variant="subtle"
-        @click="declineWaitingViewer(viewer.peerId)"
-      >
-        No
-      </UButton>
     </div>
   </FormSection>
 

@@ -437,8 +437,7 @@ fn kinds_for(control_type: &str) -> Vec<String> {
 }
 
 pub fn panel(app: &AppHandle) -> crate::wrist::protocol::Remote {
-    use crate::wrist::protocol::{Remote, RemoteAsk, RemoteChoice, RemoteFolder, RemoteLast, RemoteSlot};
-    let asking = crate::server::remote_waiting(app).into_iter().map(|(peer_id, discord_id, name)| RemoteAsk { peer_id, discord_id, name }).collect();
+    use crate::wrist::protocol::{Remote, RemoteChoice, RemoteFolder, RemoteLast, RemoteSlot};
     let current = view(app);
     let last = with(app, |engine| engine.last.clone()).map(|(key, value, at)| RemoteLast { key, value, at });
     let mut people: Vec<u8> = current.slots.iter().map(|slot| slot.person).collect();
@@ -497,7 +496,7 @@ pub fn panel(app: &AppHandle) -> crate::wrist::protocol::Remote {
             }
         })
         .collect();
-    Remote { folders, last, asking }
+    Remote { folders, last }
 }
 
 pub fn find<'a>(controls: &'a Value, group_id: &str, control_id: &str) -> Option<&'a Value> {

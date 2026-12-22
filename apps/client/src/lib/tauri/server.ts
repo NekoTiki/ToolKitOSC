@@ -53,7 +53,18 @@ export interface CommandExecuted {
   patternRun?: number | null
 }
 
+export type RequestAnswer = 'always' | 'once' | 'no'
+
+export interface AnsweredRequest {
+  ask: { peerId: string; discordId: string; name: string; avatar: string; app: boolean }
+  answer: RequestAnswer
+}
+
 export const serverApi = {
+  serverAnswerRequest: (peerId: string, answer: RequestAnswer): Promise<void> => invoke('server_answer_request', { peerId, answer }),
+  onRequestAnswered: (callback: (answered: AnsweredRequest) => void): void => {
+    void listen<AnsweredRequest>('request-answered', (event) => callback(event.payload))
+  },
   // The rules viewer commands are checked against, in Rust.
   serverSetPolicy: (policy: ServerPolicy): Promise<void> => invoke('server_set_policy', { policy }),
   // A viewer's command Rust checked and ran (or accepted without a control to run), to log.

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
+import NotificationCenter from '@renderer/components/notifications/NotificationCenter.vue'
 import { useAuth } from '@renderer/composables/useAuth'
 import { useAvatarDetails } from '@renderer/composables/useAvatarDetails'
 import { useControls } from '@renderer/composables/useControls'
@@ -138,6 +139,8 @@ const copyShareLink = async (): Promise<void> => {
     </UButton>
 
     <StatusBar v-if="loggedIn" />
+
+    <NotificationCenter />
 
     <UButton
       v-if="loggedIn"

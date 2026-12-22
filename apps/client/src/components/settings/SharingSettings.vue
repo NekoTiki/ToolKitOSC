@@ -92,7 +92,7 @@ const OPTIONS: { value: ClientType; label: string; description: string; icon: st
   { value: 'everyone', label: 'Everyone', description: 'Anyone with the link, no sign-in.', icon: 'i-lucide-lock-open' },
   { value: 'username', label: 'Ask for a name', description: 'Viewers type a display name first.', icon: 'i-lucide-user-round-pen' },
   { value: 'discord', label: 'Discord only', description: 'Viewers must sign in with Discord. Best for bans.', icon: 'ic:baseline-discord' },
-  { value: 'approved', label: 'Only people you let in', description: 'Viewers sign in with Discord, then wait until you let them in from Viewers.', icon: 'i-lucide-door-open' }
+  { value: 'approved', label: 'Only people you let in', description: 'Viewers sign in with Discord, then wait until you let them in, from the bell at the top or in VR.', icon: 'i-lucide-door-open' }
 ]
 </script>
 

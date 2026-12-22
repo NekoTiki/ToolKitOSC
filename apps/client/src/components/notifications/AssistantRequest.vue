@@ -1,25 +1,23 @@
 <script setup lang="ts">
-import ConfirmDialog from '@renderer/components/ui/ConfirmDialog.vue'
 import { useAutomations } from '@renderer/composables/useAutomations'
 import { useControls } from '@renderer/composables/useControls'
 import { useLockedControls } from '@renderer/composables/useLockedControls'
-import { useMcpApprovals } from '@renderer/composables/useMcpBridge'
+import type { Approval, ApprovalAnswer } from '@renderer/composables/useMcpBridge'
 import { useSavedPatterns } from '@renderer/composables/useSavedPatterns'
 import { computed } from 'vue'
 
-// An AI assistant wants to use a tool that's on Ask in Settings > Assistants. Shown over whatever
-// page you're on, one at a time. Left alone for a minute, Rust counts it as Deny.
-const { approvals, answerApproval } = useMcpApprovals()
+const props = defineProps<{ approval: Approval }>()
+
+const emit = defineEmits<{ answer: [answer: ApprovalAnswer] }>()
+
 const { getControl } = useControls()
 const { automations } = useAutomations()
 const { getLockedControlGroup } = useLockedControls()
 const { getSavedPattern } = useSavedPatterns()
 
-const current = computed(() => approvals.value[0] ?? null)
-const open = computed(() => !!current.value)
-const args = computed(() => current.value?.arguments ?? {})
+const args = computed(() => props.approval.arguments ?? {})
 
-const details = computed(() => (current.value?.arguments ? JSON.stringify(current.value.arguments, null, 2) : null))
+const details = computed(() => (props.approval.arguments ? JSON.stringify(props.approval.arguments, null, 2) : null))
 
 const show = (value: unknown): string => {
   if (value === true) return 'On'
@@ -29,7 +27,6 @@ const show = (value: unknown): string => {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value)
 }
 
-// Names instead of ids, falling back to the id when it's not found.
 const controlName = (): string => getControl(String(args.value.groupId), String(args.value.controlId))?.name ?? String(args.value.controlId)
 const automationName = (id: unknown): string => automations.value.find((automation) => automation.id === id)?.name ?? String(id)
 const profileName = (id: unknown): string => getLockedControlGroup(String(id))?.name ?? String(id)
@@ -45,10 +42,9 @@ const draftName = (): string => {
   return String(id)
 }
 
-// What the call does, as "<before> <bold name> <after>".
 const summary = computed((): { before: string; name: string; after?: string } => {
   const a = args.value
-  switch (current.value?.tool) {
+  switch (props.approval.tool) {
     case 'run_control':
       return { before: 'Use', name: controlName(), after: a.value === undefined || a.value === null ? undefined : `, set to ${show(a.value)}` }
     case 'fire_shocker':
@@ -76,74 +72,88 @@ const summary = computed((): { before: string; name: string; after?: string } =>
     case 'delete_draft':
       return { before: `Delete your draft ${String(a.kind)}`, name: draftName() }
     default:
-      return { before: 'It wants to use', name: current.value?.tool ?? '' }
+      return { before: 'It wants to use', name: props.approval.tool }
   }
 })
 
-// Below the sentence: the new controls' names, or each change to a control as now → after.
 const lines = computed((): string[] => {
   const a = args.value
-  if (current.value?.tool === 'create_controls' && Array.isArray(a.controls)) {
+  if (props.approval.tool === 'create_controls' && Array.isArray(a.controls)) {
     return a.controls.map((control) => String((control as Record<string, unknown>)?.name ?? 'Unnamed'))
   }
-  if (current.value?.tool === 'update_control' && a.changes && typeof a.changes === 'object') {
+  if (props.approval.tool === 'update_control' && a.changes && typeof a.changes === 'object') {
     const control = getControl(String(a.groupId), String(a.controlId)) as Record<string, unknown> | undefined
     return Object.entries(a.changes).map(([key, value]) => `${key}: ${show(control?.[key])} → ${show(value)}`)
   }
 
   return []
 })
-
-const answer = (value: 'allow' | 'allow-10-min' | 'deny'): void => {
-  if (current.value) answerApproval(current.value.id, value)
-}
 </script>
 
 <template>
-  <ConfirmDialog
-    :open="open"
-    :title="`${current?.client ?? 'An assistant'} asks`"
-    confirm-text="Allow"
-    cancel-text="Deny"
-    confirm-icon="i-lucide-check"
-    :danger="current?.tool === 'fire_shocker'"
-    @confirm="answer('allow')"
-    @cancel="answer('deny')"
-    @update:open="(value) => !value && answer('deny')"
+  <div
+    class="grid gap-3 rounded-field border p-3"
+    :class="approval.tool === 'fire_shocker' ? 'border-error/40 bg-error/8' : 'border-primary/30 bg-primary/8'"
   >
-    <p>
-      {{ summary.before }} <strong>{{ summary.name }}</strong>{{ summary.after ?? '' }}
+    <div class="flex items-center gap-3">
+      <span class="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">
+        <UIcon
+          name="i-lucide-bot"
+          class="size-5"
+        />
+      </span>
+      <div class="grid min-w-0 flex-1">
+        <b class="truncate text-[14.5px] font-semibold text-highlighted">{{ approval.client }} asks</b>
+        <span class="text-xs text-muted">No answer within a minute counts as Deny.</span>
+      </div>
+    </div>
+    <p class="text-sm wrap-anywhere text-muted">
+      {{ summary.before }} <strong class="font-semibold text-highlighted">{{ summary.name }}</strong>{{ summary.after ?? '' }}
     </p>
-    <template #fields>
-      <ul
-        v-if="lines.length"
-        class="max-h-60 list-disc overflow-auto ps-5 text-sm text-default"
+    <ul
+      v-if="lines.length"
+      class="max-h-60 list-disc overflow-auto ps-5 text-sm text-default"
+    >
+      <li
+        v-for="line in lines"
+        :key="line"
       >
-        <li
-          v-for="line in lines"
-          :key="line"
-        >
-          {{ line }}
-        </li>
-      </ul>
-      <UAccordion
-        v-if="details"
-        :items="[{ label: 'Show details', slot: 'json' }]"
-        :ui="{ trigger: 'min-h-10 text-sm text-muted' }"
-      >
-        <template #json-body>
-          <pre class="max-h-60 overflow-auto rounded-2xl bg-(--aurora-well) p-3 font-mono text-xs whitespace-pre-wrap text-default">{{ details }}</pre>
-        </template>
-      </UAccordion>
+        {{ line }}
+      </li>
+    </ul>
+    <UAccordion
+      v-if="details"
+      :items="[{ label: 'Show details', slot: 'json' }]"
+      :ui="{ trigger: 'min-h-9 py-1 text-sm text-muted' }"
+    >
+      <template #json-body>
+        <pre class="max-h-60 overflow-auto rounded-field bg-(--aurora-well) p-3 font-mono text-xs whitespace-pre-wrap text-default">{{ details }}</pre>
+      </template>
+    </UAccordion>
+    <div class="flex gap-2">
       <UButton
-        label="Allow this tool for 10 minutes"
-        icon="i-lucide-timer"
+        icon="i-lucide-check"
+        :color="approval.tool === 'fire_shocker' ? 'error' : 'primary'"
+        class="flex-1 justify-center"
+        @click="emit('answer', 'allow')"
+      >
+        Allow
+      </UButton>
+      <UButton
         color="neutral"
-        variant="outline"
-        size="lg"
-        block
-        @click="answer('allow-10-min')"
-      />
-    </template>
-  </ConfirmDialog>
+        variant="subtle"
+        title="Allow this tool for 10 minutes"
+        @click="emit('answer', 'allow-10-min')"
+      >
+        For 10 minutes
+      </UButton>
+      <UButton
+        color="neutral"
+        variant="subtle"
+        @click="emit('answer', 'deny')"
+      >
+        Deny
+      </UButton>
+    </div>
+  </div>
 </template>

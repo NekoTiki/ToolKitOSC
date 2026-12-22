@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import AddonOff from '@renderer/components/AddonOff.vue'
 import AddonsFirstRun from '@renderer/components/AddonsFirstRun.vue'
-import ApprovalPopup from '@renderer/components/ApprovalPopup.vue'
 import AppRail from '@renderer/components/layout/AppRail.vue'
 import TopBar from '@renderer/components/layout/TopBar.vue'
 import TitleBar from '@renderer/components/TitleBar.vue'
@@ -33,7 +32,6 @@ useMcpBridge()
 
 <template>
   <UApp>
-    <ApprovalPopup />
     <div class="flex h-dvh flex-col">
       <TitleBar />
       <TopBar />
