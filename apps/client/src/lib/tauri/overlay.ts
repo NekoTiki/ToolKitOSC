@@ -26,12 +26,13 @@ export interface OverlayPanel {
   movable: boolean
 }
 
-export type OverlayCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right'
+export type OverlaySpot = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-center' | 'bottom-right'
+export type OverlayHudCard = 'status' | 'location' | 'lastAction' | 'radialHelper' | 'remotes' | 'controlledBy' | 'leash' | 'toys' | 'warnings'
 
 export interface OverlayHud {
   enabled: boolean
-  corner: OverlayCorner
-  // Degrees in from the corner, 0-25.
+  cards: { card: OverlayHudCard; spot: OverlaySpot }[]
+  // Degrees in from the edges, 0-25.
   insetDeg: number
   // 0.5-2, 1 is the usual size.
   size: number

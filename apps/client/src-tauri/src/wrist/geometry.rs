@@ -2,7 +2,7 @@
 //! Panel space: x to the right of the image, y up, z out of its face toward whoever reads it,
 //! in meters from its center.
 use super::openvr::Matrix34;
-use crate::overlay::model::Corner;
+use crate::overlay::model::Spot;
 
 pub type Vec3 = [f32; 3];
 
@@ -154,19 +154,13 @@ pub fn angle_between(eye: Vec3, a: Vec3, b: Vec3) -> f32 {
 }
 
 /// Where the HUD sits in your view, in head space (x right, y up, -z ahead): `distance` meters
-/// away toward `corner`, `inset` degrees in from it, facing you. `half_width` and `half_height`
+/// away toward `spot`, `inset` degrees in from the edges, facing you. `half_width` and `half_height`
 /// are half its size, in degrees, so its outer edges stay at the same place in your view whatever
 /// its size.
-pub fn hud_offset(corner: Corner, inset: f32, distance: f32, half_width: f32, half_height: f32) -> Matrix34 {
+pub fn hud_offset(spot: Spot, inset: f32, distance: f32, half_width: f32, half_height: f32) -> Matrix34 {
     // shortcut: fixed edges that suit a ~100° field of view; a setting if headsets differ much.
-    let (right, top) = match corner {
-        Corner::BottomLeft => (false, false),
-        Corner::BottomRight => (true, false),
-        Corner::TopLeft => (false, true),
-        Corner::TopRight => (true, true)
-    };
-    let yaw = (HUD_EDGE_SIDE - inset - half_width).max(0.0).to_radians() * if right { 1.0 } else { -1.0 };
-    let pitch = if top { (HUD_EDGE_TOP - inset - half_height).max(0.0) } else { -(HUD_EDGE_BOTTOM - inset - half_height).max(0.0) }.to_radians();
+    let yaw = (HUD_EDGE_SIDE - inset - half_width).max(0.0).to_radians() * spot.side();
+    let pitch = if spot.is_top() { (HUD_EDGE_TOP - inset - half_height).max(0.0) } else { -(HUD_EDGE_BOTTOM - inset - half_height).max(0.0) }.to_radians();
     let at = [distance * yaw.sin() * pitch.cos(), distance * pitch.sin(), -distance * yaw.cos() * pitch.cos()];
     facing(at, [0.0; 3], [0.0, 1.0, 0.0])
 }
@@ -266,12 +260,12 @@ mod tests {
 
     #[test]
     fn the_hud_faces_you_from_its_corner() {
-        for corner in [Corner::BottomLeft, Corner::BottomRight, Corner::TopLeft, Corner::TopRight] {
-            let m = hud_offset(corner, 0.0, 1.5, 10.0, 6.0);
+        for spot in Spot::ALL {
+            let m = hud_offset(spot, 0.0, 1.5, 10.0, 6.0);
             let at = position(&m);
             assert!((length(at) - 1.5).abs() < 1e-4 && at[2] < 0.0, "{at:?}");
-            assert_eq!(at[0] > 0.0, matches!(corner, Corner::BottomRight | Corner::TopRight));
-            assert_eq!(at[1] > 0.0, matches!(corner, Corner::TopLeft | Corner::TopRight));
+            assert!(if spot.side() == 0.0 { at[0].abs() < 1e-6 } else { at[0] * spot.side() > 0.0 }, "{spot:?} {at:?}");
+            assert_eq!(at[1] > 0.0, spot.is_top());
             assert!(look_angle(&m, [0.0; 3]) < 0.01);
             // Upright: its x stays level.
             assert!(column(&m, 0)[1].abs() < 1e-5);
@@ -279,7 +273,7 @@ mod tests {
         assert!((angle_between([0.0; 3], [0.0, 0.0, -1.0], [1.0, 0.0, -1.0]) - 45.0).abs() < 0.01);
         // Moved in from the corner: closer to straight ahead.
         let ahead = [0.0, 0.0, -1.0];
-        let (out, inside) = (hud_offset(Corner::BottomLeft, 0.0, 1.5, 10.0, 6.0), hud_offset(Corner::BottomLeft, 10.0, 1.5, 10.0, 6.0));
+        let (out, inside) = (hud_offset(Spot::BottomLeft, 0.0, 1.5, 10.0, 6.0), hud_offset(Spot::BottomLeft, 10.0, 1.5, 10.0, 6.0));
         assert!(angle_between([0.0; 3], ahead, position(&inside)) < angle_between([0.0; 3], ahead, position(&out)) - 5.0);
     }
 

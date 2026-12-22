@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import HudLayout from '@renderer/components/settings/HudLayout.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { useAddons } from '@renderer/composables/useAddons'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
-import type { OverlayCorner, OverlayHud, OverlayNotify, OverlaySettings, OverlayStatus, OverlayTarget } from '@renderer/lib/tauri-bridge'
+import type { OverlayHud, OverlayNotify, OverlaySettings, OverlayStatus, OverlayTarget } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
+import type { HudArrangement } from '@renderer/utils/hudLayout'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
-// Settings > VR overlay, in three tabs: the panel on your wrist in SteamVR, the HUD in a corner of
+// Settings > VR overlay, in three tabs: the panel on your wrist in SteamVR, the HUD at the edges of
 // your view, and toasts in XSOverlay or OVR Toolkit when viewers do something. Only you see them,
 // unlike the chatbox.
 const { getAddon } = useAddons()
@@ -41,31 +43,9 @@ const HANDS: { value: 'left' | 'right'; label: string }[] = [
   { value: 'right', label: 'Right' }
 ]
 
-const CORNERS: { value: OverlayCorner; label: string }[] = [
-  { value: 'bottom-left', label: 'Bottom left' },
-  { value: 'bottom-right', label: 'Bottom right' },
-  { value: 'top-left', label: 'Top left' },
-  { value: 'top-right', label: 'Top right' }
-]
-
 const FOLLOWS: { value: OverlayHud['follow']; label: string }[] = [
   { value: 'lazy', label: 'Lazy' },
   { value: 'glued', label: 'Glued' }
-]
-
-type HudElement = 'status' | 'viewers' | 'lastAction' | 'toys' | 'leash' | 'warnings' | 'location' | 'radialHelper' | 'remotes' | 'controlledBy'
-
-const HUD_ELEMENTS: { key: HudElement; label: string; description: string }[] = [
-  { key: 'status', label: 'Sharing or Stopped', description: 'Whether viewers can use your controls right now' },
-  { key: 'viewers', label: 'Viewers', description: 'How many are on your share page, and how many signed in' },
-  { key: 'lastAction', label: 'Last action', description: '"Sam set Lush to 60 %" for a few seconds, then it fades' },
-  { key: 'toys', label: 'Toys', description: "Each toy's level, amber while touch drives it" },
-  { key: 'leash', label: 'Leash', description: 'Who pulls, where and how hard. Only while someone pulls.' },
-  { key: 'warnings', label: 'Warnings', description: 'An add-on that needs you. Only while there is one.' },
-  { key: 'location', label: 'Location', description: 'Time in this instance, how many people and friends are here' },
-  { key: 'radialHelper', label: 'Radial helper', description: 'The avatar remote slot you just touched and what it does, for a few seconds' },
-  { key: 'remotes', label: 'Remotes', description: "A person in your radial who isn't connected right now" },
-  { key: 'controlledBy', label: 'Requests', description: 'Who asks to join your share page or to control you. Answer on your wrist.' }
 ]
 
 const EVENTS: { key: Exclude<keyof OverlayNotify, 'to'>; label: string; description: string }[] = [
@@ -126,9 +106,11 @@ const askVrcx = async (): Promise<void> => {
   await api.vrcxSetReadData(allow)
 }
 
-const toggleHud = (key: HudElement, on: boolean): void => {
-  change((s) => (s.hud[key] = on))
-  if (key === 'location' && on) void askVrcx()
+const arrangeHud = (arrangement: HudArrangement): void => {
+  const locationAdded = arrangement.location && !settings.value?.hud.location
+
+  change((s) => Object.assign(s.hud, arrangement))
+  if (locationAdded) void askVrcx()
 }
 
 const change = (edit: (settings: OverlaySettings) => void): void => {
@@ -254,11 +236,11 @@ const sendTest = (): void => {
     <div
       v-if="category === 'hud'"
       class="grid items-start gap-3.5"
-      :class="settings.hud.enabled ? 'xl:grid-cols-2' : 'max-w-3xl'"
+      :class="{ 'max-w-3xl': !settings.hud.enabled }"
     >
       <FormSection
         title="HUD"
-        description="A small display in a corner of your view. Nothing on it is pressed, so it never gets in your way. Avatar parameter TKOSC/Hud (bool) and the wrist panel's Overlay page show or hide it too."
+        description="Small cards at the edges of your view. Nothing on it is pressed, so it never gets in your way. Avatar parameter TKOSC/Hud (bool) and the wrist panel's Overlay page show or hide it too."
       >
         <template
           v-if="hudStatus"
@@ -272,121 +254,110 @@ const sendTest = (): void => {
           description="While SteamVR runs. Hidden while the SteamVR dashboard is open."
           @update:model-value="change((s) => (s.hud.enabled = !!$event))"
         />
-        <template v-if="settings.hud.enabled">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <span class="text-sm text-highlighted">Where</span>
-            <SegmentedControl
-              :model-value="settings.hud.corner"
-              :items="CORNERS"
-              aria-label="Where"
-              accent
-              @update:model-value="(corner) => change((s) => (s.hud.corner = corner))"
-            />
-          </div>
-          <UFormField
-            :label="`Away from the corner · ${settings.hud.insetDeg}°`"
-            description="Moves it in toward the middle of your view, if your headset cuts it off."
-          >
-            <USlider
-              :model-value="settings.hud.insetDeg"
-              :min="0"
-              :max="25"
-              :step="1"
-              size="lg"
-              aria-label="Away from the corner"
-              @update:model-value="change((s) => (s.hud.insetDeg = slider($event, 0)))"
-            />
-          </UFormField>
-          <UFormField :label="`Size · ${Math.round(settings.hud.size * 100)} %`">
-            <USlider
-              :model-value="Math.round(settings.hud.size * 100)"
-              :min="50"
-              :max="200"
-              :step="10"
-              size="lg"
-              aria-label="Size"
-              @update:model-value="change((s) => (s.hud.size = slider($event, 100) / 100))"
-            />
-          </UFormField>
-          <UFormField :label="`Opacity · ${Math.round(settings.hud.opacity * 100)} %`">
-            <USlider
-              :model-value="Math.round(settings.hud.opacity * 100)"
-              :min="30"
-              :max="100"
-              :step="5"
-              size="lg"
-              aria-label="Opacity"
-              @update:model-value="change((s) => (s.hud.opacity = slider($event, 85) / 100))"
-            />
-          </UFormField>
-          <UFormField
-            :label="`Distance · ${settings.hud.distance} m`"
-            description="It keeps the same size in your view at any distance."
-          >
-            <USlider
-              :model-value="settings.hud.distance"
-              :min="0.5"
-              :max="3"
-              :step="0.25"
-              size="lg"
-              aria-label="Distance"
-              @update:model-value="change((s) => (s.hud.distance = slider($event, 1.5)))"
-            />
-          </UFormField>
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p class="text-sm text-highlighted">
-                Follow
-              </p>
-              <p class="text-sm text-muted">
-                Lazy trails a little behind your view and glides smoothly back into place. Glued moves exactly with your view.
-              </p>
-            </div>
-            <SegmentedControl
-              :model-value="settings.hud.follow"
-              :items="FOLLOWS"
-              aria-label="Follow"
-              accent
-              @update:model-value="(follow) => change((s) => (s.hud.follow = follow))"
-            />
-          </div>
-          <UFormField
-            v-if="settings.hud.follow === 'lazy'"
-            :label="`How fast it catches up · ${Math.round(settings.hud.catchUp * 100)} %`"
-          >
-            <USlider
-              :model-value="Math.round(settings.hud.catchUp * 100)"
-              :min="10"
-              :max="100"
-              :step="10"
-              size="lg"
-              aria-label="How fast it catches up"
-              @update:model-value="change((s) => (s.hud.catchUp = slider($event, 50) / 100))"
-            />
-          </UFormField>
-          <USwitch
-            :model-value="settings.hud.hideWithPanel"
-            label="Hide while the wrist panel shows"
-            description="The panel shows the same things."
-            @update:model-value="change((s) => (s.hud.hideWithPanel = !!$event))"
-          />
-        </template>
       </FormSection>
 
-      <FormSection
-        v-if="settings.hud.enabled"
-        title="What the HUD shows"
-        description="It shrinks to what's on it."
-      >
-        <USwitch
-          v-for="element in HUD_ELEMENTS"
-          :key="element.key"
-          :model-value="settings.hud[element.key]"
-          :label="element.label"
-          :description="element.description"
-          @update:model-value="toggleHud(element.key, !!$event)"
+      <template v-if="settings.hud.enabled">
+        <HudLayout
+          :hud="settings.hud"
+          @arrange="arrangeHud"
+          @viewers="(on) => change((s) => (s.hud.viewers = on))"
         />
-      </FormSection>
+
+        <FormSection
+          title="Every card"
+          description="These apply to the whole HUD."
+        >
+          <div class="grid gap-x-6 gap-y-3.5 lg:grid-cols-2">
+            <UFormField
+              :label="`Away from the edges · ${settings.hud.insetDeg}°`"
+              description="Moves it in toward the middle of your view, if your headset cuts it off."
+            >
+              <USlider
+                :model-value="settings.hud.insetDeg"
+                :min="0"
+                :max="25"
+                :step="1"
+                size="lg"
+                aria-label="Away from the edges"
+                @update:model-value="change((s) => (s.hud.insetDeg = slider($event, 0)))"
+              />
+            </UFormField>
+            <UFormField :label="`Size · ${Math.round(settings.hud.size * 100)} %`">
+              <USlider
+                :model-value="Math.round(settings.hud.size * 100)"
+                :min="50"
+                :max="200"
+                :step="10"
+                size="lg"
+                aria-label="Size"
+                @update:model-value="change((s) => (s.hud.size = slider($event, 100) / 100))"
+              />
+            </UFormField>
+            <UFormField :label="`Opacity · ${Math.round(settings.hud.opacity * 100)} %`">
+              <USlider
+                :model-value="Math.round(settings.hud.opacity * 100)"
+                :min="30"
+                :max="100"
+                :step="5"
+                size="lg"
+                aria-label="Opacity"
+                @update:model-value="change((s) => (s.hud.opacity = slider($event, 85) / 100))"
+              />
+            </UFormField>
+            <UFormField
+              :label="`Distance · ${settings.hud.distance} m`"
+              description="It keeps the same size in your view at any distance."
+            >
+              <USlider
+                :model-value="settings.hud.distance"
+                :min="0.5"
+                :max="3"
+                :step="0.25"
+                size="lg"
+                aria-label="Distance"
+                @update:model-value="change((s) => (s.hud.distance = slider($event, 1.5)))"
+              />
+            </UFormField>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p class="text-sm text-highlighted">
+                  Follow
+                </p>
+                <p class="text-sm text-muted">
+                  Lazy trails a little behind your view and glides smoothly back into place. Glued moves exactly with your view.
+                </p>
+              </div>
+              <SegmentedControl
+                :model-value="settings.hud.follow"
+                :items="FOLLOWS"
+                aria-label="Follow"
+                accent
+                @update:model-value="(follow) => change((s) => (s.hud.follow = follow))"
+              />
+            </div>
+            <UFormField
+              v-if="settings.hud.follow === 'lazy'"
+              :label="`How fast it catches up · ${Math.round(settings.hud.catchUp * 100)} %`"
+            >
+              <USlider
+                :model-value="Math.round(settings.hud.catchUp * 100)"
+                :min="10"
+                :max="100"
+                :step="10"
+                size="lg"
+                aria-label="How fast it catches up"
+                @update:model-value="change((s) => (s.hud.catchUp = slider($event, 50) / 100))"
+              />
+            </UFormField>
+            <USwitch
+              :model-value="settings.hud.hideWithPanel"
+              label="Hide while the wrist panel shows"
+              description="The panel shows the same things."
+              @update:model-value="change((s) => (s.hud.hideWithPanel = !!$event))"
+            />
+          </div>
+        </FormSection>
+      </template>
     </div>
 
     <div

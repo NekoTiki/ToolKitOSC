@@ -158,7 +158,7 @@ impl Cx<'_> {
 }
 
 /// What a render thread draws (see `crate::wrist::render`): the panel or the HUD.
-pub trait View: Default {
+pub trait View {
     /// The layout size in points.
     const SIZE: Vec2;
     fn set_state(&mut self, state: State);
@@ -617,6 +617,26 @@ mod tests {
         assert_eq!(press(&ctx, &mut panel, "Off"), settings(&panel, |s| s.notify.to = crate::overlay::model::Target::Off));
         scroll_to(&ctx, &mut panel, "Send a test toast");
         assert_eq!(press(&ctx, &mut panel, "Send a test toast"), vec![ToApp::TestToast]);
+    }
+
+    #[test]
+    fn a_hud_card_is_placed_ordered_and_hidden_from_the_overlay_page() {
+        use crate::overlay::model::{HudCard, Spot};
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        panel.state.hud.enabled = true;
+        scroll_to(&ctx, &mut panel, "Last action");
+        assert!(press(&ctx, &mut panel, "Last action").is_empty());
+        assert_eq!(press(&ctx, &mut panel, "Top center"), settings(&panel, |s| s.hud.put(HudCard::LastAction, Spot::TopCenter)));
+        assert!(press(&ctx, &mut panel, "Bottom left").is_empty());
+        assert_eq!(press(&ctx, &mut panel, "Move up"), settings(&panel, |s| s.hud.swap(HudCard::LastAction, HudCard::Status)));
+        assert_eq!(press(&ctx, &mut panel, "Move down"), settings(&panel, |s| s.hud.swap(HudCard::LastAction, HudCard::RadialHelper)));
+        assert_eq!(press(&ctx, &mut panel, "Hide"), settings(&panel, |s| s.hud.last_action = false));
+        panel.state.hud.last_action = false;
+        assert!(press(&ctx, &mut panel, "Move up").is_empty());
+        assert_eq!(press(&ctx, &mut panel, "Show"), settings(&panel, |s| s.hud.last_action = true));
+        assert!(press(&ctx, &mut panel, "Back").is_empty());
+        find(&ctx, &mut panel, "Last action");
     }
 
     #[test]

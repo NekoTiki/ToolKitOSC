@@ -293,7 +293,8 @@ pub fn hold_action(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, hint: &str, co
 }
 
 fn two_lines(ui: &Ui, theme: &Theme, rect: Rect, label: &str, hint: &str, color: Color32) {
-    bold(ui, rect.center() - Vec2::new(0.0, 9.0), Align2::CENTER_CENTER, label, 17.0, color, rect.width() - 20.0);
+    let up = if hint.is_empty() { 0.0 } else { 9.0 };
+    bold(ui, rect.center() - Vec2::new(0.0, up), Align2::CENTER_CENTER, label, 17.0, color, rect.width() - 20.0);
     text(ui, rect.center() + Vec2::new(0.0, 13.0), Align2::CENTER_CENTER, hint, SMALL, theme.muted, rect.width() - 20.0);
 }
 

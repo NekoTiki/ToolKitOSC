@@ -219,6 +219,7 @@ pub fn set_settings(app: &AppHandle, panel: &model::PanelSettings, hud: &model::
             ..panel.clone()
         };
         settings.hud = hud.clone();
+        settings.hud.complete();
         settings.notify = notify.clone();
         let changed = (&settings.panel, &settings.hud, &settings.notify) != (&before.0, &before.1, &before.2);
         (changed, changed)
