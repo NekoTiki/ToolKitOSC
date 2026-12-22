@@ -19,7 +19,8 @@ const onlineFor = useOnlineFor()
 
 const totals = computed(() => ({
   hosts: rooms.value.filter((room) => room.online).length,
-  viewers: rooms.value.reduce((sum, room) => sum + room.viewers, 0)
+  viewers: rooms.value.reduce((sum, room) => sum + room.viewers, 0),
+  appViewers: rooms.value.reduce((sum, room) => sum + room.appViewers, 0)
 }))
 
 useAdminSocket<{ type: string }>(
@@ -52,7 +53,7 @@ const stop = async (room: LiveRoom): Promise<void> => {
         Live
       </h1>
       <p class="text-[13px] text-muted">
-        {{ totals.hosts }} {{ totals.hosts === 1 ? 'host' : 'hosts' }} online · {{ totals.viewers }} {{ totals.viewers === 1 ? 'viewer' : 'viewers' }} on share pages
+        {{ totals.hosts }} {{ totals.hosts === 1 ? 'host' : 'hosts' }} online · {{ totals.viewers }} {{ totals.viewers === 1 ? 'viewer' : 'viewers' }}: {{ totals.viewers - totals.appViewers }} on the website, {{ totals.appViewers }} from the app
       </p>
     </div>
 
@@ -93,6 +94,10 @@ const stop = async (room: LiveRoom): Promise<void> => {
             <span class="text-sm tabular-nums max-md:hidden">
               {{ room.viewers }} {{ room.viewers === 1 ? 'viewer' : 'viewers' }}
               <small class="block text-xs text-muted">{{ room.signedInViewers }} signed in</small>
+              <small
+                v-if="room.viewers"
+                class="block text-xs text-muted"
+              >{{ room.viewers - room.appViewers }} website · {{ room.appViewers }} app</small>
             </span>
             <span class="flex flex-wrap gap-1.5 max-md:hidden">
               <UBadge

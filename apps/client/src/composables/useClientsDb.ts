@@ -27,7 +27,10 @@ export interface Viewer {
   ip: string
   displayName: string
   avatar: string
+  source: ViewerSource
 }
+
+export type ViewerSource = 'web' | 'app'
 
 export const describeViewer = (client: ClientListEntry): Viewer => {
   const discordId = client.user?.discord?.id || null
@@ -40,12 +43,21 @@ export const describeViewer = (client: ClientListEntry): Viewer => {
     guestId: client.guestId,
     ip: getStableIp(client.ip),
     displayName: client.user?.discord?.name || client.user?.username || guestDisplayName,
-    avatar: client.user?.discord?.avatar || getGuestAvatar(client.peerId, guestDisplayName)
+    avatar: client.user?.discord?.avatar || getGuestAvatar(client.peerId, guestDisplayName),
+    source: client.via ?? 'web'
   }
 }
 
 // Keys of everyone connected right now.
-const onlineClients = shallowRef<Set<string>>(new Set())
+const onlineClients = shallowRef<Map<string, Set<ViewerSource>>>(new Map())
+
+export const onlineSources = (viewers: Viewer[]): Map<string, Set<ViewerSource>> => {
+  const online = new Map<string, Set<ViewerSource>>()
+
+  viewers.forEach(({ key, source }) => online.set(key, new Set([...(online.get(key) ?? []), source])))
+
+  return online
+}
 
 // "Last seen": stamped on each viewer as they drop off the online list, and once a minute while
 // they're on it - so it stays close even when the app is closed while they're still connected.
@@ -53,8 +65,8 @@ const stampLastSeen = (keys: string[]): void => {
   if (keys.length) void db.clients.where('key').anyOf(keys).modify({ lastSeenAt: Date.now() })
 }
 
-watch(onlineClients, (online, before) => stampLastSeen([...before].filter((key) => !online.has(key))))
-setInterval(() => stampLastSeen([...onlineClients.value]), 60_000)
+watch(onlineClients, (online, before) => stampLastSeen([...before.keys()].filter((key) => !online.has(key))))
+setInterval(() => stampLastSeen([...onlineClients.value.keys()]), 60_000)
 
 const toRow = (viewer: Viewer, now: number): Client => ({
   key: viewer.key,
@@ -113,11 +125,13 @@ const deleteViewer = async (client: Client): Promise<void> => {
 export function useClientsDb(): {
   onlineClients: typeof onlineClients
   isOnline: (client: Client) => boolean
+  sourcesOf: (client: Client) => ViewerSource[]
   upsertViewers: typeof upsertViewers
   clearViewerActivity: typeof clearViewerActivity
   deleteViewer: typeof deleteViewer
 } {
   const isOnline = (client: Client): boolean => onlineClients.value.has(client.key)
+  const sourcesOf = (client: Client): ViewerSource[] => [...(onlineClients.value.get(client.key) ?? [])].sort().reverse()
 
-  return { onlineClients, isOnline, upsertViewers, clearViewerActivity, deleteViewer }
+  return { onlineClients, isOnline, sourcesOf, upsertViewers, clearViewerActivity, deleteViewer }
 }

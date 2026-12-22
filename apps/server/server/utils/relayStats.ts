@@ -10,19 +10,20 @@ interface Day {
   peakHosts: number
   peakViewers: number
   joins: number
+  appJoins: number
   rateLimited: number
 }
 
 const today = (): string => new Date().toISOString().slice(0, 10)
-const empty = (): Day => ({ day: today(), peakHosts: 0, peakViewers: 0, joins: 0, rateLimited: 0 })
+const empty = (): Day => ({ day: today(), peakHosts: 0, peakViewers: 0, joins: 0, appJoins: 0, rateLimited: 0 })
 
 let current = empty()
 let dirty = false
 
 const save = async (row: Day): Promise<void> => {
-  const { peakHosts, peakViewers, joins, rateLimited } = row
+  const { peakHosts, peakViewers, joins, appJoins, rateLimited } = row
 
-  await getDb().insert(relayDaily).values(row).onConflictDoUpdate({ target: relayDaily.day, set: { peakHosts, peakViewers, joins, rateLimited } })
+  await getDb().insert(relayDaily).values(row).onConflictDoUpdate({ target: relayDaily.day, set: { peakHosts, peakViewers, joins, appJoins, rateLimited } })
 }
 
 // Today's numbers, marked for the next save. A new UTC day starts from zero, after saving the last one.
@@ -49,8 +50,11 @@ export function noteViewers(online: number): void {
   row.peakViewers = Math.max(row.peakViewers, online)
 }
 
-export function noteJoin(): void {
-  day().joins++
+export function noteJoin(fromApp: boolean): void {
+  const row = day()
+
+  row.joins++
+  if (fromApp) row.appJoins++
 }
 
 export function noteRateLimited(): void {

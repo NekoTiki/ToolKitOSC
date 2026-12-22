@@ -3,7 +3,7 @@ import { useAiCredits } from '@renderer/composables/useAiCredits'
 import { useAiGenerationStatus } from '@renderer/composables/useAiGenerationStatus'
 import { useAuth } from '@renderer/composables/useAuth'
 import { useChatbox } from '@renderer/composables/useChatbox'
-import { describeViewer, useClientsDb } from '@renderer/composables/useClientsDb'
+import { describeViewer, onlineSources, useClientsDb } from '@renderer/composables/useClientsDb'
 import { useClientType } from '@renderer/composables/useClientType'
 import { useCommandsDb } from '@renderer/composables/useCommandsDb'
 import { useControls } from '@renderer/composables/useControls'
@@ -267,7 +267,7 @@ export function useWebsocketHost(): {
 
       const viewers = (data.message as Client[]).map(describeViewer)
 
-      onlineClients.value = new Set(viewers.map((viewer) => viewer.key))
+      onlineClients.value = onlineSources(viewers)
       void upsertViewers(viewers)
     } else if (data.type === 'ai-credits-update') {
       useAiCredits().applyUpdate(data.message)
@@ -304,7 +304,7 @@ export function useWebsocketHost(): {
       // stamps everyone's "last seen" (see useClientsDb.ts). The server resends the list on
       // reconnect.
       if (value !== 'OPEN') {
-        onlineClients.value = new Set()
+        onlineClients.value = new Map()
         waitingViewers.value = []
       }
     },

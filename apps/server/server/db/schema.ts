@@ -49,6 +49,7 @@ export const relayDaily = sqliteTable('relay_daily', {
   peakHosts: integer('peak_hosts').notNull().default(0),
   peakViewers: integer('peak_viewers').notNull().default(0),
   joins: integer('joins').notNull().default(0),
+  appJoins: integer('app_joins').notNull().default(0),
   rateLimited: integer('rate_limited').notNull().default(0)
 })
 

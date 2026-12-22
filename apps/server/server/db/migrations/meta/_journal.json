@@ -127,6 +127,13 @@
       "when": 1797879585802,
       "tag": "0017_remote_access",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797952505695,
+      "tag": "0018_app_joins",
+      "breakpoints": true
     }
   ]
 }

@@ -168,7 +168,7 @@ const addClient = (roomId: RoomId, peerId: PeerId, peer: Peer, data: Omit<Client
   broadcastPresence(roomId)
   roomsChanged()
   noteViewerCount(roomId, viewerCount(roomId))
-  noteJoin()
+  noteJoin(data.via === 'app')
   noteViewers([...clientList.values()].reduce((sum, clients) => sum + clients.size, 0))
 }
 
