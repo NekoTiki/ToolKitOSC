@@ -21,20 +21,31 @@ const FOLLOW_GAP: Duration = Duration::from_millis(400);
 
 struct Following<'a> {
     app: &'a AppHandle,
-    control: Option<(Value, Instant)>
+    control: Option<(Toy, Instant)>
+}
+
+enum Toy {
+    Own(Value),
+    Theirs(String, Value)
 }
 
 impl Following<'_> {
-    fn level(&mut self, group_id: &str, control_id: &str, level: Option<f64>) {
-        match level.and_then(|level| super::pinned::follow(self.app, group_id, control_id, level)) {
+    fn level(&mut self, remote: Option<&str>, group_id: &str, control_id: &str, level: Option<f64>) {
+        let toy = level.and_then(|level| match remote {
+            Some(id) => crate::remotes::panel::follow(self.app, id, group_id, control_id, level).map(|control| Toy::Theirs(id.to_owned(), control)),
+            None => super::pinned::follow(self.app, group_id, control_id, level).map(Toy::Own)
+        });
+        match toy {
             Some(control) => self.control = Some((control, Instant::now())),
             None => self.stop()
         }
     }
 
     fn stop(&mut self) {
-        if let Some((control, _)) = self.control.take() {
-            super::pinned::let_go(self.app, &control);
+        match self.control.take() {
+            Some((Toy::Own(control), _)) => super::pinned::let_go(self.app, &control),
+            Some((Toy::Theirs(id, control), _)) => crate::remotes::panel::let_go(self.app, &id, &control),
+            None => {}
         }
     }
 
@@ -126,11 +137,12 @@ async fn serve(app: &AppHandle, stream: tokio::net::TcpStream, token: &str) -> R
 
 /// Something pressed on the panel.
 fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
-    if !matches!(action, ToApp::Live { .. } | ToApp::Record { .. } | ToApp::Touch { .. }) {
+    let inner = if let ToApp::Remote { action, .. } = &action { action } else { &action };
+    if !matches!(inner, ToApp::Live { .. } | ToApp::Record { .. } | ToApp::Touch { .. }) {
         tracing::info!("Panel: {action:?}");
     }
     match &action {
-        ToApp::Live { group_id, control_id, level } => following.level(group_id, control_id, *level),
+        ToApp::Live { group_id, control_id, level } => following.level(None, group_id, control_id, *level),
         ToApp::Touch { group_id, control_id, position, motors, hold } => super::pinned::touch(app, group_id, control_id, *position, motors, *hold),
         ToApp::Sensation { group_id, control_id, sensation, muscles } => {
             super::pinned::play_sensation(app, group_id, control_id, *sensation, muscles);
@@ -178,6 +190,17 @@ fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
             }
         }
         ToApp::Hello { .. } => {}
+        ToApp::Remote { id, action } => match &**action {
+            ToApp::Live { group_id, control_id, level } => following.level(Some(id), group_id, control_id, *level),
+            ToApp::Record { group_id, control_id, samples } => {
+                if crate::remotes::panel::play_recording(app, id, group_id, control_id, samples) {
+                    following.control = None;
+                } else {
+                    following.stop();
+                }
+            }
+            action => crate::remotes::panel::act(app, id, action)
+        },
         ToApp::RemoteBind { slot, group_id, control_id } => {
             if let Err(err) = crate::remotes::avatar::bind(app, slot, Some((group_id.clone(), control_id.clone()))) {
                 tracing::debug!("Panel: couldn't bind {slot}: {err}");

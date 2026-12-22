@@ -111,12 +111,17 @@ pub fn header(ui: &mut Ui, cx: &mut Cx, title: &str, sub: &str, right: impl FnOn
 }
 
 pub fn back_header(ui: &mut Ui, cx: &mut Cx, title: &str, sub: &str) -> bool {
+    back_header_with(ui, cx, title, sub, |_, _| {})
+}
+
+pub fn back_header_with(ui: &mut Ui, cx: &mut Cx, title: &str, sub: &str, right: impl FnOnce(&mut Ui, &mut Cx)) -> bool {
     let rect = take(ui, ui.available_width(), HEADER_HEIGHT);
     let back = Rect::from_min_size(rect.min, Vec2::splat(HEADER_HEIGHT));
     pressable(ui, cx.theme, back, BUTTON_ROUND);
     icon(ui, back.center(), icon::BACK, 22.0, cx.theme.fg);
     cx.mark("Back", back);
-    titles(ui, cx, rect.with_min_x(back.right() + 12.0), title, sub, 0.0);
+    let used = right_side(ui, cx, rect, right);
+    titles(ui, cx, rect.with_min_x(back.right() + 12.0), title, sub, used);
     cx.clicked(back)
 }
 

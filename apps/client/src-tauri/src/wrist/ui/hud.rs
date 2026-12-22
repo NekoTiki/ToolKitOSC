@@ -466,8 +466,8 @@ mod tests {
             let mut hud = Hud::default();
             hud.state.hud = crate::overlay::model::HudSettings { last_action: false, ..Default::default() };
             let slot = RemoteSlot { key: "P1/x/3".into(), kind: kind.into(), index: 3, control: Some("Lush".into()), value: None, hold };
-            let folder = RemoteFolder { person: 1, who: None, status: String::new(), online: true, slots: vec![slot], choices: vec![] };
-            hud.state.remote = Remote { folders: vec![folder], last: Some(RemoteLast { key: "P1/x/3".into(), value, at: now_ms() - age }) };
+            let folder = RemoteFolder { person: 1, remote: None, who: None, status: String::new(), online: true, slots: vec![slot], choices: vec![] };
+            hud.state.remote = Remote { people: vec![], folders: vec![folder], last: Some(RemoteLast { key: "P1/x/3".into(), value, at: now_ms() - age }) };
             let mut again = true;
             let _ = super::super::context().run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, HUD_SIZE)), ..Default::default() }, |ctx| again = hud.show(ctx).1);
             again
@@ -484,8 +484,8 @@ mod tests {
         let mut hud = Hud::default();
         hud.state.hud = crate::overlay::model::HudSettings { status: false, viewers: false, last_action: false, warnings: false, controlled_by: false, ..Default::default() };
         let slot = RemoteSlot { key: "P1/Toggle/1".into(), kind: "Toggle".into(), index: 1, control: Some("Ears".into()), value: Some(1.0), hold: false };
-        let folder = RemoteFolder { person: 1, who: Some("Sam".into()), status: "Connected".into(), online: true, slots: vec![slot], choices: vec![] };
-        hud.state.remote = Remote { folders: vec![folder], last: Some(RemoteLast { key: "P1/Toggle/1".into(), value: 1.0, at: now_ms() }) };
+        let folder = RemoteFolder { person: 1, remote: None, who: Some("Sam".into()), status: "Connected".into(), online: true, slots: vec![slot], choices: vec![] };
+        hud.state.remote = Remote { people: vec![], folders: vec![folder], last: Some(RemoteLast { key: "P1/Toggle/1".into(), value: 1.0, at: now_ms() }) };
         assert!(!draw(&mut hud).is_empty());
         hud.state.remote.last.as_mut().unwrap().at = now_ms() - 9_000;
         assert!(draw(&mut hud).is_empty());

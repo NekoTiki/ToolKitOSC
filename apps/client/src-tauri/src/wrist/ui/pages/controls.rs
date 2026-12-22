@@ -55,19 +55,31 @@ impl View {
 
 #[derive(Default)]
 pub struct Controls {
+    grid: Grid,
+    starring: bool,
+    picking_profile: bool,
+    profile_scroll: Scroll
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Favorites {
+    None,
+    Shown,
+    Starring
+}
+
+#[derive(Default)]
+pub struct Grid {
     view: Option<View>,
     grid_scroll: Scroll,
     group_row: Scroll,
-    starring: bool,
     /// The control whose own page is open, instead of the tiles.
     menu: Option<String>,
     menu_scroll: Scroll,
     choices: HashMap<String, Choice>,
     recorder: Recorder,
     body: Body,
-    recording: bool,
-    picking_profile: bool,
-    profile_scroll: Scroll
+    recording: bool
 }
 
 impl Page for Controls {
@@ -80,8 +92,7 @@ impl Page for Controls {
     }
 
     fn leave(&mut self) {
-        self.menu = None;
-        self.recording = false;
+        self.grid.close();
         self.picking_profile = false;
         self.starring = false;
     }
@@ -91,37 +102,9 @@ impl Page for Controls {
             return self.profiles(ui, state, cx);
         }
         let pinned = &state.pinned;
-        let view = self.view(pinned);
-        // Gone since, or locked: back to the tiles.
-        let open = self.menu.as_ref().and_then(|id| pinned.tiles.iter().find(|tile| &tile.control_id == id && !tile.locked));
-        match open {
-            Some(tile) => {
-                return match &tile.kind {
-                    TileKind::Shock { .. } => self.shock(ui, cx, tile),
-                    TileKind::VoicePick { .. } => self.voice(ui, cx, tile),
-                    TileKind::Body { .. } => {
-                        if self.body.draw_on(ui, cx, tile, state.paused) {
-                            self.menu = None;
-                        }
-                    }
-                    TileKind::Muscles { .. } => {
-                        if self.body.pick_muscles(ui, cx, tile, state.paused) {
-                            self.menu = None;
-                        }
-                    }
-                    TileKind::Pattern { mine, .. } if self.recording => {
-                        self.recording = !self.recorder.show(ui, cx, tile, *mine, state.paused);
-                    }
-                    TileKind::Pattern { .. } => self.patterns(ui, cx, tile),
-                    _ => self.menu(ui, cx, tile)
-                }
-            }
-            None => {
-                self.menu = None;
-                self.recording = false;
-            }
+        if self.grid.open_control(ui, cx, pinned, state.paused) {
+            return;
         }
-        let shown = view.tiles(pinned);
         let home = &state.home;
         widgets::header(ui, cx, "Controls", pinned.avatar.as_deref().unwrap_or("No avatar"), |ui, cx| {
             if !home.profiles.is_empty() {
@@ -138,12 +121,58 @@ impl Page for Controls {
         if pinned.tiles.is_empty() {
             return widgets::empty(ui, cx, "This avatar has no controls yet");
         }
-        let below = if self.starring { HINT_HEIGHT + GAP } else { 0.0 } + if pinned.groups.is_empty() { 0.0 } else { LINE_HEIGHT + GAP };
+        self.grid.tiles(ui, cx, pinned, if self.starring { Favorites::Starring } else { Favorites::Shown });
+    }
+}
+
+impl Grid {
+    pub fn close(&mut self) {
+        self.menu = None;
+        self.recording = false;
+    }
+
+    pub fn open_control(&mut self, ui: &mut Ui, cx: &mut Cx, pinned: &Pinned, paused: bool) -> bool {
+        // Gone since, or locked: back to the tiles.
+        let open = self.menu.as_ref().and_then(|id| pinned.tiles.iter().find(|tile| &tile.control_id == id && !tile.locked));
+        let Some(tile) = open else {
+            self.close();
+            return false;
+        };
+        match &tile.kind {
+            TileKind::Shock { .. } => self.shock(ui, cx, tile),
+            TileKind::VoicePick { .. } => self.voice(ui, cx, tile),
+            TileKind::Body { .. } => {
+                if self.body.draw_on(ui, cx, tile, paused) {
+                    self.menu = None;
+                }
+            }
+            TileKind::Muscles { .. } => {
+                if self.body.pick_muscles(ui, cx, tile, paused) {
+                    self.menu = None;
+                }
+            }
+            TileKind::Pattern { mine, longest, .. } if self.recording && *longest > 0 => {
+                self.recording = !self.recorder.show(ui, cx, tile, *mine, *longest, paused);
+            }
+            TileKind::Pattern { .. } => self.patterns(ui, cx, tile),
+            _ => self.menu(ui, cx, tile)
+        }
+        true
+    }
+
+    pub fn theirs(&mut self, ui: &mut Ui, cx: &mut Cx, controls: &Pinned) {
+        self.tiles(ui, cx, controls, Favorites::None);
+    }
+
+    fn tiles(&mut self, ui: &mut Ui, cx: &mut Cx, pinned: &Pinned, favorites: Favorites) {
+        let view = self.view(pinned);
+        let shown = view.tiles(pinned);
+        let starring = favorites == Favorites::Starring;
+        let below = if starring { HINT_HEIGHT + GAP } else { 0.0 } + if pinned.groups.is_empty() { 0.0 } else { LINE_HEIGHT + GAP };
         let grid = ui.allocate_exact_size(Vec2::new(ui.available_width(), ui.available_height() - below), Sense::hover()).0;
         let mut grid_ui = ui.new_child(UiBuilder::new().max_rect(grid).layout(Layout::top_down(Align::Min)));
         let height = (grid.height() - LIST_GAP * (ROWS - 1) as f32) / ROWS as f32;
         let rows: Vec<&[&Tile]> = shown.chunks(COLUMNS).collect();
-        let starring = self.starring;
         let mut opened = None;
         let empty = if view == View::Favorites { "No favorites yet: press ★, then the controls you want here" } else { "Nothing in this group" };
         widgets::scroll_list(&mut grid_ui, cx, &mut self.grid_scroll, &rows, |_| height, empty, |ui, cx, row| {
@@ -175,12 +204,12 @@ impl Page for Controls {
             self.menu_scroll = menu_start(tile);
             self.body.open(&tile.control_id);
         }
-        if self.starring {
+        if starring {
             let rect = ui.allocate_exact_size(Vec2::new(ui.available_width(), HINT_HEIGHT), Sense::hover()).0;
             widgets::text(ui, rect.left_center(), Align2::LEFT_CENTER, "Press a control to add it to Favorites or take it out", SMALL, cx.theme.muted, rect.width());
         }
         if !pinned.groups.is_empty() {
-            let views: Vec<View> = std::iter::once(View::Favorites).chain(pinned.groups.iter().map(|group| View::Group(group.id.clone()))).collect();
+            let views: Vec<View> = (favorites != Favorites::None).then_some(View::Favorites).into_iter().chain(pinned.groups.iter().map(|group| View::Group(group.id.clone()))).collect();
             let chips: Vec<(&str, bool)> = views.iter().map(|each| (each.name(pinned), *each == view)).collect();
             if let Some(picked) = widgets::scroll_row(ui, cx, &mut self.group_row, &chips) {
                 self.view = Some(views[picked].clone());
@@ -188,9 +217,7 @@ impl Page for Controls {
             }
         }
     }
-}
 
-impl Controls {
     /// A `TileKind::Menu`'s list, on the whole page: picking one sends it and keeps the list open,
     /// so you can try several.
     fn menu(&mut self, ui: &mut Ui, cx: &mut Cx, tile: &Tile) {
@@ -204,7 +231,8 @@ impl Controls {
         let mut picked = None;
         widgets::scroll_list(ui, cx, &mut self.menu_scroll, &rows, |_| height, "Nothing to pick", |ui, cx, row| {
             widgets::halves(ui, cx, height, row, |ui, cx, rect, (i, name)| {
-                if widgets::line_in(ui, cx, rect, name, "", *current == Some(*i)) {
+                let locked = tile.blocked.contains(i);
+                if unless(cx, locked, |cx| widgets::line_in(ui, cx, rect, name, if locked { "Locked" } else { "" }, *current == Some(*i))) {
                     picked = Some(*i);
                 }
             });
@@ -218,26 +246,32 @@ impl Controls {
     }
 
     fn patterns(&mut self, ui: &mut Ui, cx: &mut Cx, tile: &Tile) {
-        let TileKind::Pattern { patterns, current, status, mine } = &tile.kind else {
+        let TileKind::Pattern { patterns, current, status, mine, longest } = &tile.kind else {
             return;
         };
         let back = widgets::back_header(ui, cx, &tile.name, status);
         let mut items: Vec<Option<(usize, &Pattern)>> = patterns.iter().enumerate().map(Some).collect();
-        items.insert(1, None);
+        if *longest > 0 {
+            items.insert(1, None);
+        }
         let rows: Vec<&[Option<(usize, &Pattern)>]> = items.chunks(2).collect();
         let (mut picked, mut record) = (None, false);
         widgets::scroll_list(ui, cx, &mut self.menu_scroll, &rows, |_| ROW_HEIGHT, "", |ui, cx, row| {
             widgets::halves(ui, cx, ROW_HEIGHT, row, |ui, cx, rect, item| match item {
                 Some((i, pattern)) => {
                     let on = *current == Some(*i);
-                    let pressed = widgets::choice(ui, cx, rect, &pattern.name, on, |ui, cx| {
+                    let locked = tile.blocked.contains(i);
+                    let pressed = unless(cx, locked, |cx| widgets::choice(ui, cx, rect, &pattern.name, on, |ui, cx| {
+                        if locked {
+                            return widgets::text(ui, rect.right_center() - Vec2::new(14.0, 0.0), Align2::RIGHT_CENTER, "Locked", SMALL, cx.theme.muted, 90.0).width() + GAP;
+                        }
                         if pattern.shape.is_empty() {
                             return 0.0;
                         }
                         let graph = Rect::from_center_size(rect.right_center() - Vec2::new(56.0, 0.0), Vec2::new(84.0, 24.0));
                         widgets::graph(ui, graph, pattern.shape.iter().map(|level| f64::from(*level) / 100.0), pattern.shape.len(), if on { cx.theme.fg } else { cx.theme.secondary });
                         96.0
-                    });
+                    }));
                     if pressed {
                         picked = Some(*i);
                     }
@@ -302,6 +336,8 @@ impl Controls {
         let back = widgets::back_header(ui, cx, &tile.name, &status);
         let choice = self.choices.entry(tile.control_id.clone()).or_insert(Choice { power: *level, time: 0.0, pick: *pick });
         choice.pick = choice.pick.min(effects.len() - 1);
+        let range = tile.range.unwrap_or([0.0, 1.0]);
+        choice.power = choice.power.clamp(range[0], range[1]);
         let (shown, strength) = if *on { (*pick, *level) } else { (choice.pick, choice.power) };
         cx.clip = on.then_some(Rect::NOTHING);
         let items: Vec<(usize, &String)> = effects.iter().enumerate().collect();
@@ -312,7 +348,7 @@ impl Controls {
                 }
             });
         }
-        if let Some(picked) = widgets::fader(ui, cx, "Strength", strength as f32, 0.0..=1.0, 0.05, |share| format!("{:.0} %", share * 100.0)) {
+        if let Some(picked) = widgets::fader(ui, cx, "Strength", strength as f32, range[0] as f32..=range[1] as f32, 0.05, |share| format!("{:.0} %", share * 100.0)) {
             choice.power = f64::from(picked);
         }
         cx.clip = None;
@@ -345,6 +381,9 @@ impl Controls {
         }
     }
 
+}
+
+impl Controls {
     fn profiles(&mut self, ui: &mut Ui, state: &State, cx: &mut Cx) {
         let home = &state.home;
         let back = widgets::back_header(ui, cx, "Profile", "");
@@ -360,6 +399,20 @@ impl Controls {
             cx.actions.push(ToApp::Profile { id });
         }
     }
+}
+
+fn unless<T>(cx: &mut Cx, locked: bool, draw: impl FnOnce(&mut Cx) -> T) -> T {
+    let clip = cx.clip;
+    if locked {
+        cx.clip = Some(Rect::NOTHING);
+    }
+    let drawn = draw(cx);
+    cx.clip = clip;
+    drawn
+}
+
+fn step_to(tile: &Tile, at: usize, count: usize, by: usize) -> usize {
+    (1..count).map(|n| (at + n * by) % count).find(|to| !tile.blocked.contains(to)).unwrap_or(at)
 }
 
 fn option_height(count: usize) -> f32 {
@@ -444,7 +497,7 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             widgets::text(ui, corner + Vec2::new(6.0, 0.0), Align2::RIGHT_CENTER, &format!("{} / {count}", at + 1), SMALL, theme.muted, 50.0);
             widgets::text(ui, rect.left_top() + Vec2::new(14.0, 40.0), Align2::LEFT_CENTER, option, 13.5, theme.fg, rect.width() - 28.0);
             let count = (*count).max(1);
-            let sides = [(rect.with_max_x(rect.center().x), icon::BACK, (at + count - 1) % count, "before"), (rect.with_min_x(rect.center().x), icon::NEXT, (at + 1) % count, "after")];
+            let sides = [(rect.with_max_x(rect.center().x), icon::BACK, step_to(tile, *at, count, count - 1), "before"), (rect.with_min_x(rect.center().x), icon::NEXT, step_to(tile, *at, count, 1), "after")];
             let arrows = Rect::from_min_max(rect.left_bottom() + Vec2::new(8.0, -42.0), rect.right_bottom() - Vec2::splat(8.0));
             for (half, symbol, to, side) in sides {
                 let arrow = arrows.intersect(half.shrink2(Vec2::new(3.0, 0.0)));
@@ -504,7 +557,8 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             // app echoes it.
             let level = match down(false) {
                 Some(pos) => {
-                    let level = widgets::track_level(rect, pos.x);
+                    let [min, max] = tile.range.unwrap_or([0.0, 1.0]);
+                    let level = widgets::track_level(rect, pos.x).clamp(min, max);
                     if cx.drag(&key, level, LEVEL_STEP) {
                         cx.actions.push(press(Some(level)));
                     }
