@@ -76,6 +76,13 @@ export const router = createRouter({
       component: () => import('@renderer/pages/LeashSetupPage.vue'),
       meta: { addon: 'leash' }
     },
+    { path: '/remotes/add', name: 'remote-add', component: () => import('@renderer/pages/RemotesPage.vue'), meta: { addon: 'remotes', instance: 'remotes' } },
+    {
+      path: '/remotes/:id?/:group?',
+      name: 'remotes',
+      component: () => import('@renderer/pages/RemotesPage.vue'),
+      meta: { addon: 'remotes', instance: 'remotes' }
+    },
     { path: '/automations', name: 'automations', component: () => import('@renderer/pages/AutomationsPage.vue') },
     { path: '/automations/new', name: 'automation-new', component: () => import('@renderer/pages/AutomationEditorPage.vue') },
     {
