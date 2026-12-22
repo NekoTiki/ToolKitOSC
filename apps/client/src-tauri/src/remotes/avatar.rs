@@ -44,7 +44,15 @@ pub struct AvatarBindings {
     #[serde(default)]
     pub folders: BTreeMap<String, String>,
     #[serde(default)]
-    pub slots: BTreeMap<String, Binding>
+    pub slots: BTreeMap<String, Binding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OtherAvatar {
+    pub id: String,
+    pub name: Option<String>
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -54,7 +62,7 @@ pub struct RadialView {
     pub avatar_name: Option<String>,
     pub slots: Vec<Slot>,
     pub bindings: AvatarBindings,
-    pub others: Vec<String>
+    pub others: Vec<OtherAvatar>
 }
 
 #[derive(Default)]
@@ -200,7 +208,7 @@ pub fn view(app: &AppHandle) -> RadialView {
         let file = engine.file.as_ref().unwrap();
         let id = current.as_ref().map(|(id, _, _)| id.as_str());
         let bindings = id.and_then(|id| file.get(id)).cloned().unwrap_or_default();
-        let others = file.keys().filter(|key| Some(key.as_str()) != id).cloned().collect();
+        let others = file.iter().filter(|(key, _)| Some(key.as_str()) != id).map(|(key, saved)| OtherAvatar { id: key.clone(), name: saved.name.clone() }).collect();
         (bindings, others)
     });
     let (avatar_id, avatar_name, slots) = match current {
@@ -210,8 +218,9 @@ pub fn view(app: &AppHandle) -> RadialView {
     RadialView { avatar_id, avatar_name, slots, bindings, others }
 }
 
-pub fn save(app: &AppHandle, bindings: AvatarBindings) -> Result<(), String> {
-    let (id, _, _) = avatar(app).ok_or("No avatar loaded")?;
+pub fn save(app: &AppHandle, mut bindings: AvatarBindings) -> Result<(), String> {
+    let (id, name, _) = avatar(app).ok_or("No avatar loaded")?;
+    bindings.name = Some(name);
     let json = with(app, |engine| {
         let file = engine.file.as_mut().unwrap();
         file.insert(id, bindings);
