@@ -270,12 +270,16 @@ export interface ClientListEntry {
   // The guest session id this viewer had before logging in with Discord, if they did - lets the
   // host merge that guest's history into their Discord account. Older servers never send it.
   guestId?: string
+  via?: 'app'
 }
 
 // The host's share-page settings that the server enforces when talking to viewers. An older host
 // never sends it, and the server falls back to the defaults (everything shown).
 export const SHARE_ACCESS = ['everyone', 'username', 'discord', 'approved'] as const
 export type ShareAccess = (typeof SHARE_ACCESS)[number]
+
+export const REMOTE_ACCESS = ['off', 'discord', 'ask'] as const
+export type RemoteAccess = (typeof REMOTE_ACCESS)[number]
 
 export interface ShareSettingsMessage {
   // Viewers see who else is on the share page, and who pressed what.
@@ -287,6 +291,8 @@ export interface ShareSettingsMessage {
   approved?: string[]
   // The viewers with the most actions this stream, on the share page. Needs showViewers.
   showTopViewers?: boolean
+  remoteAccess?: RemoteAccess
+  remoteApproved?: string[]
 }
 
 export interface TopViewer {
@@ -308,6 +314,7 @@ export interface WaitingViewer {
   name: string
   avatar?: string
   discordId: string
+  via?: 'app'
 }
 
 // Which viewer groups the people on the share page are in, so the server can send each of them
@@ -446,8 +453,18 @@ export type ServerToViewerMessage =
   | WsEnvelope<'access-declined', null>
   // null: hidden (the host turned it off).
   | WsEnvelope<'top-viewers', TopViewer[] | null>
+  | WsEnvelope<'viewer-auth-success', { name: string }>
+  | WsEnvelope<'auth-error', string>
+  | WsEnvelope<'remote-off', null>
 
 // Browser viewer -> server, over /ws/[roomId].
 export type ViewerToServerMessage =
   | WsEnvelope<'command', ControlCommand>
   | WsEnvelope<'update-username', { displayName: string }>
+  | WsEnvelope<'viewer-auth', ViewerAuthMessage>
+
+export interface ViewerAuthMessage {
+  token: string
+  protocolVersion: number
+  appVersion?: string
+}

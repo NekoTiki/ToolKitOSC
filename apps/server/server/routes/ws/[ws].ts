@@ -4,7 +4,7 @@ import type { Peer } from 'crossws'
 import { eq } from 'drizzle-orm'
 
 import type { User } from '#auth-utils'
-import type { ControlGroup, ControlType, PresenceEntry, ViewerToServerMessage } from '#shared/types/protocol'
+import type { ControlGroup, ControlType, PresenceEntry, ShareSettingsMessage, ViewerToServerMessage } from '#shared/types/protocol'
 import { resolveControlForViewer } from '#shared/utils/controlLimits'
 import { guestName } from '#shared/utils/guestName'
 import { getDb } from '~~/server/db'
@@ -25,12 +25,13 @@ import {
   sendMessageToHost
 } from '~~/server/routes/host'
 import { connectionRefusal } from '~~/server/utils/connectionCaps'
+import { checkDesktopToken } from '~~/server/utils/desktopToken'
 import { roomsChanged } from '~~/server/utils/liveRooms'
 import { AUTHENTICATED_MAX_PER_WINDOW, clearRateLimit, isRateLimited } from '~~/server/utils/rateLimiter'
 import { noteJoin, noteViewers } from '~~/server/utils/relayStats'
 import { currentNotice } from '~~/server/utils/serverNotice'
 import { getSettings } from '~~/server/utils/serverSettings'
-import { accessDecision } from '~~/server/utils/shareAccess'
+import { accessDecision, remoteDecision } from '~~/server/utils/shareAccess'
 import { noteViewerCount, topViewers } from '~~/server/utils/streamRecap'
 import { useWsIp } from '~~/server/utils/useWsIp'
 
@@ -52,6 +53,25 @@ interface Client {
   ip: string
   guestId?: string
   lastActiveAt?: number
+  via?: 'app'
+}
+
+type Identity = Omit<Client, 'peers'>
+
+const decisionFor = (settings: Partial<ShareSettingsMessage> | undefined, client: Pick<Client, 'user' | 'via'>) =>
+  client.via === 'app' ? remoteDecision(settings, client.user?.discord?.id ?? '') : accessDecision(settings, client.user?.discord?.id)
+
+const isApp = (peer: { request: { url: string } }) => new URL(peer.request.url).searchParams.get('via') === 'app'
+
+const identityOf = async (peer: Peer): Promise<{ id: string; user: User | null }> => {
+  const identity = peer.context.identity as Identity | undefined
+
+  if (identity) return { id: identity.sessionId, user: identity.user }
+  if (isApp(peer)) return { id: '', user: null }
+
+  const { id, user } = await getUserSession(peer)
+
+  return { id, user: user ?? null }
 }
 
 // Opaque id other viewers see instead of the session id (see PresenceEntry). One per Discord
@@ -198,21 +218,33 @@ const socketsFromIp = (ip: string): number =>
 
 // The host's approval settings, or after a server restart (before the host is back) what they last
 // chose, with nobody let in yet.
-const roomAccess = async (roomId: RoomId): Promise<{ approval?: boolean; approved?: string[] } | undefined> => {
+const roomAccess = async (roomId: RoomId): Promise<Partial<ShareSettingsMessage> | undefined> => {
   const settings = hostShareSettings.get(roomId)
 
   if (settings) return settings
 
-  const [host] = await getDb().select({ approval: users.shareApproval }).from(users).where(eq(users.discordId, roomId)).limit(1)
+  const [host] = await getDb()
+    .select({ approval: users.shareApproval, remoteAccess: users.remoteAccess })
+    .from(users)
+    .where(eq(users.discordId, roomId))
+    .limit(1)
 
-  return host?.approval ? { approval: true, approved: [] } : undefined
+  if (!host) return undefined
+
+  return { approval: host.approval, approved: [], remoteAccess: (host.remoteAccess ?? undefined) as ShareSettingsMessage['remoteAccess'], remoteApproved: [] }
 }
 
 // The signed-in viewers waiting for the host, for the app's Viewers page.
 export const sendWaitingToHost = (roomId: RoomId) => {
   const waiting = [...(waitingList.get(roomId)?.values() ?? [])]
     .filter((client) => client.user?.discord?.id)
-    .map((client) => ({ peerId: client.sessionId, name: displayNameOf(client), avatar: client.user?.discord?.avatar, discordId: client.user!.discord!.id }))
+    .map((client) => ({
+      peerId: client.sessionId,
+      name: displayNameOf(client),
+      avatar: client.user?.discord?.avatar,
+      discordId: client.user!.discord!.id,
+      ...(client.via && { via: client.via })
+    }))
 
   sendMessageToHost(roomId, 'viewers-waiting', waiting)
 }
@@ -221,8 +253,8 @@ export const sendWaitingToHost = (roomId: RoomId) => {
 export const recheckAccess = (roomId: RoomId) => {
   const settings = hostShareSettings.get(roomId)
   const misplaced = [
-    ...[...(waitingList.get(roomId)?.values() ?? [])].filter((client) => accessDecision(settings, client.user?.discord?.id) === 'admit'),
-    ...[...(clientList.get(roomId)?.values() ?? [])].filter((client) => accessDecision(settings, client.user?.discord?.id) !== 'admit')
+    ...[...(waitingList.get(roomId)?.values() ?? [])].filter((client) => decisionFor(settings, client) !== 'wait' && decisionFor(settings, client) !== 'sign-in'),
+    ...[...(clientList.get(roomId)?.values() ?? [])].filter((client) => decisionFor(settings, client) !== 'admit')
   ]
 
   for (const client of misplaced) {
@@ -274,6 +306,116 @@ export const sendControlsToRoom = (roomId: RoomId) => {
   }
 }
 
+const authenticateApp = async (peer: Peer, roomId: RoomId, text: string) => {
+  let data: ViewerToServerMessage
+
+  try {
+    data = JSON.parse(text) as ViewerToServerMessage
+  } catch {
+    return
+  }
+
+  if (data.type !== 'viewer-auth' || typeof data.message?.token !== 'string') return
+
+  const check = await checkDesktopToken(data.message.token)
+  const discordId = 'user' in check ? check.user.discord?.id : undefined
+
+  if (!('user' in check) || !discordId) {
+    peer.send({ type: 'auth-error', message: 'problem' in check ? check.problem : 'Sign in with Discord first' })
+    peer.close(4401, 'Auth failed')
+    return
+  }
+
+  clearTimeout(peer.context.authTimer as ReturnType<typeof setTimeout>)
+
+  const identity: Identity = { sessionId: `app:${discordId}`, user: check.user, ip: useWsIp(peer), via: 'app' }
+
+  peer.context.identity = identity
+  void upsertUserFromAuth(check.user, 'client').catch((error) => console.error('[ws] failed to record app viewer:', error))
+  peer.send({ type: 'viewer-auth-success', message: { name: displayNameOf({ ...identity, peers: new Map() }) } })
+
+  await join(peer, roomId, identity)
+}
+
+const join = async (peer: Peer, roomId: RoomId, identity: Identity) => {
+  const { sessionId, user } = identity
+  const userIp = identity.ip
+  const refusal = connectionRefusal({
+    socketsFromIp: socketsFromIp(userIp),
+    viewersInRoom: clientList.get(roomId)?.size ?? 0,
+    alreadyInRoom: !!clientList.get(roomId)?.has(sessionId)
+  }, { perIp: getSettings().maxSocketsPerIp, perRoom: getSettings().maxViewersPerRoom })
+
+  if (refusal) {
+    peer.send({ type: 'connection-refused', message: { reason: refusal } })
+    peer.close(4429, refusal)
+    return
+  }
+
+  const access = decisionFor(await roomAccess(roomId), identity)
+
+  if (access === 'refuse') {
+    peer.send({ type: 'remote-off', message: null })
+    peer.close(4403, 'Remote access off')
+    return
+  }
+
+  if (access !== 'admit') {
+    if (!waitingList.has(roomId)) waitingList.set(roomId, new Map())
+
+    const room = waitingList.get(roomId)!
+    const waiting = room.get(sessionId)
+
+    if (waiting) waiting.peers.set(peer.id, peer)
+    else room.set(sessionId, { ...identity, peers: new Map([[peer.id, peer]]) })
+
+    peer.send({ type: 'access-waiting', message: { signedIn: access === 'wait' } })
+    peer.send({ type: 'host-status', message: hostList.has(roomId) ? 'online' : 'offline' })
+    sendWaitingToHost(roomId)
+    return
+  }
+
+  addClient(roomId, sessionId, peer, identity)
+
+  const controls = viewerControlsFor(roomId, sessionId)
+  const args = hostArgs.get(roomId)!
+  const theme = hostTheme.get(roomId)
+
+  if (controls) {
+    peer.send({ type: 'controls-update', message: controls })
+  }
+
+  if (args) {
+    peer.send({ type: 'args-initial', message: args })
+  }
+
+  if (theme) {
+    peer.send({ type: 'theme-update', message: theme })
+  }
+
+  peer.send({ type: 'host-status', message: hostList.has(roomId) ? 'online' : 'offline' })
+  peer.send({ type: 'host-paused', message: hostPaused.has(roomId) })
+
+  peer.send({
+    type: 'welcome',
+    message: `Welcome ${user?.discord?.name || 'Anonymous'}! Your peer ID is ${sessionId}`
+  })
+
+  const top = topViewers(roomId)
+
+  if (top) peer.send({ type: 'top-viewers', message: top })
+
+  const notice = currentNotice()
+
+  if (notice?.onSharePages) peer.send({ type: 'server-notice', message: notice })
+
+  const lastAction = hostLastAction.get(roomId)
+
+  if (lastAction) {
+    peer.send({ type: 'viewer-action', message: showViewers(roomId) ? lastAction : { ...lastAction, viewer: null } })
+  }
+}
+
 export default defineWebSocketHandler({
   async open(_peer) {
     const peer: Peer = _peer as unknown as Peer
@@ -286,80 +428,20 @@ export default defineWebSocketHandler({
       return
     }
 
+    if (isApp(peer)) {
+      peer.context.authTimer = setTimeout(() => {
+        if (!peer.context.identity) peer.close(4401, 'No viewer-auth')
+      }, 10_000)
+      return
+    }
+
     const { id: sessionId, user: sessionUser, secure } = await getUserSession(peer)
-    const userIp = useWsIp(peer)
     // A suspended account watches as a guest.
     const user = sessionUser?.discord?.id && (await isSuspended(sessionUser.discord.id)) ? null : sessionUser
 
     if (user?.discord?.id) void upsertUserFromAuth(user, 'web').catch((error) => console.error('[ws] failed to record viewer:', error))
-    const refusal = connectionRefusal({
-      socketsFromIp: socketsFromIp(userIp),
-      viewersInRoom: clientList.get(roomId)?.size ?? 0,
-      alreadyInRoom: !!clientList.get(roomId)?.has(sessionId)
-    }, { perIp: getSettings().maxSocketsPerIp, perRoom: getSettings().maxViewersPerRoom })
 
-    if (refusal) {
-      peer.send({ type: 'connection-refused', message: { reason: refusal } })
-      peer.close(4429, refusal)
-      return
-    }
-
-    const access = accessDecision(await roomAccess(roomId), user?.discord?.id)
-
-    if (access !== 'admit') {
-      if (!waitingList.has(roomId)) waitingList.set(roomId, new Map())
-
-      const room = waitingList.get(roomId)!
-      const waiting = room.get(sessionId)
-
-      if (waiting) waiting.peers.set(peer.id, peer)
-      else room.set(sessionId, { sessionId, user: user ?? null, ip: userIp, peers: new Map([[peer.id, peer]]) })
-
-      peer.send({ type: 'access-waiting', message: { signedIn: access === 'wait' } })
-      peer.send({ type: 'host-status', message: hostList.has(roomId) ? 'online' : 'offline' })
-      sendWaitingToHost(roomId)
-      return
-    }
-
-    addClient(roomId, sessionId, peer, { sessionId, user: user ?? null, ip: userIp, guestId: secure?.guestId })
-
-    const controls = viewerControlsFor(roomId, sessionId)
-    const args = hostArgs.get(roomId)!
-    const theme = hostTheme.get(roomId)
-
-    if (controls) {
-      peer.send({ type: 'controls-update', message: controls })
-    }
-
-    if (args) {
-      peer.send({ type: 'args-initial', message: args })
-    }
-
-    if (theme) {
-      peer.send({ type: 'theme-update', message: theme })
-    }
-
-    peer.send({ type: 'host-status', message: hostList.has(roomId) ? 'online' : 'offline' })
-    peer.send({ type: 'host-paused', message: hostPaused.has(roomId) })
-
-    peer.send({
-      type: 'welcome',
-      message: `Welcome ${user?.discord?.name || 'Anonymous'}! Your peer ID is ${sessionId}`
-    })
-
-    const top = topViewers(roomId)
-
-    if (top) peer.send({ type: 'top-viewers', message: top })
-
-    const notice = currentNotice()
-
-    if (notice?.onSharePages) peer.send({ type: 'server-notice', message: notice })
-
-    const lastAction = hostLastAction.get(roomId)
-
-    if (lastAction) {
-      peer.send({ type: 'viewer-action', message: showViewers(roomId) ? lastAction : { ...lastAction, viewer: null } })
-    }
+    await join(peer, roomId, { sessionId, user: user ?? null, ip: useWsIp(peer), guestId: secure?.guestId })
   },
   async message(peer, message) {
     if (message.text() === 'ping') {
@@ -371,7 +453,12 @@ export default defineWebSocketHandler({
 
     if (!roomId) return
 
-    const { id: sessionId, user } = await getUserSession(peer)
+    if (isApp(peer) && !peer.context.identity) {
+      await authenticateApp(peer, roomId, message.text())
+      return
+    }
+
+    const { id: sessionId, user } = await identityOf(peer)
 
     // Waiting to be let in: nothing reaches the host.
     if (!clientList.get(roomId)?.has(sessionId)) return
@@ -426,9 +513,13 @@ export default defineWebSocketHandler({
   async close(peer) {
     const roomId = await getRoomId(peer)
 
+    clearTimeout(peer.context.authTimer as ReturnType<typeof setTimeout>)
+
     if (!roomId) return
 
-    const { id: sessionId } = await getUserSession(peer)
+    const { id: sessionId } = await identityOf(peer)
+
+    if (!sessionId) return
 
     removeClient(roomId, sessionId, peer)
     clearRateLimit(`${roomId}:${sessionId}`)
