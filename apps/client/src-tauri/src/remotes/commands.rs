@@ -1,7 +1,7 @@
 use serde_json::Value;
 use tauri::AppHandle;
 
-use super::avatar::{AvatarBindings, RadialView};
+use super::avatar::RadialView;
 use super::View;
 
 #[tauri::command]
@@ -35,8 +35,18 @@ pub fn remotes_radial(app: AppHandle) -> RadialView {
 }
 
 #[tauri::command]
-pub fn remotes_radial_save(app: AppHandle, bindings: AvatarBindings) -> Result<(), String> {
-    super::avatar::save(&app, bindings)
+pub fn remotes_radial_bind(app: AppHandle, slot: String, group_id: Option<String>, control_id: Option<String>) -> Result<(), String> {
+    super::avatar::bind(&app, &slot, group_id.zip(control_id))
+}
+
+#[tauri::command]
+pub fn remotes_radial_person(app: AppHandle, person: u8, remote: Option<String>) -> Result<(), String> {
+    super::avatar::set_person(&app, person, remote)
+}
+
+#[tauri::command]
+pub fn remotes_radial_own(app: AppHandle, own: bool) -> Result<(), String> {
+    super::avatar::set_own(&app, own)
 }
 
 #[tauri::command]

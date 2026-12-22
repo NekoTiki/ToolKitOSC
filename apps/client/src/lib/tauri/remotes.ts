@@ -27,22 +27,21 @@ export interface RadialSlot {
   index: number
 }
 
-export interface RadialBinding {
+export interface RadialBound {
   groupId: string
   controlId: string
-}
-
-export interface RadialBindings {
-  folders: Record<string, string>
-  slots: Record<string, RadialBinding>
-  name?: string
+  name: string
+  byName: boolean
+  here: boolean
 }
 
 export interface RadialView {
   avatarId: string | null
   avatarName: string | null
   slots: RadialSlot[]
-  bindings: RadialBindings
+  own: boolean
+  folders: Record<string, string>
+  bound: Record<string, RadialBound>
   others: { id: string; name: string | null }[]
 }
 
@@ -58,7 +57,9 @@ export const remotesApi = {
   remotesReconnect: (id: string): Promise<void> => invoke('remotes_reconnect', { id }),
   remotesCommand: (id: string, command: Record<string, unknown>): Promise<void> => invoke('remotes_command', { id, command }),
   remotesRadial: (): Promise<RadialView> => invoke('remotes_radial'),
-  remotesRadialSave: (bindings: RadialBindings): Promise<void> => invoke('remotes_radial_save', { bindings }),
+  remotesRadialBind: (slot: string, groupId: string | null, controlId: string | null): Promise<void> => invoke('remotes_radial_bind', { slot, groupId, controlId }),
+  remotesRadialPerson: (person: number, remote: string | null): Promise<void> => invoke('remotes_radial_person', { person, remote }),
+  remotesRadialOwn: (own: boolean): Promise<void> => invoke('remotes_radial_own', { own }),
   remotesRadialCopy: (avatarId: string): Promise<void> => invoke('remotes_radial_copy', { avatarId }),
   onRemoteRadial: (callback: (view: RadialView) => void): void => {
     void listen<RadialView>('remote-radial', (event) => callback(event.payload))
