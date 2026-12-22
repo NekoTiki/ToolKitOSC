@@ -122,6 +122,7 @@ pub fn connect(app: &AppHandle, url: String, protocol_version: u32) {
             for text in [auth_success, client_list].into_iter().flatten() {
                 let _ = app.emit("server-message", text);
             }
+            emit_online(app);
         }
     }
 }
@@ -184,18 +185,22 @@ pub fn status(app: &AppHandle) -> Option<Status> {
 
 /// How many viewers are on the share page, and how many of them signed in.
 pub fn viewer_counts(app: &AppHandle) -> (usize, usize) {
-    let inner = server(app).inner.lock().unwrap();
-    let signed_in = inner.clients.iter().filter_map(viewer::describe).filter(|viewer| viewer.discord_id.is_some()).count();
-    (inner.clients.len(), signed_in)
+    let online = online(app);
+    (online.len(), online.iter().filter(|viewer| viewer.discord_id.is_some()).count())
+}
+
+fn online(app: &AppHandle) -> Vec<viewer::Online> {
+    viewer::online(&server(app).inner.lock().unwrap().clients)
+}
+
+fn emit_online(app: &AppHandle) {
+    let _ = app.emit("viewers-online", online(app));
 }
 
 /// The viewers on the share page now, each with the viewer groups they're in.
-pub fn viewers(app: &AppHandle) -> Vec<(viewer::Viewer, Vec<String>)> {
-    let inner = server(app).inner.lock().unwrap();
-    inner
-        .clients
-        .iter()
-        .filter_map(viewer::describe)
+pub fn viewers(app: &AppHandle) -> Vec<(viewer::Online, Vec<String>)> {
+    online(app)
+        .into_iter()
         .map(|viewer| {
             let groups = crate::setup::viewers::groups_of(app, &viewer.key);
             (viewer, groups)
@@ -319,6 +324,9 @@ fn set_status(app: &AppHandle, id: u64, status: Status) {
     }
 
     let _ = app.emit("server-status", status);
+    if status != Status::Open {
+        emit_online(app);
+    }
 }
 
 /// What the link should do after a message from the server.
@@ -349,10 +357,12 @@ fn on_message(app: &AppHandle, id: u64, text: String) -> After {
                 // The first list after connecting isn't anyone joining.
                 let first = inner.client_list.replace(text.clone()).is_none();
                 let clients = value.get("message").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
+                let online = viewer::online(&clients);
+                watching = online.len();
                 if !first {
-                    joined = clients.iter().filter(|client| !inner.clients.iter().any(|old| old.get("peerId") == client.get("peerId"))).filter_map(viewer::describe).map(|viewer| viewer.display_name).collect();
+                    let before = viewer::online(&inner.clients);
+                    joined = online.into_iter().filter(|viewer| !before.iter().any(|old| old.key == viewer.key)).map(|viewer| viewer.display_name).collect();
                 }
-                watching = clients.len();
                 inner.clients = clients;
             }
             Some("viewers-waiting") => {
@@ -374,6 +384,9 @@ fn on_message(app: &AppHandle, id: u64, text: String) -> After {
         }
     }
 
+    if matches!(kind.as_deref(), Some("client-list" | "update-username")) {
+        emit_online(app);
+    }
     if !joined.is_empty() {
         crate::overlay::viewers_joined(app, joined, watching);
     }

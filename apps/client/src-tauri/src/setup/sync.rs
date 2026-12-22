@@ -78,7 +78,7 @@ pub fn sync(app: &AppHandle, again: bool) {
     let controls = json!({ "avatarId": snapshot.avatar_id, "groups": groups });
 
     let members: BTreeMap<String, Vec<String>> =
-        crate::server::viewers(app).into_iter().filter(|(_, groups)| !groups.is_empty()).map(|(viewer, groups)| (viewer.peer_id, groups)).collect();
+        crate::server::viewers(app).into_iter().filter(|(_, groups)| !groups.is_empty()).flat_map(|(viewer, groups)| viewer.peer_ids.into_iter().map(move |peer_id| (peer_id, groups.clone()))).collect();
     let viewer_groups = json!({ "groups": super::viewers::groups(app), "members": members });
 
     let (send_controls, send_groups) = {

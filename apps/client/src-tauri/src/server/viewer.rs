@@ -3,6 +3,7 @@
 //! their stable IP, and the name shown for them.
 use std::net::IpAddr;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 // The share page's guest names, copied from packages/shared-ui/src/utils/guestName.ts. Change both.
@@ -75,12 +76,54 @@ pub struct Viewer {
     /// This connection's session id.
     pub peer_id: String,
     pub discord_id: Option<String>,
+    pub guest_id: Option<String>,
     pub ip: String,
     pub display_name: String,
+    pub avatar: String,
     /// The client check (see `passes_client_check`) wants a name.
     pub has_name: bool,
     /// Joined from someone's app, gated by Remote access instead of the share page's own access.
     pub from_app: bool
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    Web,
+    App
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Online {
+    pub key: String,
+    pub discord_id: Option<String>,
+    pub guest_id: Option<String>,
+    pub peer_ids: Vec<String>,
+    pub ip: String,
+    pub display_name: String,
+    pub avatar: String,
+    pub sources: Vec<Source>
+}
+
+pub fn online(clients: &[Value]) -> Vec<Online> {
+    let mut people: Vec<Online> = Vec::new();
+    for viewer in clients.iter().filter_map(describe) {
+        let source = if viewer.from_app { Source::App } else { Source::Web };
+        let known = people.iter().position(|person| person.key == viewer.key);
+        let (mut peer_ids, mut sources, mut guest_id) = known.map(|at| (people[at].peer_ids.clone(), people[at].sources.clone(), people[at].guest_id.clone())).unwrap_or_default();
+        peer_ids.push(viewer.peer_id);
+        sources.push(source);
+        sources.sort();
+        sources.dedup();
+        guest_id = viewer.guest_id.or(guest_id);
+        let person = Online { key: viewer.key, discord_id: viewer.discord_id, guest_id, peer_ids, ip: viewer.ip, display_name: viewer.display_name, avatar: viewer.avatar, sources };
+        match known {
+            Some(at) => people[at] = person,
+            None => people.push(person)
+        }
+    }
+    people
 }
 
 fn text<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
@@ -93,6 +136,7 @@ pub fn describe(client: &Value) -> Option<Viewer> {
     let discord_id = text(client, "/user/discord/id").map(str::to_owned);
     let user_name = text(client, "/user/userDefinedDisplayName");
     let guest = user_name.map(str::to_owned).unwrap_or_else(|| guest_name(&peer_id));
+    let avatar = text(client, "/user/discord/avatar").map_or_else(|| format!("https://ui-avatars.com/api/?name={guest}&background=random&size=256&{peer_id}"), str::to_owned);
     let display_name = text(client, "/user/discord/name").or(text(client, "/user/username")).map(str::to_owned).unwrap_or(guest);
 
     Some(Viewer {
@@ -103,6 +147,8 @@ pub fn describe(client: &Value) -> Option<Viewer> {
         has_name: user_name.is_some() || discord_id.is_some(),
         peer_id: peer_id.clone(),
         discord_id,
+        guest_id: text(client, "/guestId").map(str::to_owned),
+        avatar,
         ip: stable_ip(client.get("ip").and_then(Value::as_str).unwrap_or("unknown")),
         display_name,
         from_app: text(client, "/via") == Some("app")
@@ -135,6 +181,17 @@ mod tests {
         assert_eq!(stable_ip("2a01:cb00:0abc:1200:1:2:3:4"), "2a01:cb00:abc:1200");
         assert_eq!(stable_ip("192.168.1.20"), "192.168.1.20");
         assert_eq!(stable_ip("unknown"), "unknown");
+    }
+
+    #[test]
+    fn someone_on_the_website_and_the_app_counts_once() {
+        let sam = |peer: &str, via: Option<&str>| serde_json::json!({ "peerId": peer, "ip": "10.0.0.1", "via": via, "user": { "discord": { "id": "42", "name": "Sam", "avatar": "" } } });
+        let guest = |peer: &str| serde_json::json!({ "peerId": peer, "ip": "10.0.0.1", "user": null });
+        let people = online(&[sam("app:42", Some("app")), guest("p1"), sam("a", None), sam("b", None), guest("p2")]);
+        assert_eq!(people.iter().map(|person| person.key.as_str()).collect::<Vec<_>>(), ["discord:42", "guest:p1", "guest:p2"]);
+        assert_eq!(people[0].sources, [Source::Web, Source::App]);
+        assert_eq!(people[0].peer_ids, ["app:42", "a", "b"]);
+        assert_eq!(people[1].sources, [Source::Web]);
     }
 
     #[test]

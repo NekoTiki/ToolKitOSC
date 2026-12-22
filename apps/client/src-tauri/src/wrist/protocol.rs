@@ -29,6 +29,7 @@ pub struct Viewer {
     /// The names of the viewer groups they're in.
     pub groups: Vec<String>,
     pub signed_in: bool,
+    pub sources: Vec<crate::server::viewer::Source>,
     /// What they did last.
     pub last: Option<Entry>
 }

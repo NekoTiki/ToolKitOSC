@@ -3,7 +3,7 @@ import { useAiCredits } from '@renderer/composables/useAiCredits'
 import { useAiGenerationStatus } from '@renderer/composables/useAiGenerationStatus'
 import { useAuth } from '@renderer/composables/useAuth'
 import { useChatbox } from '@renderer/composables/useChatbox'
-import { describeViewer, onlineSources, useClientsDb } from '@renderer/composables/useClientsDb'
+import { setOnlineViewers, useClientsDb } from '@renderer/composables/useClientsDb'
 import { useClientType } from '@renderer/composables/useClientType'
 import { useCommandsDb } from '@renderer/composables/useCommandsDb'
 import { useControls } from '@renderer/composables/useControls'
@@ -16,19 +16,13 @@ import { serverWsUrl } from '@renderer/composables/useWebsocketSettings'
 import type { ServerPolicy, ServerStatus } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { assistantName } from '@renderer/utils/viewers'
-import type { ClientListEntry, ControlTypes, RoomStatsMessage, ServerNotice, WaitingViewer } from '@toolkitosc/shared-ui'
+import type { ControlTypes, RoomStatsMessage, ServerNotice, WaitingViewer } from '@toolkitosc/shared-ui'
 import { PROTOCOL_VERSION, useBhapticsControl, useIntifaceControl, useIntifacePatternControl, useOpenShockControl, useOwoControl, useVoiceFxControl } from '@toolkitosc/shared-ui'
 import type { WebSocketStatus } from '@vueuse/core'
 import type { ComputedRef } from 'vue'
 import { watch } from 'vue'
 import { computed, ref } from 'vue'
 
-export type Client = ClientListEntry
-
-export const clients = ref<Client[]>([])
-
-// `clients` has one entry per connection, so the same person on several browsers/tabs shows up
-// more than once - this counts people instead, keyed the same way the Viewers page groups them.
 // Signed-in viewers waiting on the share page for you to let them in ("Only people you let in").
 export const waitingViewers = ref<WaitingViewer[]>([])
 export const shareWaiting = computed(() => waitingViewers.value.filter((viewer) => viewer.via !== 'app'))
@@ -36,7 +30,9 @@ export const shareWaiting = computed(() => waitingViewers.value.filter((viewer) 
 // This stream so far, as the server counts it: when it started and the most viewers at once.
 export const roomStats = ref<RoomStatsMessage | null>(null)
 
-export const uniqueClientCount = computed(() => new Set(clients.value.map((client) => describeViewer(client).key)).size)
+const { onlineViewers } = useClientsDb()
+
+export const uniqueClientCount = computed(() => onlineViewers.value.length)
 
 // The socket itself lives in Rust (src-tauri/src/server), so it stays up while this window reloads
 // or sits in the tray. Rust only keeps one, but only StatusBar.vue calls useWebsocketHost(), since
@@ -51,6 +47,7 @@ let onServerDebug: ((text: string) => void) | undefined
 const listening = Promise.all([
   api.onServerStatus((status) => (serverStatus.value = status)),
   api.onServerMessage((text) => onServerText?.(text)),
+  api.onViewersOnline(setOnlineViewers),
   api.onServerDebug((text) => onServerDebug?.(text))
 ])
 // Set from auth-success/protocol-mismatch (both report the server's own version, whether or not
@@ -83,16 +80,7 @@ const showServerNotice = (notice: ServerNotice | null): void => {
   }, 20_000)
 }
 
-const clientsMap = computed<Record<string, Client>>(() => {
-  const map: Record<string, Client> = {}
-
-  clients.value.forEach((client) => (map[client.peerId] = client))
-
-  return map
-})
-
 export function useWebsocketHost(): {
-  clients: typeof clients
   status: ComputedRef<WebSocketStatus>
   sendMessage: (type: string, message: unknown) => void
   open: () => void
@@ -125,7 +113,6 @@ export function useWebsocketHost(): {
     { deep: true, immediate: true }
   )
 
-  const { onlineClients, upsertViewers } = useClientsDb()
   const { add: addCommandToDb, update: updateCommandInDb } = useCommandsDb()
   const { lastUpdate } = useOpenShockControl()
   const { lastUpdate: intifaceLastUpdate } = useIntifaceControl()
@@ -143,13 +130,13 @@ export function useWebsocketHost(): {
   // without a control to run: log it, note who used the control last, and post it to VRChat's
   // chatbox if the host turned that on. Rust already replied to the viewer and started automations.
   api.onCommandExecuted((executed) => {
-    const client = clientsMap.value[executed.peerId]
+    const online = onlineViewers.value.find((viewer) => viewer.peerIds.includes(executed.peerId))
     // An AI assistant's command (src-tauri/src/mcp) is logged and announced under its name.
     const assistant = assistantName(executed.peerId)
 
-    if (!client && assistant === null) return
+    if (!online && assistant === null) return
 
-    const viewer = client ? describeViewer(client) : { key: executed.peerId, discordId: null, ip: '', displayName: assistant!, avatar: '' }
+    const viewer = online ?? { key: executed.peerId, discordId: null, ip: '', displayName: assistant!, avatar: '' }
     const control = getControl(executed.groupId, executed.controlId)
     const accepted = {
       groupId: executed.groupId,
@@ -250,25 +237,6 @@ export function useWebsocketHost(): {
       })
       // Not an auth problem - don't clear the token. Rust stops retrying against a server it can
       // never satisfy until the app is updated.
-    } else if (data.type === 'update-username') {
-      const client = clientsMap.value[data.from]
-
-      if (client) {
-        if (!client.user) {
-          client.user = {
-            userDefinedDisplayName: data.message.displayName
-          }
-        } else client.user.userDefinedDisplayName = data.message.displayName
-
-        void upsertViewers([describeViewer(client)])
-      }
-    } else if (data.type === 'client-list') {
-      clients.value = data.message
-
-      const viewers = (data.message as Client[]).map(describeViewer)
-
-      onlineClients.value = onlineSources(viewers)
-      void upsertViewers(viewers)
     } else if (data.type === 'ai-credits-update') {
       useAiCredits().applyUpdate(data.message)
     } else if (data.type === 'ai-access-update') {
@@ -300,13 +268,7 @@ export function useWebsocketHost(): {
     status,
     (value) => {
       hostStatus.value = value
-      // Nobody can reach your controls while this socket is down, so nobody is online - this also
-      // stamps everyone's "last seen" (see useClientsDb.ts). The server resends the list on
-      // reconnect.
-      if (value !== 'OPEN') {
-        onlineClients.value = new Map()
-        waitingViewers.value = []
-      }
+      if (value !== 'OPEN') waitingViewers.value = []
     },
     { immediate: true }
   )
@@ -371,7 +333,7 @@ export function useWebsocketHost(): {
   watch(owoState, (state) => sendMessage('owo-value-update', state))
   // The Voice effects controls that are on or cooling down (see voicefx/mod.rs). Sent again when
   // someone joins, so their tiles don't read off while an effect plays.
-  watch([voiceFxControls, () => clients.value.length], ([controls]) => sendMessage('voicefx-value-update', { controls }))
+  watch([voiceFxControls, () => onlineViewers.value.flatMap((viewer) => viewer.peerIds).length], ([controls]) => sendMessage('voicefx-value-update', { controls }))
 
   watch([selectedPrimary, selectedSecondary], () => sendTheme())
 
@@ -379,5 +341,5 @@ export function useWebsocketHost(): {
     if (status.value === 'OPEN') sendMessage('share-settings', settings)
   })
 
-  return { clients, status, sendMessage, open, close }
+  return { status, sendMessage, open, close }
 }

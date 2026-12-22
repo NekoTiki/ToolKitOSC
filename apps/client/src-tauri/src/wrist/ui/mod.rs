@@ -607,6 +607,18 @@ mod tests {
     }
 
     #[test]
+    fn a_viewer_shows_every_place_they_are_on() {
+        use crate::server::viewer::Source;
+        let ctx = context();
+        let mut panel = on_page("Users");
+        let viewer = |sources| crate::wrist::protocol::Viewer { name: "Sam".into(), groups: vec![], signed_in: true, sources, last: None };
+        panel.state.viewers = vec![viewer(vec![Source::Web, Source::App])];
+        assert!(drawn(&ctx, &mut panel, "Website") && find(&ctx, &mut panel, "Website").right() <= find(&ctx, &mut panel, "App").left());
+        panel.state.viewers = vec![viewer(vec![Source::App])];
+        assert!(!drawn(&ctx, &mut panel, "Website"));
+    }
+
+    #[test]
     fn no_tab_reaches_stop() {
         let ctx = context();
         let mut panel = Panel::default();

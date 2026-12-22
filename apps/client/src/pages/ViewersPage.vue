@@ -6,7 +6,6 @@ import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useBannedClientsDb } from '@renderer/composables/useBannedClientsDb'
 import { useBanViewerModal } from '@renderer/composables/useBanViewerModal'
-import type { ViewerSource } from '@renderer/composables/useClientsDb'
 import { useClientsDb } from '@renderer/composables/useClientsDb'
 import { useClientType } from '@renderer/composables/useClientType'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
@@ -18,6 +17,7 @@ import { shareWaiting } from '@renderer/composables/useWebsocketHost'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
 import type { Command } from '@renderer/db/commands.db'
+import type { ViewerSource } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { timeAgo } from '@renderer/utils/time'
 import { countViewerCommands, viewerCommands } from '@renderer/utils/viewers'
@@ -328,7 +328,7 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
 
       <nav
         aria-label="Viewers"
-        class="-mr-1.5 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1.5"
+        class="@container -mr-1.5 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1.5"
       >
         <UButton
           v-if="shareWaiting.length"
@@ -407,18 +407,19 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
                   :title="membership.group.name"
                 />
               </span>
-              <small class="col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted">
+              <small class="col-start-2 flex min-w-0 items-center gap-x-2 text-xs text-muted">
                 <span class="truncate">{{ client.discordId ? 'Discord' : 'Guest' }}<template v-if="section.key !== 'online' && lastSeen(client)"> · last seen {{ lastSeen(client) }}</template></span>
                 <span
                   v-for="source in sourcesOf(client)"
                   :key="source"
                   class="flex shrink-0 items-center gap-1"
+                  :title="SOURCES[source].label"
                 >
                   <UIcon
                     :name="SOURCES[source].icon"
                     class="size-3.5"
                   />
-                  {{ SOURCES[source].label }}
+                  <span class="sr-only @[14rem]:not-sr-only">{{ SOURCES[source].label }}</span>
                 </span>
               </small>
             </RouterLink>
@@ -465,12 +466,13 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
               v-for="source in sourcesOf(selected)"
               :key="source"
               class="flex items-center gap-1 rounded-full bg-(--aurora-well) px-2.5 py-0.5 text-muted"
+              :title="SOURCES[source].label"
             >
               <UIcon
                 :name="SOURCES[source].icon"
                 class="size-3.5"
               />
-              {{ SOURCES[source].label }}
+              <span class="max-lg:sr-only">{{ SOURCES[source].label }}</span>
             </span>
           </div>
         </div>
