@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -15,6 +15,8 @@ const PREFIX: &str = "TKOSC/Remote/";
 const HOLD: Duration = Duration::from_secs(1);
 const ECHO: Duration = Duration::from_millis(500);
 const SNAP_BACK: Duration = Duration::from_millis(700);
+const SETTLE: Duration = Duration::from_secs(3);
+const SHARED: &str = "shared";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Kind {
@@ -32,19 +34,42 @@ pub struct Slot {
     pub index: u32
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Binding {
     pub group_id: String,
-    pub control_id: String
+    pub control_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, rename = "type")]
+    pub control_type: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool
+}
+
+fn one_or_many<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, Vec<Binding>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        One(Binding),
+        Many(Vec<Binding>)
+    }
+    let slots = BTreeMap::<String, Saved>::deserialize(deserializer)?;
+    Ok(slots
+        .into_iter()
+        .map(|(key, saved)| match saved {
+            Saved::One(binding) => (key, vec![binding]),
+            Saved::Many(bindings) => (key, bindings)
+        })
+        .collect())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AvatarBindings {
     #[serde(default)]
     pub folders: BTreeMap<String, String>,
-    #[serde(default)]
-    pub slots: BTreeMap<String, Binding>,
+    #[serde(default, deserialize_with = "one_or_many")]
+    pub slots: BTreeMap<String, Vec<Binding>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>
 }
@@ -55,13 +80,25 @@ pub struct OtherAvatar {
     pub name: Option<String>
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bound {
+    pub group_id: String,
+    pub control_id: String,
+    pub name: String,
+    pub by_name: bool,
+    pub here: bool
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RadialView {
     pub avatar_id: Option<String>,
     pub avatar_name: Option<String>,
     pub slots: Vec<Slot>,
-    pub bindings: AvatarBindings,
+    pub own: bool,
+    pub folders: BTreeMap<String, String>,
+    pub bound: BTreeMap<String, Bound>,
     pub others: Vec<OtherAvatar>
 }
 
@@ -71,7 +108,9 @@ struct Engine {
     touched: HashMap<String, Instant>,
     written: HashMap<String, f64>,
     pressed: HashMap<String, Instant>,
-    fired: HashMap<String, Value>,
+    fired: HashMap<String, (String, Option<Value>)>,
+    recent: Vec<(String, f64, Instant)>,
+    settling: Option<Instant>,
     last: Option<(String, f64, u64)>
 }
 
@@ -118,6 +157,100 @@ fn arg(args: &Map<String, Value>, address: &str) -> Option<Value> {
 
 fn number(value: &Value) -> Option<f64> {
     value.as_f64().or_else(|| value.as_bool().map(|b| if b { 1.0 } else { 0.0 }))
+}
+
+fn migrate(file: &mut BTreeMap<String, AvatarBindings>) {
+    if file.contains_key(SHARED) {
+        return;
+    }
+    let fullest = file.iter().max_by_key(|(_, saved)| saved.slots.len()).map(|(id, _)| id.clone());
+    let mut shared = fullest.and_then(|id| file.remove(&id)).unwrap_or_default();
+    shared.name = None;
+    file.insert(SHARED.to_owned(), shared);
+}
+
+struct Match<'a> {
+    group_id: &'a str,
+    control: &'a Value,
+    by_name: bool
+}
+
+fn each(controls: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    controls.as_array().into_iter().flatten().flat_map(|group| {
+        let group_id = text(group, "id").unwrap_or_default();
+        group.get("controls").and_then(Value::as_array).into_iter().flatten().map(move |control| (group_id, control))
+    })
+}
+
+fn resolve<'a>(kind: Kind, saved: &[Binding], controls: &'a Value) -> Option<Match<'a>> {
+    for binding in saved {
+        if let Some((group_id, control)) = each(controls).find(|(group_id, control)| *group_id == binding.group_id && text(control, "id") == Some(&binding.control_id)) {
+            return (!binding.off).then_some(Match { group_id, control, by_name: false });
+        }
+    }
+    for binding in saved.iter().filter(|binding| !binding.off && !binding.name.is_empty() && !needs_hold(&binding.control_type)) {
+        let name = binding.name.trim().to_lowercase();
+        let mut same = each(controls).filter(|(_, control)| {
+            let control_type = text(control, "type").unwrap_or_default();
+            let fits = if kind == Kind::Button { control_type == binding.control_type } else { accepts(kind, control_type) };
+            fits && text(control, "name").is_some_and(|other| other.trim().to_lowercase() == name)
+        });
+        if let Some((group_id, control)) = same.next() {
+            return same.next().is_none().then_some(Match { group_id, control, by_name: true });
+        }
+    }
+    None
+}
+
+fn binding_to(group_id: &str, control: &Value) -> Binding {
+    let field = |key| text(control, key).unwrap_or_default().to_owned();
+    Binding { group_id: group_id.to_owned(), control_id: field("id"), name: field("name"), control_type: field("type"), off: false }
+}
+
+fn rebind(kind: Kind, saved: &mut Vec<Binding>, controls: &Value, to: Option<(String, String)>) {
+    saved.retain(|binding| find(controls, &binding.group_id, &binding.control_id).is_none());
+    match to {
+        Some((group_id, control_id)) => {
+            let binding = match find(controls, &group_id, &control_id) {
+                Some(control) => binding_to(&group_id, control),
+                None => Binding { group_id, control_id, ..Binding::default() }
+            };
+            saved.insert(0, binding);
+        }
+        None if each(controls).next().is_none() => saved.clear(),
+        None => {
+            if let Some(found) = resolve(kind, saved, controls) {
+                saved.insert(0, Binding { off: true, ..binding_to(found.group_id, found.control) });
+            }
+        }
+    }
+}
+
+fn learn(saved: &mut [Binding], controls: &Value) -> bool {
+    let mut changed = false;
+    for binding in saved {
+        let Some(control) = find(controls, &binding.group_id, &binding.control_id) else {
+            continue;
+        };
+        let now = Binding { off: binding.off, ..binding_to(&binding.group_id, control) };
+        if *binding != now {
+            *binding = now;
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn bound_view(kind: Kind, saved: &[Binding], controls: &Value) -> Option<Bound> {
+    if let Some(found) = resolve(kind, saved, controls) {
+        let Binding { group_id, control_id, name, .. } = binding_to(found.group_id, found.control);
+        return Some(Bound { group_id, control_id, name, by_name: found.by_name, here: true });
+    }
+    if saved.iter().any(|binding| binding.off && find(controls, &binding.group_id, &binding.control_id).is_some()) {
+        return None;
+    }
+    let last = saved.iter().find(|binding| !binding.off)?;
+    Some(Bound { group_id: last.group_id.clone(), control_id: last.control_id.clone(), name: last.name.clone(), by_name: false, here: false })
 }
 
 pub fn command_for(kind: Kind, control: &Value, value: f64) -> Option<Value> {
@@ -189,7 +322,9 @@ fn with<T>(app: &AppHandle, f: impl FnOnce(&mut Engine) -> T) -> T {
     let engine = guard.get_or_insert_with(Engine::default);
     if engine.file.is_none() {
         let read = path(app).and_then(|path| std::fs::read_to_string(path).map_err(|e| e.to_string()));
-        engine.file = Some(read.ok().and_then(|data| serde_json::from_str(&data).ok()).unwrap_or_default());
+        let mut file = read.ok().and_then(|data| serde_json::from_str(&data).ok()).unwrap_or_default();
+        migrate(&mut file);
+        engine.file = Some(file);
     }
     f(engine)
 }
@@ -203,70 +338,192 @@ fn avatar(app: &AppHandle) -> Option<(String, String, Vec<Slot>)> {
     Some((details.id.clone(), details.name.clone(), slots))
 }
 
+fn saved_for(engine: &Engine, avatar_id: &str) -> AvatarBindings {
+    let file = engine.file.as_ref().unwrap();
+    file.get(avatar_id).or_else(|| file.get(SHARED)).cloned().unwrap_or_default()
+}
+
 pub fn view(app: &AppHandle) -> RadialView {
     let current = avatar(app);
-    let (bindings, others) = with(app, |engine| {
+    let (bindings, own, others) = with(app, |engine| {
         let file = engine.file.as_ref().unwrap();
-        let id = current.as_ref().map(|(id, _, _)| id.as_str());
-        let bindings = id.and_then(|id| file.get(id)).cloned().unwrap_or_default();
-        let others = file.iter().filter(|(key, _)| Some(key.as_str()) != id).map(|(key, saved)| OtherAvatar { id: key.clone(), name: saved.name.clone() }).collect();
-        (bindings, others)
+        let id = current.as_ref().map_or("", |(id, _, _)| id.as_str());
+        let others = file.iter().filter(|(key, _)| *key != id && *key != SHARED).map(|(key, saved)| OtherAvatar { id: key.clone(), name: saved.name.clone() }).collect();
+        (saved_for(engine, id), file.contains_key(id), others)
     });
     let (avatar_id, avatar_name, slots) = match current {
         Some((id, name, slots)) => (Some(id), Some(name), slots),
         None => (None, None, Vec::new())
     };
-    RadialView { avatar_id, avatar_name, slots, bindings, others }
+    let shared: HashMap<&String, Value> = bindings.folders.iter().map(|(person, remote)| (person, super::controls(app, remote))).collect();
+    let bound = slots
+        .iter()
+        .filter_map(|slot| {
+            let controls = shared.get(&slot.person.to_string())?;
+            Some((slot.key.clone(), bound_view(slot.kind, bindings.slots.get(&slot.key)?, controls)?))
+        })
+        .collect();
+    RadialView { avatar_id, avatar_name, slots, own, folders: bindings.folders, bound, others }
 }
 
-pub fn save(app: &AppHandle, mut bindings: AvatarBindings) -> Result<(), String> {
-    let (id, name, _) = avatar(app).ok_or("No avatar loaded")?;
-    bindings.name = Some(name);
-    let json = with(app, |engine| {
-        let file = engine.file.as_mut().unwrap();
-        file.insert(id, bindings);
-        engine.written.clear();
-        serde_json::to_string_pretty(file).map_err(|e| e.to_string())
-    })?;
+fn write(app: &AppHandle, file: &BTreeMap<String, AvatarBindings>) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(file).map_err(|e| e.to_string())?;
     let path = path(app)?;
     let tmp_path = path.with_extension("json.tmp");
     std::fs::write(&tmp_path, json).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp_path, &path).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp_path, &path).map_err(|e| e.to_string())
+}
+
+fn edit(app: &AppHandle, change: impl FnOnce(&mut BTreeMap<String, AvatarBindings>, &str, String) -> Result<(), String>) -> Result<(), String> {
+    let (id, name, _) = avatar(app).ok_or("No avatar loaded")?;
+    with(app, |engine| {
+        let mut file = engine.file.clone().unwrap_or_default();
+        change(&mut file, &id, name)?;
+        write(app, &file)?;
+        engine.file = Some(file);
+        engine.written.clear();
+        Ok::<_, String>(())
+    })?;
     let _ = app.emit("remote-radial", view(app));
+    crate::overlay::remotes_changed(app);
     sync_all(app);
     Ok(())
 }
 
-pub fn copy_from(app: &AppHandle, avatar_id: &str) -> Result<(), String> {
-    let from = with(app, |engine| engine.file.as_ref().unwrap().get(avatar_id).cloned()).ok_or("Nothing saved for that avatar")?;
-    save(app, from)
-}
-
-pub fn avatar_changed(app: &AppHandle) {
-    with(app, |engine| {
-        engine.touched.clear();
-        engine.written.clear();
-        engine.pressed.clear();
-        engine.fired.clear();
-        engine.last = None;
-    });
-    let _ = app.emit("remote-radial", view(app));
-    sync_all(app);
-}
-
-fn bound(app: &AppHandle, slot: &Slot) -> Option<(String, Binding)> {
-    let (id, _, _) = avatar(app)?;
-    with(app, |engine| {
-        let bindings = engine.file.as_ref()?.get(&id)?;
-        let remote = bindings.folders.get(&slot.person.to_string())?.clone();
-        Some((remote, bindings.slots.get(&slot.key)?.clone()))
+fn edit_set(app: &AppHandle, change: impl FnOnce(&mut AvatarBindings)) -> Result<(), String> {
+    edit(app, |file, id, _| {
+        let key = if file.contains_key(id) { id } else { SHARED };
+        change(file.entry(key.to_owned()).or_default());
+        Ok(())
     })
 }
 
-fn send(app: &AppHandle, remote: &str, binding: &Binding, control: &Value, mut command: Value) {
-    command["groupId"] = json!(binding.group_id);
-    command["controlId"] = json!(binding.control_id);
-    command["controlName"] = control.get("name").cloned().unwrap_or(Value::Null);
+pub fn copy_from(app: &AppHandle, avatar_id: &str) -> Result<(), String> {
+    edit(app, |file, id, name| {
+        let from = file.get(avatar_id).cloned().ok_or("Nothing saved for that avatar")?;
+        file.insert(id.to_owned(), AvatarBindings { name: Some(name), ..from });
+        Ok(())
+    })
+}
+
+pub fn set_own(app: &AppHandle, own: bool) -> Result<(), String> {
+    edit(app, |file, id, name| {
+        if !own {
+            file.remove(id);
+        } else if !file.contains_key(id) {
+            let shared = file.get(SHARED).cloned().unwrap_or_default();
+            file.insert(id.to_owned(), AvatarBindings { name: Some(name), ..shared });
+        }
+        Ok(())
+    })
+}
+
+pub fn set_person(app: &AppHandle, person: u8, remote: Option<String>) -> Result<(), String> {
+    edit_set(app, |set| {
+        let person = person.to_string();
+        if set.folders.get(&person) == remote.as_ref() {
+            return;
+        }
+        let prefix = format!("P{person}/");
+        set.slots.retain(|key, _| !key.starts_with(&prefix));
+        match remote {
+            Some(remote) => set.folders.insert(person, remote),
+            None => set.folders.remove(&person)
+        };
+    })
+}
+
+fn rename_remote(file: &mut BTreeMap<String, AvatarBindings>, from: &str, to: &str) -> bool {
+    let mut changed = false;
+    for remote in file.values_mut().flat_map(|set| set.folders.values_mut()).filter(|remote| *remote == from) {
+        *remote = to.to_owned();
+        changed = from != to;
+    }
+    changed
+}
+
+pub fn removed(app: &AppHandle, id: &str, next_id: &str) {
+    let saved = with(app, |engine| {
+        let file = engine.file.as_mut().unwrap();
+        if rename_remote(file, id, next_id) { write(app, file) } else { Ok(()) }
+    });
+    if let Err(err) = saved {
+        tracing::error!("Couldn't save the radial bindings: {err}");
+    }
+    let _ = app.emit("remote-radial", view(app));
+    crate::overlay::remotes_changed(app);
+}
+
+pub fn avatar_changed(app: &AppHandle) {
+    let held: Vec<(String, Option<Value>)> = with(app, |engine| {
+        engine.touched.clear();
+        engine.written.clear();
+        engine.recent.clear();
+        engine.pressed.clear();
+        engine.last = None;
+        engine.settling = Some(Instant::now());
+        engine.fired.drain().map(|(_, fired)| fired).collect()
+    });
+    for (remote, release) in held {
+        send(app, &remote, release);
+    }
+    let _ = app.emit("remote-radial", view(app));
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(SETTLE).await;
+        let settled = with(&app, |engine| {
+            let settled = !settling(engine);
+            if settled {
+                engine.written.clear();
+            }
+            settled
+        });
+        if settled {
+            sync_all(&app);
+        }
+    });
+}
+
+fn settling(engine: &Engine) -> bool {
+    engine.settling.is_some_and(|at| at.elapsed() < SETTLE)
+}
+
+pub fn controls_changed(app: &AppHandle, remote: &str) {
+    let controls = super::controls(app, remote);
+    let saved = with(app, |engine| {
+        let file = engine.file.as_mut().unwrap();
+        let mut changed = false;
+        for set in file.values_mut() {
+            for (key, saved) in &mut set.slots {
+                let theirs = parse(&format!("{PREFIX}{key}")).is_some_and(|slot| set.folders.get(&slot.person.to_string()).map(String::as_str) == Some(remote));
+                changed |= theirs && learn(saved, &controls);
+            }
+        }
+        if changed { write(app, file) } else { Ok(()) }
+    });
+    if let Err(err) = saved {
+        tracing::error!("Couldn't save the radial bindings: {err}");
+    }
+    let _ = app.emit("remote-radial", view(app));
+}
+
+fn bound(app: &AppHandle, slot: &Slot) -> Option<(String, Vec<Binding>)> {
+    let (id, _, _) = avatar(app)?;
+    let mut bindings = with(app, |engine| saved_for(engine, &id));
+    Some((bindings.folders.remove(&slot.person.to_string())?, bindings.slots.remove(&slot.key)?))
+}
+
+fn address(found: &Match, mut command: Value) -> Value {
+    command["groupId"] = json!(found.group_id);
+    command["controlId"] = found.control.get("id").cloned().unwrap_or(Value::Null);
+    command["controlName"] = found.control.get("name").cloned().unwrap_or(Value::Null);
+    command
+}
+
+fn send(app: &AppHandle, remote: &str, command: Option<Value>) {
+    let Some(command) = command else {
+        return;
+    };
     if let Err(err) = super::send_command(app, remote, command) {
         tracing::debug!("Radial slot not sent: {err}");
     }
@@ -291,6 +548,9 @@ pub fn on_parameter(app: &AppHandle, msg: &OscMessage) {
         return;
     };
     let echo = with(app, |engine| {
+        if settling(engine) || engine.recent.iter().any(|(key, written, at)| *key == slot.key && at.elapsed() < ECHO && (written - value).abs() < 0.001) {
+            return true;
+        }
         if engine.written.get(&slot.key).is_some_and(|written| (written - value).abs() < 0.001) {
             return true;
         }
@@ -307,42 +567,40 @@ pub fn on_parameter(app: &AppHandle, msg: &OscMessage) {
     if !crate::addons::is_on(app, "remotes") {
         return;
     }
-    let Some((remote, binding)) = bound(app, &slot) else {
-        return;
-    };
-    let Some(control) = super::control(app, &remote, &binding.group_id, &binding.control_id) else {
-        return;
-    };
-    let control_type = text(&control, "type").unwrap_or_default().to_owned();
-
-    if slot.kind != Kind::Button {
-        if let Some(command) = command_for(slot.kind, &control, value) {
-            send(app, &remote, &binding, &control, command);
-        }
-        snap_back(app, remote);
-        return;
-    }
-
-    if value <= 0.5 {
+    if slot.kind == Kind::Button && value <= 0.5 {
         let fired = with(app, |engine| {
             engine.pressed.remove(&slot.key);
             engine.fired.remove(&slot.key)
         });
-        if fired.is_some() {
-            if let Some(release) = release_for(&control) {
-                send(app, &remote, &binding, &control, release);
-            }
+        if let Some((remote, release)) = fired {
+            send(app, &remote, release);
         }
         return;
     }
-
-    let Some(command) = command_for(Kind::Button, &control, value) else {
+    let Some((remote, saved)) = bound(app, &slot) else {
         return;
     };
-    if !needs_hold(&control_type) {
-        send(app, &remote, &binding, &control, command);
+    let Some((controls, _)) = super::room(app, &remote) else {
+        return;
+    };
+    let Some(found) = resolve(slot.kind, &saved, &controls) else {
+        return;
+    };
+    let command = command_for(slot.kind, found.control, value).map(|command| address(&found, command));
+
+    if slot.kind != Kind::Button {
+        send(app, &remote, command);
+        snap_back(app, remote);
         return;
     }
+    if command.is_none() {
+        return;
+    }
+    if !needs_hold(text(found.control, "type").unwrap_or_default()) {
+        send(app, &remote, command);
+        return;
+    }
+    let release = release_for(found.control).map(|release| address(&found, release));
     let pressed_at = Instant::now();
     with(app, |engine| engine.pressed.insert(slot.key.clone(), pressed_at));
     let app = app.clone();
@@ -351,12 +609,12 @@ pub fn on_parameter(app: &AppHandle, msg: &OscMessage) {
         let still = with(&app, |engine| {
             let still = engine.pressed.get(&slot.key) == Some(&pressed_at);
             if still {
-                engine.fired.insert(slot.key.clone(), command.clone());
+                engine.fired.insert(slot.key.clone(), (remote.clone(), release));
             }
             still
         });
         if still {
-            send(&app, &remote, &binding, &control, command);
+            send(&app, &remote, command);
         }
     });
 }
@@ -382,22 +640,19 @@ pub fn sync(app: &AppHandle, remote: &str) {
     let Some((controls, args)) = super::room(app, remote) else {
         return;
     };
-    let bindings = with(app, |engine| engine.file.as_ref().unwrap().get(&avatar_id).cloned());
-    let Some(bindings) = bindings else {
+    let (bindings, settling) = with(app, |engine| (saved_for(engine, &avatar_id), settling(engine)));
+    if settling {
         return;
-    };
+    }
     let state = app.state::<AppState>();
     for slot in slots {
         if slot.kind == Kind::Button || bindings.folders.get(&slot.person.to_string()).map(String::as_str) != Some(remote) {
             continue;
         }
-        let Some(binding) = bindings.slots.get(&slot.key) else {
+        let Some(found) = bindings.slots.get(&slot.key).and_then(|saved| resolve(slot.kind, saved, &controls)) else {
             continue;
         };
-        let Some(control) = find(&controls, &binding.group_id, &binding.control_id) else {
-            continue;
-        };
-        let Some(value) = value_for(slot.kind, control, &args) else {
+        let Some(value) = value_for(slot.kind, found.control, &args) else {
             continue;
         };
         let write = with(app, |engine| {
@@ -407,6 +662,8 @@ pub fn sync(app: &AppHandle, remote: &str) {
                 return false;
             }
             engine.written.insert(slot.key.clone(), value);
+            engine.recent.retain(|(_, _, at)| at.elapsed() < ECHO);
+            engine.recent.push((slot.key.clone(), value, Instant::now()));
             true
         });
         if !write {
@@ -423,13 +680,17 @@ pub fn sync(app: &AppHandle, remote: &str) {
     }
 }
 
-pub fn bind(app: &AppHandle, slot: &str, to: Option<(String, String)>) -> Result<(), String> {
-    let mut bindings = view(app).bindings;
-    match to {
-        Some((group_id, control_id)) => bindings.slots.insert(slot.to_owned(), Binding { group_id, control_id }),
-        None => bindings.slots.remove(slot)
-    };
-    save(app, bindings)
+pub fn bind(app: &AppHandle, key: &str, to: Option<(String, String)>) -> Result<(), String> {
+    let slot = parse(&format!("{PREFIX}{key}")).ok_or("Not a radial slot")?;
+    let folders = view(app).folders;
+    let controls = folders.get(&slot.person.to_string()).map_or(Value::Null, |remote| super::controls(app, remote));
+    edit_set(app, |set| {
+        let saved = set.slots.entry(slot.key.clone()).or_default();
+        rebind(slot.kind, saved, &controls, to);
+        if saved.is_empty() {
+            set.slots.remove(&slot.key);
+        }
+    })
 }
 
 fn kinds_for(control_type: &str) -> Vec<String> {
@@ -446,7 +707,7 @@ pub fn panel(app: &AppHandle) -> crate::wrist::protocol::Remote {
     let folders = people
         .into_iter()
         .map(|person| {
-            let remote = current.bindings.folders.get(&person.to_string()).and_then(|id| remotes.iter().find(|remote| &remote.record.id == id));
+            let remote = current.folders.get(&person.to_string()).and_then(|id| remotes.iter().find(|remote| &remote.record.id == id));
             let online = remote.is_some_and(|remote| remote.status == super::Status::Online);
             let controls = remote.filter(|_| online).map(|remote| remote.controls.clone()).unwrap_or(Value::Null);
             let args = remote.map(|remote| remote.args.clone()).unwrap_or_default();
@@ -455,13 +716,13 @@ pub fn panel(app: &AppHandle) -> crate::wrist::protocol::Remote {
                 .iter()
                 .filter(|slot| slot.person == person)
                 .map(|slot| {
-                    let binding = current.bindings.slots.get(&slot.key);
-                    let control = binding.and_then(|binding| find(&controls, &binding.group_id, &binding.control_id));
+                    let bound = current.bound.get(&slot.key);
+                    let control = bound.filter(|bound| bound.here).and_then(|bound| find(&controls, &bound.group_id, &bound.control_id));
                     RemoteSlot {
                         key: slot.key.clone(),
                         kind: format!("{:?}", slot.kind),
                         index: slot.index,
-                        control: control.and_then(|control| text(control, "name")).map(str::to_owned).or_else(|| binding.map(|_| "Not shared now".to_owned())),
+                        control: control.and_then(|control| text(control, "name")).map(str::to_owned).or_else(|| bound.map(|_| "Not shared now".to_owned())),
                         value: control.and_then(|control| value_for(slot.kind, control, &args)),
                         hold: control.and_then(|control| text(control, "type")).is_some_and(needs_hold)
                     }
@@ -500,14 +761,7 @@ pub fn panel(app: &AppHandle) -> crate::wrist::protocol::Remote {
 }
 
 pub fn find<'a>(controls: &'a Value, group_id: &str, control_id: &str) -> Option<&'a Value> {
-    controls
-        .as_array()?
-        .iter()
-        .find(|group| text(group, "id") == Some(group_id))?
-        .get("controls")?
-        .as_array()?
-        .iter()
-        .find(|control| text(control, "id") == Some(control_id))
+    each(controls).find(|(group, control)| *group == group_id && text(control, "id") == Some(control_id)).map(|(_, control)| control)
 }
 
 #[cfg(test)]
@@ -521,6 +775,18 @@ mod tests {
         assert!(parse("TKOSC/Remote/P1/Dial/1").is_none());
         assert!(parse("TKOSC/Remote/P1/Toggle/1/x").is_none());
         assert!(parse("TKOSC/Panic").is_none());
+    }
+
+    #[test]
+    fn a_removed_remote_keeps_its_folder_and_slots_for_later() {
+        let folders = BTreeMap::from([("1".to_owned(), "old".to_owned()), ("2".to_owned(), "kim".to_owned())]);
+        let slots = BTreeMap::from([("P1/Toggle/1".to_owned(), vec![Binding::default()])]);
+        let mut file = BTreeMap::from([(SHARED.to_owned(), AvatarBindings { folders, slots: slots.clone(), name: None })]);
+        assert!(rename_remote(&mut file, "old", "new"));
+        assert!(!rename_remote(&mut file, "new", "new"));
+        assert_eq!(file[SHARED].folders["1"], "new");
+        assert_eq!(file[SHARED].folders["2"], "kim");
+        assert_eq!(file[SHARED].slots, slots);
     }
 
     #[test]
@@ -555,5 +821,89 @@ mod tests {
         let options = json!({ "type": "enum", "inputAddress": "/e", "options": [{ "value": 4 }, { "value": 9 }] });
         assert_eq!(value_for(Kind::Option, &options, &args), Some(2.0));
         assert_eq!(value_for(Kind::Button, &json!({ "type": "button" }), &args), None);
+    }
+
+    fn control(id: &str, name: &str, control_type: &str) -> Value {
+        json!({ "id": id, "name": name, "type": control_type })
+    }
+
+    fn shared(controls: &[Value]) -> Value {
+        json!([{ "id": "g", "name": "Group", "controls": controls }])
+    }
+
+    fn at(id: &str) -> Option<(String, String)> {
+        Some(("g".into(), id.into()))
+    }
+
+    fn picked(kind: Kind, saved: &[Binding], controls: &Value) -> Option<(String, bool)> {
+        resolve(kind, saved, controls).map(|found| (text(found.control, "id").unwrap().to_owned(), found.by_name))
+    }
+
+    #[test]
+    fn a_slot_remembers_a_control_for_each_of_their_avatars() {
+        let first = shared(&[control("a", "Glasses", "boolean")]);
+        let second = shared(&[control("b", "Hoodie", "boolean"), control("c", "Hat", "boolean")]);
+        let mut saved = Vec::new();
+        rebind(Kind::Toggle, &mut saved, &first, at("a"));
+        assert_eq!(picked(Kind::Toggle, &saved, &second), None);
+        rebind(Kind::Toggle, &mut saved, &second, at("b"));
+        rebind(Kind::Toggle, &mut saved, &second, at("c"));
+        assert_eq!(picked(Kind::Toggle, &saved, &first), Some(("a".into(), false)));
+        assert_eq!(picked(Kind::Toggle, &saved, &second), Some(("c".into(), false)));
+        assert_eq!(saved.len(), 2);
+    }
+
+    #[test]
+    fn an_unbound_avatar_matches_by_name_only_when_its_clear() {
+        let mut saved = Vec::new();
+        rebind(Kind::Toggle, &mut saved, &shared(&[control("a", "Ears", "boolean")]), at("a"));
+        assert_eq!(picked(Kind::Toggle, &saved, &shared(&[control("b", " ears", "boolean-group")])), Some(("b".into(), true)));
+        assert_eq!(picked(Kind::Toggle, &saved, &shared(&[control("b", "Ears", "slider")])), None);
+        assert_eq!(picked(Kind::Toggle, &saved, &shared(&[control("b", "Ears", "boolean"), control("c", "Ears", "boolean")])), None);
+    }
+
+    #[test]
+    fn toys_patterns_and_shocks_never_match_by_name() {
+        for held in ["intiface-toy", "intiface-pattern", "open-shock-shocker"] {
+            let mut saved = Vec::new();
+            rebind(Kind::Button, &mut saved, &shared(&[control("a", "Fun", held)]), at("a"));
+            assert_eq!(picked(Kind::Button, &saved, &shared(&[control("b", "Fun", held)])), None);
+            assert_eq!(picked(Kind::Button, &saved, &shared(&[control("b", "Fun", "button")])), None);
+            let mut saved = Vec::new();
+            rebind(Kind::Button, &mut saved, &shared(&[control("a", "Fun", "button")]), at("a"));
+            assert_eq!(picked(Kind::Button, &saved, &shared(&[control("b", "Fun", held)])), None);
+        }
+    }
+
+    #[test]
+    fn clearing_a_match_sticks_on_that_avatar_only() {
+        let first = shared(&[control("a", "Ears", "boolean")]);
+        let second = shared(&[control("b", "Ears", "boolean")]);
+        let mut saved = Vec::new();
+        rebind(Kind::Toggle, &mut saved, &first, at("a"));
+        rebind(Kind::Toggle, &mut saved, &second, None);
+        assert_eq!(picked(Kind::Toggle, &saved, &second), None);
+        assert_eq!(bound_view(Kind::Toggle, &saved, &second), None);
+        assert_eq!(picked(Kind::Toggle, &saved, &first), Some(("a".into(), false)));
+        rebind(Kind::Toggle, &mut saved, &second, at("b"));
+        assert_eq!(picked(Kind::Toggle, &saved, &second), Some(("b".into(), false)));
+        rebind(Kind::Toggle, &mut saved, &Value::Null, None);
+        assert!(saved.is_empty());
+    }
+
+    #[test]
+    fn bindings_from_one_avatar_become_the_shared_ones() {
+        let old = json!({
+            "avtr_1": { "folders": { "1": "r" }, "slots": { "P1/Toggle/1": { "groupId": "g", "controlId": "a" } }, "name": "One" },
+            "avtr_2": { "folders": { "1": "r" }, "slots": {}, "name": "Two" }
+        });
+        let mut file: BTreeMap<String, AvatarBindings> = serde_json::from_value(old).unwrap();
+        migrate(&mut file);
+        assert_eq!(file.keys().collect::<Vec<_>>(), ["avtr_2", SHARED]);
+        let saved = file.get_mut(SHARED).unwrap().slots.get_mut("P1/Toggle/1").unwrap();
+        assert!(learn(saved, &shared(&[control("a", "Ears", "boolean")])));
+        assert_eq!(picked(Kind::Toggle, saved, &shared(&[control("b", "Ears", "boolean")])), Some(("b".into(), true)));
+        let again: BTreeMap<String, AvatarBindings> = serde_json::from_str(&serde_json::to_string(&file).unwrap()).unwrap();
+        assert_eq!(again, file);
     }
 }

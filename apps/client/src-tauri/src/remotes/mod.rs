@@ -303,6 +303,9 @@ fn on_message(app: &AppHandle, id: &str, generation: u64, text: &str) -> After {
     };
     if outcome.changed {
         emit_one(app, id);
+        if value.get("type").and_then(Value::as_str) == Some("controls-update") {
+            avatar::controls_changed(app, id);
+        }
         avatar::sync(app, id);
     }
     if outcome.forward {
@@ -315,9 +318,8 @@ fn room(app: &AppHandle, id: &str) -> Option<(Value, Map<String, Value>)> {
     with(app, |remotes| remotes.live.get(id).filter(|live| live.status == Some(Status::Online)).map(|live| (live.controls.clone(), live.args.clone())))
 }
 
-fn control(app: &AppHandle, id: &str, group_id: &str, control_id: &str) -> Option<Value> {
-    let (controls, _) = room(app, id)?;
-    avatar::find(&controls, group_id, control_id).cloned()
+fn controls(app: &AppHandle, id: &str) -> Value {
+    with(app, |remotes| remotes.live.get(id).map_or(Value::Null, |live| live.controls.clone()))
 }
 
 pub fn send_command(app: &AppHandle, id: &str, command: Value) -> Result<(), String> {
@@ -360,6 +362,11 @@ pub fn parse_link(input: &str, default_server: Option<&str>) -> Result<(String, 
     Ok((format!("{scheme}://{host}"), code.to_owned()))
 }
 
+fn id_for(server: &str, code: &str) -> String {
+    let server: String = server.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    format!("{server}-{code}")
+}
+
 pub fn add(app: &AppHandle, link: &str) -> Result<View, String> {
     crate::addons::require(app, "remotes")?;
     let default_server = crate::server::url(app);
@@ -368,7 +375,7 @@ pub fn add(app: &AppHandle, link: &str) -> Result<View, String> {
     if let Some(id) = existing {
         return view(app, &id).ok_or_else(|| "Already added".to_owned());
     }
-    let record = Record { id: format!("{:x}", crate::setup::viewers::now_ms() ^ GENERATION.fetch_add(1, Ordering::Relaxed)), server, code, name: None, added_at: crate::setup::viewers::now_ms() };
+    let record = Record { id: id_for(&server, &code), server, code, name: None, added_at: crate::setup::viewers::now_ms() };
     let id = record.id.clone();
     with(app, |remotes| {
         let records = remotes.records.get_or_insert_with(Vec::new);
@@ -382,12 +389,14 @@ pub fn add(app: &AppHandle, link: &str) -> Result<View, String> {
 
 pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
     disconnect(app, id);
-    with(app, |remotes| {
+    let next_id = with(app, |remotes| {
         let records = remotes.records.get_or_insert_with(Vec::new);
+        let next_id = records.iter().find(|record| record.id == id).map(|record| id_for(&record.server, &record.code));
         records.retain(|record| record.id != id);
-        store::save(app, records)
+        store::save(app, records).map(|()| next_id)
     })?;
     emit_list(app);
+    avatar::removed(app, id, next_id.as_deref().unwrap_or(id));
     Ok(())
 }
 
@@ -482,6 +491,12 @@ mod tests {
         for status in [Status::Declined, Status::Rejected, Status::SignedOut, Status::Off] {
             assert_eq!(status.retry_after(), None);
         }
+    }
+
+    #[test]
+    fn the_same_link_always_gets_the_same_id() {
+        assert_eq!(id_for("wss://osc.example.com", "Sam_1"), "wss---osc-example-com-Sam_1");
+        assert_ne!(id_for("wss://osc.example.com", "sam"), id_for("wss://osc.example.com", "kim"));
     }
 
     #[test]

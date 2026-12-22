@@ -2,8 +2,9 @@
 import PageHeader from '@renderer/components/layout/PageHeader.vue'
 import PageLayout from '@renderer/components/layout/PageLayout.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
+import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useRemotes } from '@renderer/composables/useRemotes'
-import type { RadialBindings, RadialKind, RadialSlot, RadialView, Remote } from '@renderer/lib/tauri-bridge'
+import type { RadialBound, RadialKind, RadialSlot, RadialView, Remote } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { SLOT_INK, slotColor } from '@renderer/utils/slotColors'
 import { computed, ref } from 'vue'
@@ -13,6 +14,7 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const { remotes } = useRemotes()
+const { openModal: confirm } = useAreYouSureModal()
 
 const view = ref<RadialView | null>(null)
 const moved = ref<Record<string, number>>({})
@@ -44,8 +46,8 @@ const person = computed(() => {
 
   return people.value.includes(asked) ? asked : (people.value[0] ?? 1)
 })
-const bindings = computed<RadialBindings>(() => view.value?.bindings ?? { folders: {}, slots: {} })
-const remoteOf = (p: number) => remotes.value.find((remote) => remote.id === bindings.value.folders[String(p)]) ?? null
+const folders = computed(() => view.value?.folders ?? {})
+const remoteOf = (p: number) => remotes.value.find((remote) => remote.id === folders.value[String(p)]) ?? null
 const remote = computed(() => remoteOf(person.value))
 const slotsOf = (kind: RadialKind): RadialSlot[] => view.value?.slots.filter((slot) => slot.person === person.value && slot.kind === kind) ?? []
 
@@ -65,47 +67,42 @@ const itemsFor = (kind: RadialKind) => [
 ]
 const controlItems = computed(() => ({ Toggle: itemsFor('Toggle'), Slider: itemsFor('Slider'), Button: itemsFor('Button'), Option: itemsFor('Option') }))
 
+const boundOf = (slot: RadialSlot): RadialBound | null => view.value?.bound[slot.key] ?? null
+
 const boundValue = (slot: RadialSlot): string => {
-  const binding = bindings.value.slots[slot.key]
+  const bound = boundOf(slot)
 
-  return binding ? `${binding.groupId}/${binding.controlId}` : NONE
+  return bound?.here ? `${bound.groupId}/${bound.controlId}` : NONE
 }
 
-const boundName = (slot: RadialSlot): string | null => {
-  const binding = bindings.value.slots[slot.key]
+const noteFor = (slot: RadialSlot): string | null => {
+  const bound = boundOf(slot)
 
-  if (!binding) return null
+  if (!bound) return null
+  if (bound.byName) return 'Matched by name on this avatar'
 
-  const group = remote.value?.controls?.find((g) => g.id === binding.groupId)
-
-  return group?.controls.find((c) => c.id === binding.controlId)?.name ?? 'Saved control (not shared right now)'
+  return bound.here ? null : `${bound.name ? `“${bound.name}”` : 'Its control'} isn't shared right now`
 }
 
-const save = async (next: RadialBindings): Promise<void> => {
+const save = async (saving: Promise<void>): Promise<void> => {
   try {
-    await api.remotesRadialSave(next)
+    await saving
   } catch (error) {
     toast.add({ title: "Couldn't save the bindings", description: String(error), color: 'error' })
   }
 }
 
-const setRemote = (id: string): void => {
-  const folders = { ...bindings.value.folders }
+const setRemote = (id: string): Promise<void> => save(api.remotesRadialPerson(person.value, id === NONE ? null : id))
 
-  if (id !== NONE) folders[String(person.value)] = id
-  else delete folders[String(person.value)]
-  const slots = Object.fromEntries(Object.entries(bindings.value.slots).filter(([key]) => !key.startsWith(`P${person.value}/`)))
+const setSlot = (slot: RadialSlot, value: string): Promise<void> => {
+  const [groupId, controlId] = value === NONE ? [] : value.split('/')
 
-  void save({ folders, slots })
+  return save(api.remotesRadialBind(slot.key, groupId ?? null, controlId ?? null))
 }
 
-const setSlot = (slot: RadialSlot, value: string): void => {
-  const slots = { ...bindings.value.slots }
-  const [groupId, controlId] = value.split('/')
-
-  if (groupId && controlId) slots[slot.key] = { groupId, controlId }
-  else delete slots[slot.key]
-  void save({ folders: bindings.value.folders, slots })
+const setOwn = async (own: boolean): Promise<void> => {
+  if (!own && !(await confirm({ title: 'Use the shared bindings?', message: "This avatar's own bindings are deleted.", confirmText: 'Use shared' }))) return
+  await save(api.remotesRadialOwn(own))
 }
 
 const copyItems = computed(() => (view.value?.others ?? []).map((other) => ({ label: other.name ?? other.id, value: other.id })))
@@ -164,6 +161,13 @@ const shownValue = (slot: RadialSlot): string | null => {
           </span>
         </button>
       </nav>
+      <USwitch
+        v-if="people.length"
+        :model-value="view?.own ?? false"
+        label="Only for this avatar"
+        :description="view?.own ? 'This avatar has its own bindings.' : 'All your avatars share the same bindings.'"
+        @update:model-value="setOwn($event)"
+      />
       <USelectMenu
         v-if="copyItems.length"
         :items="copyItems"
@@ -184,7 +188,7 @@ const shownValue = (slot: RadialSlot): string | null => {
           #actions
         >
           <USelectMenu
-            :model-value="bindings.folders[String(person)] ?? NONE"
+            :model-value="remote?.id ?? NONE"
             :items="remoteItems"
             value-key="value"
             class="w-60"
@@ -264,7 +268,11 @@ const shownValue = (slot: RadialSlot): string | null => {
             <span
               v-else
               class="truncate text-[13px]"
-            >{{ boundName(slot) ?? 'Not bound' }}</span>
+            >{{ boundOf(slot)?.name || (boundOf(slot) ? 'Saved control' : 'Not bound') }}</span>
+            <span
+              v-if="remote?.controls && noteFor(slot)"
+              class="text-xs wrap-anywhere text-muted"
+            >{{ noteFor(slot) }}</span>
           </div>
           <p
             v-if="!slotsOf(column.kind).length"
