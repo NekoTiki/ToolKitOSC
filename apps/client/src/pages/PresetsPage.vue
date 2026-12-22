@@ -392,7 +392,8 @@ onBeforeRouteLeave(async (to) => {
                 >
                   <UIcon
                     :name="item.icon || 'i-lucide-layers'"
-                    class="size-4.5 group-hover:invisible group-has-focus-visible:invisible"
+                    class="size-4.5"
+                    :class="{ 'group-hover:invisible group-has-focus-visible:invisible': !reordering }"
                   />
                   <!-- Shown on hover (or keyboard focus): applies the preset without opening it. -->
                   <UButton
