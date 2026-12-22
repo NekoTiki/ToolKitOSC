@@ -15,6 +15,7 @@ import { openshockApi } from './tauri/openshock'
 import { oscApi } from './tauri/osc'
 import { overlayApi } from './tauri/overlay'
 import { owoApi } from './tauri/owo'
+import { remotesApi } from './tauri/remotes'
 import { serverApi } from './tauri/server'
 import { setupApi } from './tauri/setup'
 import { toysApi } from './tauri/toys'
@@ -33,6 +34,7 @@ export type * from './tauri/openshock'
 export type * from './tauri/osc'
 export type * from './tauri/overlay'
 export type * from './tauri/owo'
+export type * from './tauri/remotes'
 export type * from './tauri/server'
 export type * from './tauri/setup'
 export type * from './tauri/toys'
@@ -56,7 +58,8 @@ export const api = {
   ...owoApi,
   ...overlayApi,
   ...mcpApi,
-  ...voicefxApi
+  ...voicefxApi,
+  ...remotesApi
 }
 
 export type TauriApiType = typeof api

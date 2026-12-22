@@ -18,6 +18,7 @@ mod owo;
 mod overlay;
 mod osc;
 mod presets;
+mod remotes;
 mod secrets;
 mod server;
 mod setup;
@@ -277,6 +278,11 @@ pub fn run() {
             overlay::commands::overlay_status,
             // AI assistants
             mcp::commands::mcp_settings,
+            remotes::commands::remotes_list,
+            remotes::commands::remotes_add,
+            remotes::commands::remotes_remove,
+            remotes::commands::remotes_reconnect,
+            remotes::commands::remotes_command,
             mcp::commands::mcp_save,
             mcp::commands::mcp_key,
             mcp::commands::mcp_new_key,
