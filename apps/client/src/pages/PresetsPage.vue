@@ -1,3 +1,7 @@
+<script lang="ts">
+const reordering = ref(false)
+</script>
+
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import IconSelectMenu from '@renderer/components/IconSelectMenu.vue'
@@ -38,7 +42,7 @@ const listed = computed<Preset[]>({
   get: () => (originalState.value ? [originalState.value, ...presets.value] : presets.value),
   set: (list) => setPresets(list.filter((item) => item.id !== ORIGINAL_STATE_ID))
 })
-const reordering = ref(false)
+const belowOriginal = (event: { related: HTMLElement }): boolean => event.related.dataset.presetId !== ORIGINAL_STATE_ID
 const preset = computed(() => (presetId.value ? getPreset(presetId.value) : undefined))
 
 // /presets alone opens the first preset, if any.
@@ -319,10 +323,12 @@ const pickPreset = (event: MouseEvent): void => {
   menuPreset.value = listed.value.find((item) => item.id === id)
 }
 
-onBeforeRouteLeave(async () => {
-  if (saved.value || !dirty.value) return true
+onBeforeRouteLeave(async (to) => {
+  const leave = saved.value || !dirty.value || (await confirm({ title: 'Discard changes?', message: 'Your changes to this preset will be lost.', confirmText: 'Discard' }))
 
-  return confirm({ title: 'Discard changes?', message: 'Your changes to this preset will be lost.', confirmText: 'Discard' })
+  if (leave && !to.path.startsWith('/presets')) reordering.value = false
+
+  return leave
 })
 </script>
 
@@ -363,6 +369,7 @@ onBeforeRouteLeave(async () => {
               v-model="listed"
               handle=".preset-handle"
               :disabled="!reordering"
+              :on-move="belowOriginal"
               :animation="200"
               :force-fallback="true"
               class="flex flex-col gap-1.5"
