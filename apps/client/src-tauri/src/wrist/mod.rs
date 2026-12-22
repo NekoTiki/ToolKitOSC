@@ -37,6 +37,7 @@ const BATTERIES_EVERY: Duration = Duration::from_secs(10);
 const FRAME: Duration = Duration::from_millis(16);
 /// The fade from fully shown to hidden spans this many degrees past `show_within_deg`.
 const FADE_DEG: f32 = 15.0;
+const FROM_ABOVE_DEG: f32 = 75.0;
 /// Fully faded for this long before it's hidden, so a glance away doesn't flicker it.
 const HIDE_AFTER: Duration = Duration::from_millis(400);
 /// Presses count only once it's been at least half shown (`LET_GO_FADE`) this long.
@@ -672,8 +673,9 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         let fade = if floating.is_some() {
             1.0
         } else {
-            let angle = look_angle(&panel_world, position(&hmd.device_to_absolute));
-            let show = settings.show_within_deg.clamp(10.0, 80.0);
+            let eyes = position(&hmd.device_to_absolute);
+            let angle = look_angle(&panel_world, eyes);
+            let show = geometry::show_within(&panel_world, eyes, settings.show_within_deg.clamp(10.0, 80.0), FROM_ABOVE_DEG);
             (1.0 - (angle - show) / FADE_DEG).clamp(0.0, 1.0)
         };
         if fade > 0.0 {

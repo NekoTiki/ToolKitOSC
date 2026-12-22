@@ -1,6 +1,7 @@
 use std::f32::consts::TAU;
 
-use egui::{Align2, Color32, Pos2, Rect, Shape, Stroke, Ui, Vec2};
+use egui::epaint::Mesh;
+use egui::{Align2, Color32, Pos2, Rect, Rounding, Shape, Stroke, Ui, Vec2};
 
 use super::Page;
 use crate::wrist::protocol::{RemoteFolder, RemoteSlot, State, ToApp};
@@ -10,6 +11,8 @@ use crate::wrist::ui::Cx;
 
 const KINDS: [&str; 4] = ["Toggle", "Slider", "Button", "Option"];
 const LIT_FOR_MS: u64 = 8_000;
+const ROW_GAP: f32 = 4.0;
+const ROW_ROUND: f32 = 12.0;
 
 #[derive(Default)]
 pub struct Remote {
@@ -18,7 +21,6 @@ pub struct Remote {
     rebinding: Option<String>,
     followed: Option<u64>,
     people: Scroll,
-    kinds: Scroll,
     list: Scroll
 }
 
@@ -86,39 +88,109 @@ impl Remote {
         }
     }
 
-    fn wheel(&mut self, ui: &mut Ui, cx: &mut Cx, rect: Rect, slots: &[&RemoteSlot], lit: Option<&str>) {
-        let painter = ui.painter();
-        let center = rect.center();
-        let radius = rect.height().min(rect.width()) / 2.0 - 4.0;
-        let theme = cx.theme;
-        painter.circle_filled(center, radius, theme.well);
-        let count = slots.len().max(1);
-        let step = TAU / count as f32;
+    fn bindings(&mut self, ui: &mut Ui, cx: &mut Cx, slots: &[&RemoteSlot], lit: Option<&str>) {
+        let area = widgets::take(ui, ui.available_width(), ui.available_height());
+        let wheel = Wheel::new(Rect::from_min_size(area.min, Vec2::splat(area.height())), slots.len());
+        let list = area.with_min_x(area.left() + area.height() + 14.0);
+        let height = ((list.height() + ROW_GAP) / slots.len() as f32 - ROW_GAP).min(LINE_HEIGHT);
+        let row = |i: usize| Rect::from_min_size(list.min + Vec2::new(0.0, i as f32 * (height + ROW_GAP)), Vec2::new(list.width(), height));
+        let pointed = cx.pointer().and_then(|pos| (0..slots.len()).find(|i| wheel.contains(*i, pos) || row(*i).contains(pos)));
+
+        ui.painter().circle_filled(wheel.center, wheel.radius, cx.theme.well);
         for (i, slot) in slots.iter().enumerate() {
-            let start = -TAU / 4.0 + step * i as f32 - step / 2.0;
+            let color = slot_color(slot.index);
             let on = lit == Some(slot.key.as_str());
-            if on {
-                let mut points = vec![center];
-                points.extend((0..=16).map(|n| center + Vec2::angled(start + step * n as f32 / 16.0) * radius));
-                painter.add(Shape::convex_polygon(points, slot_color(slot.index).gamma_multiply(0.45), Stroke::NONE));
+            let fill = match (on, pointed == Some(i)) {
+                (true, _) => color.gamma_multiply(0.45),
+                (false, true) => cx.theme.raised.gamma_multiply(1.8),
+                (false, false) => Color32::TRANSPARENT
+            };
+            wheel.fill(ui, i, fill);
+            if slots.len() > 1 {
+                let edge = Vec2::angled(wheel.start(i));
+                ui.painter().line_segment([wheel.center + edge * wheel.hub(), wheel.center + edge * wheel.radius], Stroke::new(1.5_f32, cx.theme.line));
             }
-            if count > 1 {
-                painter.line_segment([center + Vec2::angled(start) * radius * 0.28, center + Vec2::angled(start) * radius], Stroke::new(1.5_f32, theme.line));
-            }
-            let at = center + Vec2::angled(start + step / 2.0) * radius * 0.64;
-            let badge = at - Vec2::new(0.0, 9.0);
-            painter.circle_filled(badge, 11.0, slot_color(slot.index));
-            widgets::bold(ui, badge, Align2::CENTER_CENTER, &slot.index.to_string(), SMALL, SLOT_INK, 60.0);
-            let name = slot.control.as_deref().unwrap_or("—");
-            widgets::text(ui, at + Vec2::new(0.0, 12.0), Align2::CENTER_CENTER, name, SMALL, theme.muted, (radius * 0.9).min(96.0));
-            let hit = Rect::from_center_size(at, Vec2::new(70.0, 44.0));
-            cx.mark(&slot.key, hit);
-            if cx.clicked(hit) {
+            let at = wheel.middle(i);
+            let value = shown_value(slot);
+            let badge = if value.is_empty() { at } else { at - Vec2::new(0.0, 10.0) };
+            ui.painter().circle_filled(badge, 14.0, color);
+            widgets::bold(ui, badge, Align2::CENTER_CENTER, &slot.index.to_string(), TEXT, SLOT_INK, 28.0);
+            widgets::text(ui, at + Vec2::new(0.0, 15.0), Align2::CENTER_CENTER, &value, SMALL, cx.theme.fg, 48.0);
+            cx.mark(&slot.key, Rect::from_center_size(at, Vec2::splat(2.0)));
+
+            let rect = row(i);
+            let bound = slot.control.is_some();
+            ui.painter().rect_filled(rect, Rounding::same(ROW_ROUND), if fill == Color32::TRANSPARENT { cx.theme.well } else { fill });
+            ui.painter().circle_filled(rect.left_center() + Vec2::new(17.0, 0.0), 10.0, color);
+            widgets::bold(ui, rect.left_center() + Vec2::new(17.0, 0.0), Align2::CENTER_CENTER, &slot.index.to_string(), SMALL, SLOT_INK, 20.0);
+            widgets::two_line_text(ui, rect.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, slot.control.as_deref().unwrap_or("Not bound"), SMALL, if bound { cx.theme.fg } else { cx.theme.muted }, rect.width() - 42.0);
+            cx.mark(&format!("row {}", slot.key), rect);
+
+            if cx.clicked_shape(&wheel.outline(i), |pos| wheel.contains(i, pos)) || cx.clicked(rect) {
                 self.rebinding = Some(slot.key.clone());
             }
         }
-        painter.circle_filled(center, radius * 0.24, theme.raised);
-        widgets::icon(ui, center, icon::CONTROLLER, 22.0, theme.muted);
+        widgets::icon(ui, wheel.center, icon::CONTROLLER, 22.0, cx.theme.muted);
+    }
+}
+
+struct Wheel {
+    center: Pos2,
+    radius: f32,
+    count: usize
+}
+
+impl Wheel {
+    fn new(rect: Rect, count: usize) -> Self {
+        Self { center: rect.center(), radius: rect.width() / 2.0 - 2.0, count }
+    }
+
+    fn hub(&self) -> f32 {
+        self.radius * 0.26
+    }
+
+    fn step(&self) -> f32 {
+        TAU / self.count as f32
+    }
+
+    fn start(&self, i: usize) -> f32 {
+        -TAU / 4.0 + self.step() * (i as f32 - 0.5)
+    }
+
+    fn middle(&self, i: usize) -> Pos2 {
+        self.center + Vec2::angled(self.start(i) + self.step() / 2.0) * self.radius * 0.66
+    }
+
+    fn contains(&self, i: usize, pos: Pos2) -> bool {
+        let from = pos - self.center;
+        let at = (from.angle() - self.start(i)).rem_euclid(TAU);
+        (self.hub()..=self.radius).contains(&from.length()) && at < self.step()
+    }
+
+    fn arc(&self, i: usize, radius: f32) -> impl DoubleEndedIterator<Item = Pos2> + '_ {
+        let steps = (64 / self.count).max(8);
+        (0..=steps).map(move |n| self.center + Vec2::angled(self.start(i) + self.step() * n as f32 / steps as f32) * radius)
+    }
+
+    fn outline(&self, i: usize) -> Vec<Pos2> {
+        self.arc(i, self.radius).chain(self.arc(i, self.hub()).rev()).collect()
+    }
+
+    fn fill(&self, ui: &Ui, i: usize, color: Color32) {
+        if color == Color32::TRANSPARENT {
+            return;
+        }
+        let mut mesh = Mesh::default();
+        for (outer, inner) in self.arc(i, self.radius).zip(self.arc(i, self.hub())) {
+            let n = mesh.vertices.len() as u32;
+            mesh.colored_vertex(outer, color);
+            mesh.colored_vertex(inner, color);
+            if n > 0 {
+                mesh.add_triangle(n - 2, n - 1, n);
+                mesh.add_triangle(n - 1, n, n + 1);
+            }
+        }
+        ui.painter().add(Shape::mesh(mesh));
     }
 }
 
@@ -149,52 +221,26 @@ impl Page for Remote {
         if let Some(key) = self.rebinding.clone() {
             return self.rebind(ui, cx, folder, &key);
         }
-        widgets::header(ui, cx, "Remote", &format!("{} · {}", folder.who.as_deref().unwrap_or("Nobody"), folder.status), |_, _| {});
+        widgets::header(ui, cx, "Remote", &format!("{} · {}", folder.who.as_deref().unwrap_or("Nobody"), folder.status), |ui, cx| {
+            for (i, kind) in KINDS.iter().enumerate().rev() {
+                let label = format!("{kind}s");
+                if widgets::tab(ui, cx, &label, i == self.kind) {
+                    self.kind = i;
+                }
+            }
+        });
 
         let names: Vec<String> = remote.folders.iter().map(|f| format!("P{} {}", f.person, f.who.as_deref().unwrap_or(""))).collect();
         let chips: Vec<(&str, bool)> = names.iter().zip(&remote.folders).map(|(name, f)| (name.trim(), f.person == person)).collect();
         if let Some(i) = widgets::scroll_row(ui, cx, &mut self.people, &chips) {
             self.person = Some(remote.folders[i].person);
         }
-        let counts: Vec<String> = KINDS.iter().map(|kind| format!("{kind}s {}", folder.slots.iter().filter(|slot| slot.kind == *kind).count())).collect();
-        let kind_chips: Vec<(&str, bool)> = counts.iter().enumerate().map(|(i, label)| (label.as_str(), i == self.kind)).collect();
-        if let Some(i) = widgets::scroll_row(ui, cx, &mut self.kinds, &kind_chips) {
-            self.kind = i;
-        }
-
         let slots: Vec<&RemoteSlot> = folder.slots.iter().filter(|slot| slot.kind == KINDS[self.kind]).collect();
         let lit = remote.last.as_ref().filter(|last| now_ms().saturating_sub(last.at) < LIT_FOR_MS).map(|last| last.key.as_str());
-        let area = widgets::take(ui, ui.available_width(), ui.available_height());
-        let wheel = Rect::from_min_size(area.min, Vec2::splat(area.height()));
         if slots.is_empty() {
-            widgets::text(ui, area.left_center(), Align2::LEFT_CENTER, &format!("No {} slots for P{person}", KINDS[self.kind].to_lowercase()), TEXT, cx.theme.muted, area.width());
-            return;
+            return widgets::empty(ui, cx, &format!("No {} slots for P{person}", KINDS[self.kind].to_lowercase()));
         }
-        self.wheel(ui, cx, wheel, &slots, lit);
-
-        let side = Rect::from_min_max(Pos2::new(wheel.right() + 16.0, area.top()), area.max);
-        let mut y = side.top() + 6.0;
-        let line = |ui: &Ui, y: &mut f32, label: &str, size: f32, color: Color32| {
-            widgets::text(ui, Pos2::new(side.left(), *y), Align2::LEFT_TOP, label, size, color, side.width());
-            *y += size + 8.0;
-        };
-        match lit.and_then(|key| folder.slots.iter().find(|slot| slot.key == key)) {
-            Some(slot) => {
-                line(ui, &mut y, "Last slot", SMALL, cx.theme.muted);
-                line(ui, &mut y, &format!("{} {} → {}", slot.kind, slot.index, slot.control.as_deref().unwrap_or("not bound")), TEXT, slot_color(slot.index));
-                let value = shown_value(slot);
-                if !value.is_empty() {
-                    line(ui, &mut y, &value, TEXT, cx.theme.primary);
-                }
-            }
-            None => {
-                line(ui, &mut y, "Touch a slot in your radial to see it here,", SMALL, cx.theme.muted);
-                line(ui, &mut y, "or tap a wedge to bind it.", SMALL, cx.theme.muted);
-            }
-        }
-        if !folder.online {
-            line(ui, &mut y, "Not connected: binding waits until they're online.", SMALL, cx.theme.hot);
-        }
+        self.bindings(ui, cx, &slots, lit);
     }
 }
 
@@ -204,6 +250,20 @@ mod tests {
 
     fn slot(kind: &str, value: Option<f64>) -> RemoteSlot {
         RemoteSlot { key: "P1/x/1".into(), kind: kind.into(), index: 1, control: None, value, hold: false }
+    }
+
+    #[test]
+    fn each_point_of_the_wheel_is_on_one_slice() {
+        for count in [1, 4, 8] {
+            let wheel = Wheel::new(Rect::from_min_size(Pos2::ZERO, Vec2::splat(300.0)), count);
+            for i in 0..count {
+                assert_eq!((0..count).filter(|j| wheel.contains(*j, wheel.middle(i))).collect::<Vec<_>>(), [i]);
+            }
+            assert!((0..count).all(|i| !wheel.contains(i, wheel.center) && !wheel.contains(i, Pos2::ZERO)));
+        }
+        let wheel = Wheel::new(Rect::from_min_size(Pos2::ZERO, Vec2::splat(300.0)), 8);
+        assert!(wheel.middle(0).y < wheel.center.y && (wheel.middle(0).x - wheel.center.x).abs() < 0.01, "slot 1 is at the top");
+        assert!(wheel.middle(2).x > wheel.center.x, "then clockwise");
     }
 
     #[test]

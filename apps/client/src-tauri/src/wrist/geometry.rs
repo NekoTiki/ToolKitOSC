@@ -178,6 +178,12 @@ pub fn look_angle(panel: &Matrix34, eyes: Vec3) -> f32 {
     cos.clamp(-1.0, 1.0).acos().to_degrees()
 }
 
+pub fn show_within(panel: &Matrix34, eyes: Vec3, show: f32, from_above: f32) -> f32 {
+    let [x, y, _] = into(panel, eyes);
+    let up = (y / x.hypot(y).max(1e-6)).max(0.0);
+    show + (from_above - show).max(0.0) * up * up
+}
+
 /// Where a ray from `origin` along `dir` meets the panel's face, as panel-space x and y, and how
 /// far it went. None when it points away or comes from behind.
 pub fn ray_hit(panel: &Matrix34, origin: Vec3, dir: Vec3) -> Option<([f32; 2], f32)> {
@@ -256,6 +262,17 @@ mod tests {
         assert!(look_angle(&IDENTITY, [0.0, 0.0, 0.5]) < 0.01);
         assert!((look_angle(&IDENTITY, [0.5, 0.0, 0.5]) - 45.0).abs() < 0.01);
         assert!(look_angle(&IDENTITY, [0.0, 0.0, -0.5]) > 179.0);
+    }
+
+    #[test]
+    fn it_stays_longer_seen_from_above_only() {
+        let limit = |x, y| show_within(&IDENTITY, [x, y, 0.2], 35.0, 75.0);
+        assert!((limit(0.0, 0.5) - 75.0).abs() < 1e-3);
+        assert_eq!(limit(0.0, -0.5), 35.0);
+        assert_eq!(limit(0.5, 0.0), 35.0);
+        assert!((limit(0.5, 0.5) - 55.0).abs() < 1e-3);
+        assert_eq!(limit(0.0, 0.0), 35.0);
+        assert_eq!(show_within(&IDENTITY, [0.0, 0.5, 0.2], 80.0, 75.0), 80.0);
     }
 
     #[test]
