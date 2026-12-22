@@ -213,7 +213,7 @@ mod tests {
     use super::*;
 
     fn slot(kind: &str, value: Option<f64>) -> RemoteSlot {
-        RemoteSlot { key: "P1/x/1".into(), kind: kind.into(), index: 1, control: None, value }
+        RemoteSlot { key: "P1/x/1".into(), kind: kind.into(), index: 1, control: None, value, hold: false }
     }
 
     #[test]

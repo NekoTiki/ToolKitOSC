@@ -463,7 +463,8 @@ pub fn panel(app: &AppHandle) -> crate::wrist::protocol::Remote {
                         kind: format!("{:?}", slot.kind),
                         index: slot.index,
                         control: control.and_then(|control| text(control, "name")).map(str::to_owned).or_else(|| binding.map(|_| "Not shared now".to_owned())),
-                        value: control.and_then(|control| value_for(slot.kind, control, &args))
+                        value: control.and_then(|control| value_for(slot.kind, control, &args)),
+                        hold: control.and_then(|control| text(control, "type")).is_some_and(needs_hold)
                     }
                 })
                 .collect();

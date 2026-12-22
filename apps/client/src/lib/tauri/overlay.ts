@@ -49,6 +49,9 @@ export interface OverlayHud {
   leash: boolean
   warnings: boolean
   location: boolean
+  radialHelper: boolean
+  remotes: boolean
+  controlledBy: boolean
 }
 
 export interface OverlaySettings {

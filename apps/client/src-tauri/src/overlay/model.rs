@@ -120,7 +120,10 @@ pub struct HudSettings {
     pub toys: bool,
     pub leash: bool,
     pub warnings: bool,
-    pub location: bool
+    pub location: bool,
+    pub radial_helper: bool,
+    pub remotes: bool,
+    pub controlled_by: bool
 }
 
 impl Default for HudSettings {
@@ -141,7 +144,10 @@ impl Default for HudSettings {
             toys: false,
             leash: false,
             warnings: true,
-            location: false
+            location: false,
+            radial_helper: true,
+            remotes: false,
+            controlled_by: true
         }
     }
 }

@@ -7,11 +7,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Rounding, Sense, Stroke, Ui, UiBuilder, Vec2};
 
-use super::theme::{icon, Theme, BOLD, TILE_ROUND};
+use super::theme::{icon, slot_color, Theme, BOLD, TILE_ROUND};
 use super::{widgets, Cx, Touch};
 use crate::addons::State as Status;
 use crate::overlay::model::Corner;
-use crate::wrist::protocol::{Entry, Location, State, ToApp, ToyRow};
+use crate::wrist::protocol::{Entry, Location, RemoteFolder, RemoteLast, RemoteSlot, State, ToApp, ToyRow};
 
 /// The HUD's layout size in points, enough for everything at once. The cards take what they need
 /// of it, from its corner; the rest stays clear.
@@ -34,6 +34,9 @@ const EASE_PER_SECOND: f64 = 14.0;
 const SETTLED: f64 = 0.002;
 const NAME_WIDTH: f32 = 160.0;
 const MAX_WARNINGS: usize = 2;
+const RADIAL_FOR: Duration = Duration::from_secs(8);
+const HOLD: Duration = Duration::from_secs(1);
+const MAX_REMOTE_LINES: usize = 2;
 
 #[derive(Default)]
 pub struct Hud {
@@ -105,6 +108,20 @@ impl Hud {
                 rows.push((ROW, 1.0 - fading.as_secs_f32() / FADE.as_secs_f32(), Row::Last(entry, left.max(0.0))));
             }
         }
+        if let Some(last) = state.remote.last.as_ref().filter(|_| hud.radial_helper) {
+            let age = Duration::from_millis(now_ms().saturating_sub(last.at));
+            let found = state.remote.folders.iter().find_map(|folder| folder.slots.iter().find(|slot| slot.key == last.key).map(|slot| (folder, slot)));
+            if let (true, Some((folder, slot))) = (age < RADIAL_FOR, found) {
+                rows.push((ROW, 1.0, Row::Radial(folder, slot, last)));
+            }
+        }
+        if hud.remotes {
+            let away = state.remote.folders.iter().filter(|folder| folder.who.is_some() && !folder.online);
+            rows.extend(away.take(MAX_REMOTE_LINES).map(|folder| (ROW, 1.0, Row::RemoteAway(folder))));
+        }
+        if hud.controlled_by {
+            rows.extend(state.remote.asking.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(&ask.name))));
+        }
         if hud.leash && state.leash.is_some() {
             rows.push((ROW, 1.0, Row::Leash));
         }
@@ -136,7 +153,10 @@ enum Row<'a> {
     Leash,
     Toys(&'a [ToyRow]),
     /// An add-on's name and status, and whether it's an error.
-    Warning(&'a str, &'a str, bool)
+    Warning(&'a str, &'a str, bool),
+    Radial(&'a RemoteFolder, &'a RemoteSlot, &'a RemoteLast),
+    RemoteAway(&'a RemoteFolder),
+    Asking(&'a str)
 }
 
 impl Row<'_> {
@@ -194,6 +214,42 @@ impl Row<'_> {
                     toy_ring(ui, cx, toy);
                 }
             }
+            Row::Radial(folder, slot, last) => {
+                let disc = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover()).0;
+                let siblings: Vec<&RemoteSlot> = folder.slots.iter().filter(|other| other.kind == slot.kind).collect();
+                let at = siblings.iter().position(|other| other.key == slot.key).unwrap_or(0);
+                mini_wheel(ui, theme, disc, siblings.len(), at, slot_color(slot.index));
+                label(ui, &format!("P{}", folder.person), TEXT, slot_color(folder.person.into()), true, 30.0);
+                label(ui, &format!("{} {}", slot.kind, slot.index), TEXT, slot_color(slot.index), true, 90.0);
+                match &slot.control {
+                    Some(control) => label(ui, control, TEXT, theme.fg, false, 130.0),
+                    None => label(ui, "not bound", TEXT, theme.hot, false, 90.0)
+                }
+                let pressed = slot.kind == "Button" && last.value > 0.5;
+                if pressed && slot.hold {
+                    let held = Duration::from_millis(now_ms().saturating_sub(last.at)).as_secs_f64() / HOLD.as_secs_f64();
+                    cx.again |= held < 1.0;
+                    let rect = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover()).0;
+                    widgets::arc(ui, cx, rect.center(), 9.0, 3.0, held.min(1.0), if held >= 1.0 { theme.ok } else { theme.secondary });
+                } else {
+                    let value = super::pages::shown_value(slot);
+                    if !value.is_empty() {
+                        label(ui, &value, SMALL, theme.primary, true, 60.0);
+                    }
+                }
+            }
+            Row::RemoteAway(folder) => {
+                let rect = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover()).0;
+                ui.painter().circle_filled(rect.center(), 4.5, theme.hot);
+                label(ui, &format!("P{} {}", folder.person, folder.who.as_deref().unwrap_or("")), TEXT, theme.fg, true, 130.0);
+                label(ui, &folder.status, SMALL, theme.muted, false, 150.0);
+            }
+            Row::Asking(name) => {
+                let disc = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover()).0;
+                widgets::initial(ui, disc.center(), 13.0, name);
+                who_did(ui, theme, name, "asks to control you", 190.0);
+                label(ui, "Let in on your wrist", SMALL, theme.muted, false, 120.0);
+            }
             Row::Warning(name, status, error) => {
                 let rect = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover()).0;
                 let color = if *error { theme.stop } else { theme.hot };
@@ -225,6 +281,19 @@ fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, right: bool, alpha: f32
     let mut inner = line(ui, rect.shrink2(PAD), UiBuilder::new());
     widgets::pane(&inner, cx.theme, rect, TILE_ROUND);
     add(&mut inner, cx);
+}
+
+fn mini_wheel(ui: &Ui, theme: &Theme, rect: Rect, count: usize, at: usize, lit: Color32) {
+    use std::f32::consts::TAU;
+    let center = rect.center();
+    let radius = rect.width() / 2.0;
+    ui.painter().circle_filled(center, radius, theme.well);
+    let step = TAU / count.max(1) as f32;
+    let start = -TAU / 4.0 + step * at as f32 - step / 2.0;
+    let mut points = vec![center];
+    points.extend((0..=8u8).map(|n| center + Vec2::angled(start + step * f32::from(n) / 8.0) * radius));
+    ui.painter().add(egui::Shape::convex_polygon(points, lit, Stroke::NONE));
+    ui.painter().circle_filled(center, radius * 0.3, theme.raised);
 }
 
 /// One line of text, as wide as it is (at most `max`), in the row's layout.
@@ -358,6 +427,42 @@ mod tests {
         let bounds = draw(&mut hud).iter().fold(Rect::NOTHING, |all, rect| all.union(*rect));
         assert!(bounds.right() > HUD_SIZE.x - 2.0 && bounds.top() < 2.0, "{bounds:?}");
         assert!(bounds.height() > ROW * 2.0, "{bounds:?}");
+    }
+
+    #[test]
+    fn the_radial_helper_only_redraws_while_a_hold_fills() {
+        use crate::wrist::protocol::Remote;
+        let again = |kind: &str, value: f64, hold: bool, age: u64| {
+            let mut hud = Hud::default();
+            hud.state.hud = crate::overlay::model::HudSettings { last_action: false, ..Default::default() };
+            let slot = RemoteSlot { key: "P1/x/3".into(), kind: kind.into(), index: 3, control: Some("Lush".into()), value: None, hold };
+            let folder = RemoteFolder { person: 1, who: None, status: String::new(), online: true, slots: vec![slot], choices: vec![] };
+            hud.state.remote = Remote { folders: vec![folder], last: Some(RemoteLast { key: "P1/x/3".into(), value, at: now_ms() - age }), asking: vec![] };
+            let mut again = true;
+            let _ = super::super::context().run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, HUD_SIZE)), ..Default::default() }, |ctx| again = hud.show(ctx).1);
+            again
+        };
+        assert!(!again("Toggle", 1.0, false, 100));
+        assert!(again("Button", 1.0, true, 100));
+        assert!(!again("Button", 1.0, true, 1_500));
+        assert!(!again("Button", 0.0, true, 100));
+    }
+
+    #[test]
+    fn the_radial_helper_shows_the_slot_just_touched() {
+        use crate::wrist::protocol::{Remote, RemoteAsk};
+        let mut hud = Hud::default();
+        hud.state.hud = crate::overlay::model::HudSettings { status: false, viewers: false, last_action: false, warnings: false, controlled_by: false, ..Default::default() };
+        let slot = RemoteSlot { key: "P1/Toggle/1".into(), kind: "Toggle".into(), index: 1, control: Some("Ears".into()), value: Some(1.0), hold: false };
+        let folder = RemoteFolder { person: 1, who: Some("Sam".into()), status: "Connected".into(), online: true, slots: vec![slot], choices: vec![] };
+        hud.state.remote = Remote { folders: vec![folder], last: Some(RemoteLast { key: "P1/Toggle/1".into(), value: 1.0, at: now_ms() }), asking: vec![] };
+        assert!(!draw(&mut hud).is_empty());
+        hud.state.remote.last.as_mut().unwrap().at = now_ms() - 9_000;
+        assert!(draw(&mut hud).is_empty());
+        hud.state.remote.asking = vec![RemoteAsk { peer_id: "app:1".into(), discord_id: "1".into(), name: "Kim".into() }];
+        assert!(draw(&mut hud).is_empty());
+        hud.state.hud.controlled_by = true;
+        assert!(!draw(&mut hud).is_empty());
     }
 
     #[test]
