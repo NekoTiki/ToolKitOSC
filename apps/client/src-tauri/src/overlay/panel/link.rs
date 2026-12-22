@@ -178,5 +178,16 @@ fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
             }
         }
         ToApp::Hello { .. } => {}
+        ToApp::RemoteBind { slot, group_id, control_id } => {
+            if let Err(err) = crate::remotes::avatar::bind(app, slot, Some((group_id.clone(), control_id.clone()))) {
+                tracing::debug!("Panel: couldn't bind {slot}: {err}");
+            }
+        }
+        ToApp::RemoteClear { slot } => {
+            if let Err(err) = crate::remotes::avatar::bind(app, slot, None) {
+                tracing::debug!("Panel: couldn't clear {slot}: {err}");
+            }
+        }
+        ToApp::RemoteAnswer { peer_id, discord_id, let_in } => crate::server::answer_remote(app, peer_id, discord_id, *let_in),
     }
 }

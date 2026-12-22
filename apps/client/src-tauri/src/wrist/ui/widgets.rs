@@ -82,7 +82,7 @@ pub fn pressable(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
 }
 
 /// Takes the page's full width, `height` tall.
-fn take(ui: &mut Ui, width: f32, height: f32) -> Rect {
+pub(crate) fn take(ui: &mut Ui, width: f32, height: f32) -> Rect {
     ui.allocate_exact_size(Vec2::new(width, height), Sense::hover()).0
 }
 

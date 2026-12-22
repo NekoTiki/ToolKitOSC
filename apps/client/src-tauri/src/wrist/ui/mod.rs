@@ -337,9 +337,10 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     let inner = card.shrink(8.0);
     let stop = inner.with_min_x(inner.right() - 100.0);
     let mut picked = None;
+    let tab = ((stop.left() - STOP_GAP - inner.left() + TAB_GAP) / pages.len() as f32 - TAB_GAP).min(TAB_WIDTH);
     for (i, page) in pages.iter().enumerate() {
         let on = i == current;
-        let rect = Rect::from_min_size(inner.min + Vec2::new(i as f32 * (TAB_WIDTH + 6.0), 0.0), Vec2::new(TAB_WIDTH, inner.height()));
+        let rect = Rect::from_min_size(inner.min + Vec2::new(i as f32 * (tab + TAB_GAP), 0.0), Vec2::new(tab, inner.height()));
         if on {
             widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
         } else if widgets::hovered(ui, rect) {
@@ -367,6 +368,8 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
 }
 
 const TAB_WIDTH: f32 = 72.0;
+const TAB_GAP: f32 = 6.0;
+const STOP_GAP: f32 = 14.0;
 const STRIP_BATTERIES: usize = 4;
 
 fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
@@ -464,6 +467,17 @@ mod tests {
 
     fn control(id: &str, level: Option<f64>) -> ToApp {
         ToApp::Control { group_id: "g".into(), control_id: id.into(), level, pick: None, time: None }
+    }
+
+    #[test]
+    fn no_tab_reaches_stop() {
+        let ctx = context();
+        let mut panel = Panel::default();
+        let stop = find(&ctx, &mut panel, "STOP");
+        let names: Vec<&str> = panel.pages.iter().map(|page| page.name()).collect();
+        for name in names {
+            assert!(find(&ctx, &mut panel, name).right() + 10.0 < stop.left(), "{name}");
+        }
     }
 
     #[test]

@@ -197,7 +197,59 @@ pub struct State {
     pub batteries: Vec<Battery>,
     /// Someone pulls your leash, for the HUD.
     pub leash: Option<Pull>,
-    pub location: Option<Location>
+    pub location: Option<Location>,
+    #[serde(default)]
+    pub remote: Remote
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Remote {
+    pub folders: Vec<RemoteFolder>,
+    pub last: Option<RemoteLast>,
+    pub asking: Vec<RemoteAsk>
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemoteFolder {
+    pub person: u8,
+    pub who: Option<String>,
+    pub status: String,
+    pub online: bool,
+    pub slots: Vec<RemoteSlot>,
+    pub choices: Vec<RemoteChoice>
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemoteSlot {
+    pub key: String,
+    pub kind: String,
+    pub index: u32,
+    pub control: Option<String>,
+    pub value: Option<f64>
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteChoice {
+    pub group_id: String,
+    pub control_id: String,
+    pub name: String,
+    pub kinds: Vec<String>
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemoteLast {
+    pub key: String,
+    pub value: f64,
+    pub at: u64
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteAsk {
+    pub peer_id: String,
+    pub discord_id: String,
+    pub name: String
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -223,6 +275,11 @@ pub struct Pull {
 pub enum ToApp {
     /// First, with the token the app passed on the command line.
     Hello { token: String },
+    #[serde(rename_all = "camelCase")]
+    RemoteBind { slot: String, group_id: String, control_id: String },
+    RemoteClear { slot: String },
+    #[serde(rename_all = "camelCase")]
+    RemoteAnswer { peer_id: String, discord_id: String, let_in: bool },
     Stop,
     /// Only after the hold on Resume.
     Resume,

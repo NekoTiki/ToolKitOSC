@@ -5,6 +5,7 @@ mod controls;
 mod devices;
 mod overlay;
 mod recorder;
+mod remote;
 mod users;
 
 use egui::Ui;
@@ -25,5 +26,5 @@ pub trait Page {
 
 /// The pages in the bar, left to right. The first one shows at start.
 pub fn all() -> Vec<Box<dyn Page>> {
-    vec![Box::new(controls::Controls::default()), Box::new(users::Users::default()), Box::new(devices::Devices::default()), Box::new(activity::Activity::default()), Box::new(overlay::Overlay::default())]
+    vec![Box::new(controls::Controls::default()), Box::new(users::Users::default()), Box::new(devices::Devices::default()), Box::new(remote::Remote::default()), Box::new(activity::Activity::default()), Box::new(overlay::Overlay::default())]
 }
