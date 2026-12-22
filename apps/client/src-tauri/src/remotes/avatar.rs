@@ -750,19 +750,16 @@ pub fn panel(app: &AppHandle) -> crate::wrist::protocol::Remote {
                 .collect();
             RemoteFolder {
                 person,
-                who: remote.map(|remote| remote.record.name.clone().unwrap_or_else(|| remote.record.code.clone())),
-                status: match remote {
-                    None => "Nobody picked".to_owned(),
-                    Some(remote) if remote.status == super::Status::Online && !remote.host_online => "Their app is closed".to_owned(),
-                    Some(remote) => remote.status.label().to_owned(),
-                },
+                remote: remote.map(|remote| remote.record.id.clone()),
+                who: remote.map(|remote| remote.shown_name().to_owned()),
+                status: remote.map_or("Nobody picked", |remote| remote.shown_status()).to_owned(),
                 online,
                 slots,
                 choices
             }
         })
         .collect();
-    Remote { folders, last }
+    Remote { people: super::panel::people(app, &remotes), folders, last }
 }
 
 pub fn find<'a>(controls: &'a Value, group_id: &str, control_id: &str) -> Option<&'a Value> {

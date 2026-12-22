@@ -1,6 +1,7 @@
 pub mod avatar;
 pub mod commands;
 mod link;
+pub mod panel;
 mod store;
 
 use std::collections::HashMap;
@@ -78,6 +79,7 @@ struct Live {
     controls: Value,
     args: Map<String, Value>,
     theme: Value,
+    devices: panel::Devices,
     link: Option<Link>
 }
 
@@ -97,7 +99,23 @@ pub struct View {
     pub paused: bool,
     pub controls: Value,
     pub args: Map<String, Value>,
-    pub theme: Value
+    pub theme: Value,
+    #[serde(skip)]
+    devices: panel::Devices
+}
+
+impl View {
+    pub fn shown_name(&self) -> &str {
+        self.record.name.as_deref().unwrap_or(&self.record.code)
+    }
+
+    pub fn connected(&self) -> bool {
+        self.status == Status::Online && self.host_online
+    }
+
+    pub fn shown_status(&self) -> &'static str {
+        if self.status == Status::Online && !self.host_online { "Their app is closed" } else { self.status.label() }
+    }
 }
 
 static REMOTES: Mutex<Option<Remotes>> = Mutex::new(None);
@@ -122,7 +140,8 @@ fn view_of(record: &Record, live: Option<&Live>) -> View {
         paused: live.paused,
         controls: live.controls.clone(),
         args: live.args.clone(),
-        theme: live.theme.clone()
+        theme: live.theme.clone(),
+        devices: live.devices.clone()
     }
 }
 
@@ -282,7 +301,8 @@ fn apply(live: &mut Live, value: &Value) -> Outcome {
             outcome.after = After::Again;
             outcome.changed = false;
         }
-        _ => {
+        kind => {
+            live.devices.apply(kind, &message);
             outcome.changed = false;
             outcome.forward = true;
         }

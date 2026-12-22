@@ -16,6 +16,65 @@ use crate::types::{OscArg, OscMessage};
 use crate::voicefx::model::Effect;
 use crate::wrist::protocol::{Group, Part, Pattern, Tile, TileKind};
 
+pub struct Playing {
+    pub id: String,
+    pub recording: Option<String>,
+    pub mine: bool
+}
+
+pub trait Live {
+    fn value(&self, address: &str) -> Option<f64>;
+    fn toy(&self, id: &str) -> f64;
+    fn pattern(&self, id: &str) -> Playing;
+    fn shape(&self, pattern: &str) -> Vec<u8>;
+    fn longest_recording(&self, control: &Value) -> u64;
+    fn voice(&self, id: &str) -> (Option<(Effect, f64)>, u64);
+    fn shock_wait(&self, id: &str) -> u64;
+    fn owo_wait(&self, id: &str) -> u64;
+}
+
+struct Here<'a>(&'a AppHandle);
+
+impl Live for Here<'_> {
+    fn value(&self, address: &str) -> Option<f64> {
+        value(self.0, address)
+    }
+
+    fn toy(&self, id: &str) -> f64 {
+        crate::controls::toy_level(id)
+    }
+
+    fn pattern(&self, id: &str) -> Playing {
+        let id = crate::toys::patterns::value(self.0, id);
+        let recording = match id.as_str() {
+            HOST_PATTERN_ID => Some("Your recording".to_owned()),
+            VIEWER_PATTERN_ID => Some("A viewer's pattern".to_owned()),
+            _ => None
+        };
+        Playing { mine: id == HOST_PATTERN_ID, id, recording }
+    }
+
+    fn shape(&self, pattern: &str) -> Vec<u8> {
+        crate::toys::patterns::shape(self.0, pattern)
+    }
+
+    fn longest_recording(&self, _control: &Value) -> u64 {
+        PATTERN_MAX_MS as u64
+    }
+
+    fn voice(&self, id: &str) -> (Option<(Effect, f64)>, u64) {
+        crate::voicefx::control_now(self.0, id)
+    }
+
+    fn shock_wait(&self, id: &str) -> u64 {
+        crate::openshock::cooldown_left(self.0, id)
+    }
+
+    fn owo_wait(&self, id: &str) -> u64 {
+        crate::owo::control::cooldown_left(self.0, id)
+    }
+}
+
 /// The parameters a control sets.
 fn addresses(control: &Value) -> Vec<String> {
     let inputs = || control.get("inputs").and_then(Value::as_array).into_iter().flatten();
@@ -67,23 +126,23 @@ fn value(app: &AppHandle, address: &str) -> Option<f64> {
     }
 }
 
-fn is_on(app: &AppHandle, control: &Value) -> bool {
+fn is_on(live: &dyn Live, control: &Value) -> bool {
     match text(control, "type") {
         Some("boolean") => {
-            let on = text(control, "inputAddress").and_then(|address| value(app, address)).is_some_and(|v| v >= 0.5);
+            let on = text(control, "inputAddress").and_then(|address| live.value(address)).is_some_and(|v| v >= 0.5);
             on != control.get("reverse").and_then(Value::as_bool).unwrap_or(false)
         }
         Some("boolean-group") => {
             let inputs = control.get("inputs").and_then(Value::as_array).cloned().unwrap_or_default();
-            !inputs.is_empty() && inputs.iter().all(|input| text(input, "inputAddress").and_then(|address| value(app, address)).is_some_and(|v| v >= 0.5))
+            !inputs.is_empty() && inputs.iter().all(|input| text(input, "inputAddress").and_then(|address| live.value(address)).is_some_and(|v| v >= 0.5))
         }
         _ => false
     }
 }
 
 /// The option whose value the parameter has now.
-fn current_option(app: &AppHandle, control: &Value) -> Option<usize> {
-    let current = value(app, text(control, "inputAddress")?)?;
+fn current_option(live: &dyn Live, control: &Value) -> Option<usize> {
+    let current = live.value(text(control, "inputAddress")?)?;
     control.get("options")?.as_array()?.iter().position(|option| option.get("value").and_then(Value::as_f64).is_some_and(|value| (value - current).abs() < 1e-6))
 }
 
@@ -100,10 +159,10 @@ fn current_input(control: &Value, is_on: impl Fn(&str) -> bool) -> Option<usize>
 
 /// What can be picked, by name, and which it's on now: an enum's options, or a
 /// boolean-enum's inputs.
-fn choices(app: &AppHandle, control: &Value) -> (Vec<String>, Option<usize>) {
+fn choices(live: &dyn Live, control: &Value) -> (Vec<String>, Option<usize>) {
     let (list, current) = match text(control, "type") {
-        Some("boolean-enum") => ("inputs", current_input(control, |address| value(app, address).is_some_and(|v| v >= 0.5))),
-        _ => ("options", current_option(app, control))
+        Some("boolean-enum") => ("inputs", current_input(control, |address| live.value(address).is_some_and(|v| v >= 0.5))),
+        _ => ("options", current_option(live, control))
     };
     let names = control.get(list).and_then(Value::as_array).into_iter().flatten().map(|item| text(item, "name").unwrap_or_default().to_owned()).collect();
     (names, current)
@@ -179,33 +238,29 @@ fn step(names: &[String], at: usize) -> TileKind {
     TileKind::Step { option: names.get(at).cloned().unwrap_or_default(), at, count: names.len() }
 }
 
-fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
-    let kind = match text(control, "type")? {
-        "boolean" | "boolean-group" => TileKind::Toggle { on: is_on(app, control) },
+pub fn kind(live: &dyn Live, control: &Value) -> Option<TileKind> {
+    Some(match text(control, "type")? {
+        "boolean" | "boolean-group" => TileKind::Toggle { on: is_on(live, control) },
         "enum" | "boolean-enum" => {
-            let (options, current) = choices(app, control);
+            let (options, current) = choices(live, control);
             TileKind::Menu { options, current }
         }
         "step-enum" => {
-            let (names, current) = choices(app, control);
+            let (names, current) = choices(live, control);
             step(&names, current.unwrap_or(0))
         }
         "voice-fx" if text(control, "kind") != Some("pick") => {
-            let (on, left) = crate::voicefx::control_now(app, text(control, "id")?);
+            let (on, left) = live.voice(text(control, "id")?);
             let effect = text(control, "effect").and_then(Effect::parse)?;
             TileKind::Voice { effect: effect.label().to_owned(), on: on.is_some(), timed: text(control, "kind") == Some("timed"), left }
         }
         "intiface-pattern" => {
             let patterns = patterns(control);
-            let playing = crate::toys::patterns::value(app, text(control, "id")?);
-            let current = patterns.iter().position(|(id, _)| *id == playing);
-            let status = match playing.as_str() {
-                HOST_PATTERN_ID => "Your recording".to_owned(),
-                VIEWER_PATTERN_ID => "A viewer's pattern".to_owned(),
-                _ => current.map_or_else(|| "Playing".to_owned(), |at| patterns[at].1.clone())
-            };
-            let patterns = patterns.into_iter().map(|(id, name)| Pattern { shape: crate::toys::patterns::shape(app, &id), name }).collect();
-            TileKind::Pattern { patterns, current, status, mine: playing == HOST_PATTERN_ID }
+            let playing = live.pattern(text(control, "id")?);
+            let current = patterns.iter().position(|(id, _)| *id == playing.id);
+            let status = playing.recording.unwrap_or_else(|| current.map_or_else(|| "Playing".to_owned(), |at| patterns[at].1.clone()));
+            let patterns = patterns.into_iter().map(|(id, name)| Pattern { shape: live.shape(&id), name }).collect();
+            TileKind::Pattern { patterns, current, status, mine: playing.mine, longest: live.longest_recording(control) }
         }
         "bhaptics" => TileKind::Body {
             parts: list(control, "positions").into_iter().map(|position| part(position, text(control, "grid"))).collect(),
@@ -213,7 +268,7 @@ fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
             longest: number(control, "maxHoldMs").unwrap_or(10_000.0).clamp(2_000.0, 30_000.0) as u64
         },
         "voice-fx" => {
-            let (on, left) = crate::voicefx::control_now(app, text(control, "id")?);
+            let (on, left) = live.voice(text(control, "id")?);
             let effects = voice_effects(control);
             let own = || (text(control, "effect").and_then(Effect::parse).unwrap_or(effects[0]), number(control, "level").unwrap_or(1.0));
             let (effect, level) = on.unwrap_or_else(own);
@@ -228,33 +283,42 @@ fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
         }
         "open-shock-choice" => {
             let range = |key: &str| <[f64; 2]>::from(crate::openshock::bounds(control.get(key)));
-            TileKind::Shock { vibrate: text(control, "mode") == Some("Vibrate"), power: range("intensity"), time: range("duration"), wait: crate::openshock::cooldown_left(app, text(control, "id")?) }
+            TileKind::Shock { vibrate: text(control, "mode") == Some("Vibrate"), power: range("intensity"), time: range("duration"), wait: live.shock_wait(text(control, "id")?) }
         }
-        "slider" => TileKind::Level { value: text(control, "inputAddress").and_then(|address| value(app, address)).unwrap_or(0.0) },
-        "intiface-toy" => TileKind::Level { value: crate::controls::toy_level(text(control, "id")?) },
+        "slider" => TileKind::Level { value: text(control, "inputAddress").and_then(|address| live.value(address)).unwrap_or(0.0) },
+        "intiface-toy" => TileKind::Level { value: live.toy(text(control, "id")?) },
         "preset" | "button" => TileKind::Press,
-        "open-shock-shocker" | "open-shock-fixed" => TileKind::Hold { wait: crate::openshock::cooldown_left(app, text(control, "id")?) },
+        "open-shock-shocker" | "open-shock-fixed" => TileKind::Hold { wait: live.shock_wait(text(control, "id")?) },
         "owo" => TileKind::Muscles {
             muscles: list(control, "muscles"),
             sensations: sensations(control).iter().map(|id| label(id)).collect(),
             power: number(control, "maxIntensity").unwrap_or(0.0).clamp(0.0, 1.0),
-            wait: crate::owo::control::cooldown_left(app, text(control, "id")?)
+            wait: live.owo_wait(text(control, "id")?)
         },
         _ => TileKind::AppOnly
-    };
+    })
+}
+
+pub fn is_locked(control: &Value) -> bool {
+    ["locked", "unavailable"].iter().any(|key| control.get(key).and_then(Value::as_bool).unwrap_or(false))
+}
+
+fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
+    let kind = kind(&Here(app), control)?;
     let kind = expected(app, text(control, "id")?, control).unwrap_or(kind);
-    let flag = |key: &str| control.get(key).and_then(Value::as_bool).unwrap_or(false);
     let live = crate::addons::control_type_live(app, text(control, "type")?);
     Some(Tile {
         group_id: group_id.to_owned(),
         control_id: text(control, "id")?.to_owned(),
         name: text(control, "name").unwrap_or_default().to_owned(),
         kind,
-        locked: flag("locked") || flag("unavailable") || !live
+        locked: is_locked(control) || !live,
+        blocked: Vec::new(),
+        range: None
     })
 }
 
-fn all(groups: &[Value]) -> (Vec<Group>, Vec<(String, Value)>) {
+pub fn all(groups: &[Value]) -> (Vec<Group>, Vec<(String, Value)>) {
     let named = groups.iter().map(|group| Group { id: text(group, "id").unwrap_or_default().to_owned(), name: text(group, "name").unwrap_or_default().to_owned() }).collect();
     let controls = groups
         .iter()
@@ -288,28 +352,40 @@ fn unless_stopped(app: &AppHandle, group_id: &str, control_id: &str, kind: &str)
     usable(app, group_id, control_id).map(|(control, _)| control).filter(|control| text(control, "type") == Some(kind))
 }
 
-pub fn touch(app: &AppHandle, group_id: &str, control_id: &str, position: Position, motors: &[usize], hold: Option<u32>) {
-    let Some(control) = unless_stopped(app, group_id, control_id, "bhaptics").filter(|control| list(control, "positions").contains(&position)) else {
-        return;
-    };
+pub fn touch_command(control: &Value, position: Position, motors: &[usize], hold: Option<u32>) -> Option<Value> {
+    if text(control, "type") != Some("bhaptics") || !list(control, "positions").contains(&position) {
+        return None;
+    }
     let mut command = json!({ "type": "bhaptics", "value": "tap", "position": position, "motors": motors });
     if let Some(id) = hold {
         command["value"] = json!("hold");
         command["holdId"] = json!(id);
     }
-    crate::controls::run(app, &control, &command, None);
+    Some(command)
+}
+
+pub fn touch(app: &AppHandle, group_id: &str, control_id: &str, position: Position, motors: &[usize], hold: Option<u32>) {
+    let control = unless_stopped(app, group_id, control_id, "bhaptics");
+    if let Some((control, command)) = control.and_then(|control| touch_command(&control, position, motors, hold).map(|command| (control, command))) {
+        crate::controls::run(app, &control, &command, None);
+    }
+}
+
+pub fn sensation_command(control: &Value, sensation: usize, muscles: &[Muscle]) -> Option<Value> {
+    if text(control, "type") != Some("owo") {
+        return None;
+    }
+    let reachable: Vec<Muscle> = list(control, "muscles");
+    let muscles: Vec<Muscle> = reachable.into_iter().filter(|muscle| muscles.contains(muscle)).collect();
+    let sensation = sensations(control).into_iter().nth(sensation).filter(|_| !muscles.is_empty())?;
+    Some(json!({ "type": "owo", "value": sensation, "muscles": muscles }))
 }
 
 pub fn play_sensation(app: &AppHandle, group_id: &str, control_id: &str, sensation: usize, muscles: &[Muscle]) {
-    let Some(control) = unless_stopped(app, group_id, control_id, "owo") else {
-        return;
-    };
-    let reachable: Vec<Muscle> = list(&control, "muscles");
-    let muscles: Vec<Muscle> = reachable.into_iter().filter(|muscle| muscles.contains(muscle)).collect();
-    let Some(sensation) = sensations(&control).into_iter().nth(sensation).filter(|_| !muscles.is_empty()) else {
-        return;
-    };
-    crate::controls::run(app, &control, &json!({ "type": "owo", "value": sensation, "muscles": muscles }), None);
+    let control = unless_stopped(app, group_id, control_id, "owo");
+    if let Some((control, command)) = control.and_then(|control| sensation_command(&control, sensation, muscles).map(|command| (control, command))) {
+        crate::controls::run(app, &control, &command, None);
+    }
 }
 
 pub fn follow(app: &AppHandle, group_id: &str, control_id: &str, level: f64) -> Option<Value> {
@@ -323,10 +399,14 @@ pub fn let_go(app: &AppHandle, control: &Value) {
 }
 
 fn drive(app: &AppHandle, control: &Value, level: f64) {
-    crate::controls::run(app, control, &json!({ "type": "intiface-pattern", "value": VIEWER_LIVE_ID, "level": level }), None);
+    crate::controls::run(app, control, &live_command(level), None);
 }
 
-fn recording(samples: &[f64]) -> Option<Vec<f64>> {
+pub fn live_command(level: f64) -> Value {
+    json!({ "type": "intiface-pattern", "value": VIEWER_LIVE_ID, "level": level })
+}
+
+pub fn recording(samples: &[f64]) -> Option<Vec<f64>> {
     let length = samples.len() as f64 * PATTERN_SAMPLE_MS;
     let fits = (PATTERN_MIN_MS..=PATTERN_MAX_MS).contains(&length) && samples.iter().all(|sample| sample.is_finite());
     fits.then(|| samples.iter().map(|sample| sample.clamp(0.0, 100.0)).collect())
@@ -340,24 +420,9 @@ pub fn play_recording(app: &AppHandle, group_id: &str, control_id: &str, samples
     true
 }
 
-/// A tile pressed on the panel: what a click on it in the app would do. `pick` is the option
-/// picked from a `TileKind::Menu` or stepped to.
-pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f64>, pick: Option<usize>, time: Option<f64>) {
-    let Some((control, tile)) = usable(app, group_id, control_id) else {
-        return;
-    };
-    let kind = text(&control, "type").unwrap_or_default();
-    if let (TileKind::Body { .. } | TileKind::Pattern { .. }, Some(pick)) = (&tile.kind, pick) {
-        return pick_from_menu(app, group_id, control_id, &control, pick);
-    }
-    let shown = match &tile.kind {
-        TileKind::Toggle { on } => Some(TileKind::Toggle { on: !on }),
-        TileKind::Menu { options, .. } => Some(TileKind::Menu { options: options.clone(), current: pick }),
-        TileKind::Step { .. } => pick.map(|pick| step(&choices(app, &control).0, pick)),
-        TileKind::Level { .. } if kind == "slider" => Some(TileKind::Level { value: level.unwrap_or(0.0).clamp(0.0, 1.0) }),
-        _ => None
-    };
-    let value = match &tile.kind {
+pub fn command(control: &Value, tile: &TileKind, level: Option<f64>, pick: Option<usize>, time: Option<f64>) -> Option<Value> {
+    let kind = text(control, "type")?;
+    let value = match tile {
         TileKind::Toggle { on } => match kind {
             // The command carries the parameter's value, which `reverse` flips.
             "boolean" => json!(!on != control.get("reverse").and_then(Value::as_bool).unwrap_or(false)),
@@ -371,22 +436,48 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
         TileKind::Shock { .. } if level.is_some() && time.is_some() => Value::Null,
         TileKind::VoicePick { on: true, left, .. } if *left == 0 => json!(false),
         TileKind::VoicePick { on: false, effects, left, .. } if pick.is_some_and(|pick| pick < effects.len()) && (time.is_none() || *left == 0) => json!(true),
+        TileKind::Pattern { .. } => json!(patterns(control).get(pick?)?.0),
+        TileKind::Body { .. } => return Some(json!({ "type": kind, "value": "effect", "effect": effects(control).get(pick?)? })),
         // Opening the list happens on the panel; only a pick comes here.
-        TileKind::Menu { .. } | TileKind::Body { .. } | TileKind::Muscles { .. } | TileKind::Pattern { .. } | TileKind::Step { .. } | TileKind::Voice { .. } | TileKind::VoicePick { .. } | TileKind::Shock { .. } | TileKind::AppOnly => return
+        TileKind::Menu { .. } | TileKind::Muscles { .. } | TileKind::Step { .. } | TileKind::Voice { .. } | TileKind::VoicePick { .. } | TileKind::Shock { .. } | TileKind::AppOnly => return None
     };
-    let mut command = json!({ "type": kind, "groupId": group_id, "controlId": control_id });
+    let mut command = json!({ "type": kind });
     if !value.is_null() {
         command["value"] = value;
     }
-    if matches!(tile.kind, TileKind::Shock { .. }) {
+    if matches!(tile, TileKind::Shock { .. }) {
         command["intensity"] = json!(level);
         command["duration"] = json!(time);
     }
-    if let (TileKind::VoicePick { .. }, Some(pick)) = (&tile.kind, pick) {
-        command["effect"] = json!(voice_effects(&control).get(pick));
+    if let (TileKind::VoicePick { .. }, Some(pick)) = (tile, pick) {
+        command["effect"] = json!(voice_effects(control).get(pick));
         command["level"] = json!(level.unwrap_or(1.0).clamp(0.0, 1.0));
         command["timed"] = json!(time.is_some());
     }
+    Some(command)
+}
+
+/// A tile pressed on the panel: what a click on it in the app would do. `pick` is the option
+/// picked from a `TileKind::Menu` or stepped to.
+pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f64>, pick: Option<usize>, time: Option<f64>) {
+    let Some((control, tile)) = usable(app, group_id, control_id) else {
+        return;
+    };
+    if matches!(tile.kind, TileKind::Body { .. }) && crate::setup::stop::is_paused(app) {
+        return;
+    }
+    let Some(mut command) = command(&control, &tile.kind, level, pick, time) else {
+        return;
+    };
+    command["groupId"] = json!(group_id);
+    command["controlId"] = json!(control_id);
+    let shown = match &tile.kind {
+        TileKind::Toggle { on } => Some(TileKind::Toggle { on: !on }),
+        TileKind::Menu { options, .. } => Some(TileKind::Menu { options: options.clone(), current: pick }),
+        TileKind::Step { .. } => pick.map(|pick| step(&choices(&Here(app), &control).0, pick)),
+        TileKind::Level { .. } if text(&control, "type") == Some("slider") => Some(TileKind::Level { value: level.unwrap_or(0.0).clamp(0.0, 1.0) }),
+        _ => None
+    };
     if let Some(shown) = shown {
         // The values from before, so the press shows until VRChat reports the parameter. A press
         // on a tile already showing what it expects keeps the original values.
@@ -396,28 +487,6 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
         panel.expected.insert(control_id.to_owned(), (shown, before));
     }
     crate::controls::run(app, &control, &command, None);
-}
-
-/// Something picked from a list: a pattern to play (or Off), or a bHaptics
-/// effect.
-fn pick_from_menu(app: &AppHandle, group_id: &str, control_id: &str, control: &Value, pick: usize) {
-    let kind = text(control, "type").unwrap_or_default();
-    let command = |value: Value| json!({ "type": kind, "groupId": group_id, "controlId": control_id, "value": value });
-    match kind {
-        "intiface-pattern" => {
-            if let Some((id, _)) = patterns(control).get(pick) {
-                crate::controls::run(app, control, &command(json!(id)), None);
-            }
-        }
-        "bhaptics" if !crate::setup::stop::is_paused(app) => {
-            if let Some(effect) = effects(control).get(pick) {
-                let mut play = command(json!("effect"));
-                play["effect"] = json!(effect);
-                crate::controls::run(app, control, &play, None);
-            }
-        }
-        _ => {}
-    }
 }
 
 /// Pins or unpins a control of the avatar you're wearing.

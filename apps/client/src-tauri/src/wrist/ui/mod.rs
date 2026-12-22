@@ -503,7 +503,7 @@ mod tests {
     }
 
     fn tile(id: &str, kind: TileKind, locked: bool) -> Tile {
-        Tile { group_id: "g".into(), control_id: id.into(), name: id.into(), kind, locked }
+        Tile { group_id: "g".into(), control_id: id.into(), name: id.into(), kind, locked, blocked: Vec::new(), range: None }
     }
 
     fn control(id: &str, level: Option<f64>) -> ToApp {
@@ -517,7 +517,10 @@ mod tests {
         let slots = ["Toggle", "Slider"].iter().flat_map(|kind| (0..8).map(move |i| slot(kind, i))).chain((0..4).map(|i| slot("Option", i))).collect();
         let choices = vec![RemoteChoice { group_id: "g".into(), control_id: "ears".into(), name: "Ears".into(), kinds: vec!["Toggle".into()] }];
         let mut panel = on_page("Remote");
-        panel.state.remote.folders = vec![RemoteFolder { person: 1, who: Some("Alice".into()), status: "Connected".into(), online: true, slots, choices }];
+        let person = |id: &str, name: &str, connected: bool| crate::wrist::protocol::RemotePerson { id: id.into(), name: name.into(), status: if connected { "Connected" } else { "Off" }.into(), connected, ..Default::default() };
+        panel.state.remote.people = vec![person("alice", "Alice", true), person("kim", "Kim", true), person("sam", "Sam", false)];
+        panel.state.remote.people[0].controls = grouped().state.pinned;
+        panel.state.remote.folders = vec![RemoteFolder { person: 1, remote: Some("alice".into()), who: Some("Alice".into()), status: "Connected".into(), online: true, slots, choices }];
         panel
     }
 
@@ -526,9 +529,81 @@ mod tests {
         let ctx = context();
         for label in ["P1/Toggle/3", "row P1/Toggle/3"] {
             let mut panel = radial();
+            press(&ctx, &mut panel, "Alice");
+            press(&ctx, &mut panel, "Bindings");
             assert!(press(&ctx, &mut panel, label).is_empty());
             assert_eq!(press(&ctx, &mut panel, "Ears"), vec![ToApp::RemoteBind { slot: "P1/Toggle/3".into(), group_id: "g".into(), control_id: "ears".into() }]);
         }
+    }
+
+    fn drawn(ctx: &egui::Context, panel: &mut Panel, label: &str) -> bool {
+        frame(ctx, panel, Vec::new());
+        panel.touch.rects.iter().any(|(name, _)| name == label)
+    }
+
+    #[test]
+    fn someone_elses_controls_send_with_their_id() {
+        let ctx = context();
+        let mut panel = radial();
+        press(&ctx, &mut panel, "Sam");
+        assert!(drawn(&ctx, &mut panel, "Sam") && drawn(&ctx, &mut panel, "Kim"), "not connected: still the list");
+        press(&ctx, &mut panel, "Alice");
+        assert_eq!(tiles_shown(&ctx, &mut panel), ["Ears", "Tail"], "their first group");
+        assert!(!drawn(&ctx, &mut panel, "★ Favorites"));
+        press(&ctx, &mut panel, "Fun");
+        let theirs = |action| vec![ToApp::Remote { id: "alice".into(), action: Box::new(action) }];
+        assert_eq!(press(&ctx, &mut panel, "Shocker"), theirs(ToApp::Control { group_id: "b".into(), control_id: "Shocker".into(), level: None, pick: None, time: None }));
+        assert_eq!(press(&ctx, &mut panel, "STOP"), vec![ToApp::Stop], "Stop stays your own");
+        press(&ctx, &mut panel, "Back");
+        press(&ctx, &mut panel, "Kim");
+        assert!(!drawn(&ctx, &mut panel, "Bindings"), "no slot of their own");
+        panel.state.remote.people.remove(1);
+        assert!(drawn(&ctx, &mut panel, "Alice"), "removed: back to the list");
+    }
+
+    #[test]
+    fn the_radial_moves_the_page_only_on_bindings() {
+        use crate::wrist::protocol::{RemoteFolder, RemoteLast};
+        let ctx = context();
+        let mut panel = radial();
+        let mut slots = panel.state.remote.folders[0].slots.clone();
+        slots.iter_mut().for_each(|slot| slot.key = slot.key.replace("P1", "P2"));
+        panel.state.remote.folders.push(RemoteFolder { person: 2, remote: Some("kim".into()), who: Some("Kim".into()), slots, ..panel.state.remote.folders[0].clone() });
+        let touch = |panel: &mut Panel, key: &str, at: u64| panel.state.remote.last = Some(RemoteLast { key: key.into(), value: 1.0, at });
+        touch(&mut panel, "P2/Slider/1", 1);
+        assert!(drawn(&ctx, &mut panel, "Sam"), "still the list");
+        press(&ctx, &mut panel, "Alice");
+        touch(&mut panel, "P2/Slider/2", 2);
+        assert_eq!(tiles_shown(&ctx, &mut panel), ["Ears", "Tail"]);
+        press(&ctx, &mut panel, "Bindings");
+        assert!(drawn(&ctx, &mut panel, "P1/Toggle/1"), "an older touch doesn't count");
+        touch(&mut panel, "P2/Slider/3", 3);
+        assert!(drawn(&ctx, &mut panel, "P2/Slider/3"));
+        press(&ctx, &mut panel, "P2/Slider/3");
+        touch(&mut panel, "P1/Toggle/1", 4);
+        assert!(drawn(&ctx, &mut panel, "Not bound"), "picking a control isn't interrupted");
+        press(&ctx, &mut panel, "Back");
+        press(&ctx, &mut panel, "Back");
+        press(&ctx, &mut panel, "Back");
+        assert!(drawn(&ctx, &mut panel, "Sam"));
+    }
+
+    #[test]
+    fn what_their_profile_locks_cant_be_picked() {
+        let ctx = context();
+        let mut panel = on_page("Controls");
+        let locked = |kind| Tile { blocked: vec![1], range: Some([0.0, 0.6]), ..tile("it", kind, false) };
+        let sent = |level, pick| vec![ToApp::Control { group_id: "g".into(), control_id: "it".into(), level, pick, time: None }];
+        panel.state.pinned.tiles = vec![locked(TileKind::Step { option: "A".into(), at: 0, count: 3 })];
+        assert_eq!(press(&ctx, &mut panel, "it after"), sent(None, Some(2)));
+        panel.state.pinned.tiles = vec![locked(TileKind::Level { value: 0.0 })];
+        let right = find(&ctx, &mut panel, "it").right_center() - Vec2::new(3.0, 0.0);
+        assert_eq!(press_down(&ctx, &mut panel, right), sent(Some(0.6), None));
+        frame(&ctx, &mut panel, vec![button(right, false)]);
+        panel.state.pinned.tiles = vec![locked(TileKind::Menu { options: vec!["A".into(), "B".into()], current: None })];
+        press(&ctx, &mut panel, "it");
+        assert!(press(&ctx, &mut panel, "B").is_empty());
+        assert_eq!(press(&ctx, &mut panel, "A"), sent(None, Some(0)));
     }
 
     #[test]
@@ -1116,7 +1191,7 @@ mod tests {
     fn pattern(mine: bool) -> TileKind {
         use crate::wrist::protocol::Pattern;
         let named = |name: &str, shape: Vec<u8>| Pattern { name: name.into(), shape };
-        TileKind::Pattern { patterns: vec![named("Off", vec![]), named("Pulse", vec![0, 100, 0])], current: (!mine).then_some(0), status: "Off".into(), mine }
+        TileKind::Pattern { patterns: vec![named("Off", vec![]), named("Pulse", vec![0, 100, 0])], current: (!mine).then_some(0), status: "Off".into(), mine, longest: 30_000 }
     }
 
     fn recorder(ctx: &egui::Context) -> (Panel, Rect) {

@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
-use crate::server::limits::{PATTERN_MAX_MS, PATTERN_MIN_MS, PATTERN_SAMPLE_MS};
+use crate::server::limits::{PATTERN_MIN_MS, PATTERN_SAMPLE_MS};
 use crate::wrist::protocol::{Tile, ToApp};
 use crate::wrist::ui::theme::{GAP, SMALL, TEXT, TILE_ROUND};
 use crate::wrist::ui::widgets;
@@ -65,7 +65,7 @@ impl Recorder {
         ToApp::Record { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), samples: self.take.clone() }
     }
 
-    fn follow(&mut self, ui: &Ui, cx: &mut Cx, tile: &Tile, pad: Rect, paused: bool) {
+    fn follow(&mut self, ui: &Ui, cx: &mut Cx, tile: &Tile, pad: Rect, longest: u64, paused: bool) {
         if self.recording.as_ref().is_some_and(|recording| recording.seen.elapsed() > LONGEST_GAP) {
             self.finish(cx, tile, false);
             return cx.forget_press();
@@ -79,7 +79,7 @@ impl Recorder {
         let recording = self.recording.get_or_insert_with(|| Recording { started: now, seen: now, samples: Vec::new() });
         recording.seen = now;
         let due = (now.duration_since(recording.started).as_secs_f64() * 1000.0 / PATTERN_SAMPLE_MS) as usize + 1;
-        let longest = (PATTERN_MAX_MS / PATTERN_SAMPLE_MS) as usize;
+        let longest = (longest as f64 / PATTERN_SAMPLE_MS) as usize;
         if recording.samples.len() < due {
             recording.samples.resize(due.min(longest), (level * 100.0).round());
             cx.actions.push(ToApp::Live { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: Some(level) });
@@ -91,9 +91,9 @@ impl Recorder {
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, tile: &Tile, mine: bool, paused: bool) -> bool {
+    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, tile: &Tile, mine: bool, longest: u64, paused: bool) -> bool {
         let sub = match &self.recording {
-            Some(recording) => format!("Recording · {:.1} s of {:.0} s", seconds(recording.samples.len()), PATTERN_MAX_MS / 1000.0),
+            Some(recording) => format!("Recording · {:.1} s of {:.0} s", seconds(recording.samples.len()), longest as f64 / 1000.0),
             None if paused => "Everything is stopped".to_owned(),
             None if !self.note.is_empty() => self.note.to_owned(),
             None if mine => "Your recording is playing".to_owned(),
@@ -101,7 +101,7 @@ impl Recorder {
         };
         let back = widgets::back_header(ui, cx, &tile.name, &sub);
         let pad = ui.allocate_exact_size(Vec2::new(ui.available_width(), ui.available_height() - ACTION_HEIGHT - GAP), Sense::hover()).0;
-        self.follow(ui, cx, tile, pad, paused);
+        self.follow(ui, cx, tile, pad, longest, paused);
         self.draw(ui, cx, pad);
         cx.mark("Record here", pad);
         if !paused {

@@ -6,7 +6,7 @@
 pub mod commands;
 pub mod model;
 mod notify;
-mod panel;
+pub mod panel;
 mod store;
 
 use std::sync::Mutex;

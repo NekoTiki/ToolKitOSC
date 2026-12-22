@@ -48,7 +48,7 @@ pub enum TileKind {
     Menu { options: Vec<String>, current: Option<usize> },
     Body { parts: Vec<Part>, effects: Vec<String>, longest: u64 },
     Muscles { muscles: Vec<Muscle>, sensations: Vec<String>, power: f64, wait: u64 },
-    Pattern { patterns: Vec<Pattern>, current: Option<usize>, status: String, mine: bool },
+    Pattern { patterns: Vec<Pattern>, current: Option<usize>, status: String, mine: bool, longest: u64 },
     /// Dragged along, 0–1: a slider or a toy.
     Level { value: f64 },
     /// A press applies it: a preset.
@@ -90,7 +90,11 @@ pub struct Tile {
     #[serde(flatten)]
     pub kind: TileKind,
     /// The active profile locks it, or it can't be used right now.
-    pub locked: bool
+    pub locked: bool,
+    #[serde(default)]
+    pub blocked: Vec<usize>,
+    #[serde(default)]
+    pub range: Option<[f64; 2]>
 }
 
 /// An add-on that's on, as its card in the app shows it, with a level for what has one (the leash).
@@ -206,13 +210,25 @@ pub struct State {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Remote {
+    pub people: Vec<RemotePerson>,
     pub folders: Vec<RemoteFolder>,
     pub last: Option<RemoteLast>
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RemotePerson {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    pub connected: bool,
+    pub paused: bool,
+    pub controls: Pinned
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RemoteFolder {
     pub person: u8,
+    pub remote: Option<String>,
     pub who: Option<String>,
     pub status: String,
     pub online: bool,
@@ -298,6 +314,7 @@ pub enum ToApp {
     #[serde(rename_all = "camelCase")]
     RemoteBind { slot: String, group_id: String, control_id: String },
     RemoteClear { slot: String },
+    Remote { id: String, action: Box<ToApp> },
     #[serde(rename_all = "camelCase")]
     Answer { peer_id: String, answer: Answer },
     Stop,
