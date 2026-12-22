@@ -1,6 +1,7 @@
 use egui::Ui;
 
 use super::Page;
+use crate::server::viewer::Source;
 use crate::wrist::protocol::{Answer, Ask, State, ToApp, Viewer};
 use crate::wrist::ui::theme::{icon, ROW_HEIGHT};
 use crate::wrist::ui::widgets::{self, ago, Scroll};
@@ -61,6 +62,15 @@ fn here(ui: &mut Ui, cx: &mut Cx, viewer: &Viewer) {
         None => groups
     };
     widgets::initial_row(ui, cx, &viewer.name, &sub, |ui, cx| {
+        for source in viewer.sources.iter().rev() {
+            let (name, symbol) = match source {
+                Source::Web => ("Website", icon::WEBSITE),
+                Source::App => ("App", icon::APP)
+            };
+            let rect = widgets::take(ui, 20.0, 20.0);
+            widgets::icon(ui, rect.center(), symbol, 18.0, cx.theme.fg);
+            cx.mark(name, rect);
+        }
         if let Some(last) = &viewer.last {
             widgets::note(ui, cx, &ago(last.at));
         }

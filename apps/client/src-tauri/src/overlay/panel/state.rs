@@ -60,6 +60,7 @@ fn viewers(app: &AppHandle) -> Vec<Viewer> {
             last: panel.activity.iter().find(|entry| entry.who == viewer.display_name).cloned(),
             groups: groups.iter().filter_map(|id| names.iter().find(|group| &group.id == id).map(|group| group.name.clone())).collect(),
             signed_in: viewer.discord_id.is_some(),
+            sources: viewer.sources,
             name: viewer.display_name
         })
         .collect()
