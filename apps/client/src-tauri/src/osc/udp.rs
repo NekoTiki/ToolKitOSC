@@ -113,6 +113,7 @@ pub(super) fn handle_message(app: &AppHandle, raw: rosc::OscMessage, origin: Ori
         crate::owo::on_parameter(app, &osc_msg);
         crate::overlay::on_parameter(app, &osc_msg);
         crate::mcp::on_parameter(app, &osc_msg);
+        crate::remotes::avatar::on_parameter(app, &osc_msg);
         crate::setup::stop::on_parameter(app, &osc_msg);
     }
 
@@ -151,6 +152,7 @@ fn on_avatar_change(app: &AppHandle, avatar_id: &str) -> bool {
 
     *state.avatar_details.lock().unwrap() = Some(details.clone());
     crate::setup::refresh(app);
+    crate::remotes::avatar::avatar_changed(app);
     let _ = app.emit("vrc-avatar-details", &details);
 
     let loaded_cache = cache::load(app, &details.id);
