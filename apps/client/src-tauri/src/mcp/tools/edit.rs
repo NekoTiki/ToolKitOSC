@@ -89,6 +89,13 @@ pub struct UpdateControlRequest {
 
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ShowRequest {
+    #[schemars(description = "Ids of the hidden groups to show, from list_controls.")]
+    group_ids: Vec<String>
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ProfileRequest {
     /// Leave out for a new one. Only profiles you made, and the host hasn't kept, can be changed.
     id: Option<String>,
@@ -239,6 +246,17 @@ fn regroup_drafts(groups: &mut Vec<Value>, requested: Vec<MoveGroup>, assistant:
     Ok(made)
 }
 
+fn show(groups: &mut [Value], ids: &[String]) -> Result<(), String> {
+    if ids.is_empty() {
+        return Err("Give at least one group id".to_owned());
+    }
+    for id in ids {
+        let group = groups.iter_mut().find(|group| str_of(group, "id") == Some(id)).ok_or_else(|| format!("No group {id}: get the ids from list_controls"))?;
+        group["hidden"] = json!(false);
+    }
+    Ok(())
+}
+
 fn apply_changes(control: &mut Value, changes: serde_json::Map<String, Value>, by: &CreatedBy) -> Result<(), String> {
     let fields = control.as_object_mut().ok_or("That control isn't an object")?;
     for (key, value) in changes {
@@ -330,6 +348,12 @@ impl Session {
     #[tool(description = "Sorts draft controls you made into other hidden groups, by name. Controls the host made or kept can't be moved. Moves all of them or none, and removes a hidden group this leaves empty.")]
     fn move_drafts(&self, Parameters(request): Parameters<MoveRequest>) -> Result<String, String> {
         json(crate::setup::edit_worn(&self.app, |file| regroup_drafts(&mut file.groups, request.groups, &self.name()))?)
+    }
+
+    #[tool(description = "Shows hidden groups to viewers, who can then use their controls. Only when the host asked for it: they always have to allow it. Hiding a group again is up to the host.")]
+    fn show_groups(&self, Parameters(request): Parameters<ShowRequest>) -> Result<String, String> {
+        crate::setup::edit_worn(&self.app, |file| show(&mut file.groups, &request.group_ids))?;
+        Ok("Shown to viewers".to_owned())
     }
 
     #[tool(description = "Changes some settings of a control. While Edit is on Ask, the host sees the control and your changes before allowing it.")]
@@ -513,6 +537,15 @@ mod tests {
         for refused in [vec!["kept"], vec!["other"], vec!["missing"], vec!["a", "a"], vec![]] {
             assert!(regroup_drafts(&mut start.clone(), vec![ask("Body", &refused)], "x").is_err(), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn showing_changes_only_the_groups_asked_for() {
+        let mut groups = vec![json!({ "id": "a", "hidden": true }), json!({ "id": "b", "hidden": true })];
+        show(&mut groups, &["a".to_owned()]).unwrap();
+        assert_eq!(groups.iter().map(hidden).collect::<Vec<_>>(), [false, true]);
+        assert!(show(&mut groups, &[]).is_err());
+        assert!(show(&mut groups, &["nope".to_owned()]).is_err());
     }
 
     #[test]

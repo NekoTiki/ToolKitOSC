@@ -46,6 +46,13 @@ const findControlName = (id: string): string => controls.value.flatMap((group) =
 
 const sections = computed((): { name: string; items: string[] }[] => {
   const { tool } = props.approval
+  if (tool === 'show_groups' && Array.isArray(args.value.groupIds)) {
+    return args.value.groupIds.map((id) => {
+      const group = controls.value.find((entry) => entry.id === id)
+
+      return { name: group?.name ?? String(id), items: group?.controls.map((control) => control.name) ?? [] }
+    })
+  }
   if ((tool !== 'create_controls' && tool !== 'move_drafts') || !Array.isArray(args.value.groups)) return []
 
   return (args.value.groups as { name?: unknown; controls?: { name?: unknown }[]; controlIds?: unknown[] }[]).map((group) => ({
@@ -86,6 +93,8 @@ const summary = computed((): { before: string; name: string; after?: string } =>
       return { before: 'Add', name: groupedCount('draft control') }
     case 'move_drafts':
       return { before: 'Sort', name: groupedCount('draft control') }
+    case 'show_groups':
+      return { before: 'Let viewers see and use', name: groupedCount('control') }
     case 'update_control':
       return { before: 'Change', name: controlName() }
     case 'delete_draft':
@@ -172,6 +181,7 @@ const lines = computed((): string[] => {
         Allow
       </UButton>
       <UButton
+        v-if="approval.tool !== 'show_groups'"
         color="neutral"
         variant="subtle"
         title="Allow this tool for 10 minutes"

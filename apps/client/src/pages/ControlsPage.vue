@@ -207,10 +207,11 @@ const toggleSelectAll = (): void => {
   selectedGroupIds.value = allSelected.value ? new Set() : new Set(controls.value.map((group) => group.id))
 }
 
+const allHidden = computed(() => selectedGroupIds.value.size > 0 && [...selectedGroupIds.value].every((id) => controls.value.find((group) => group.id === id)?.hidden))
+
 const bulkHide = (): void => {
   const ids = [...selectedGroupIds.value]
-  // Hide all, unless every selected group is already hidden - then show them.
-  const hide = !ids.every((id) => controls.value.find((group) => group.id === id)?.hidden)
+  const hide = !allHidden.value
 
   setGroupsHidden(ids, hide)
   selectedGroupIds.value = new Set()
@@ -752,7 +753,7 @@ const mode = computed<'use' | 'edit'>({
         </div>
         <div class="grid grid-cols-2 gap-1.5">
           <UButton
-            icon="i-lucide-eye-off"
+            :icon="allHidden ? 'i-lucide-eye' : 'i-lucide-eye-off'"
             color="neutral"
             variant="subtle"
             size="md"
@@ -760,7 +761,7 @@ const mode = computed<'use' | 'edit'>({
             :disabled="!selectedGroupIds.size"
             @click="bulkHide"
           >
-            Hide
+            {{ allHidden ? 'Show' : 'Hide' }}
           </UButton>
           <UButton
             icon="i-lucide-trash-2"
