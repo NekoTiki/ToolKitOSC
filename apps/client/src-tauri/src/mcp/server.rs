@@ -72,6 +72,30 @@ async fn check_key(key: Option<String>, request: Request, next: Next) -> Respons
     }
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolInfo {
+    name: String,
+    title: String,
+    level: guard::Level,
+    asks_by_default: bool
+}
+
+fn router() -> ToolRouter<Session> {
+    Session::read_router() + Session::play_router() + Session::edit_router()
+}
+
+pub fn tools() -> Vec<ToolInfo> {
+    router()
+        .list_all()
+        .into_iter()
+        .filter_map(|tool| {
+            let level = guard::level_of(&tool.name)?;
+            Some(ToolInfo { asks_by_default: guard::asks_by_default(&tool.name), title: tool.title.unwrap_or_else(|| tool.name.to_string()), name: tool.name.to_string(), level })
+        })
+        .collect()
+}
+
 /// What answers an assistant: one per MCP session, or one per request for clients on protocol
 /// 2026-07-28, which have no session. Who's calling is kept in `super::assistants`, by name.
 pub struct Session {
@@ -83,7 +107,7 @@ pub struct Session {
 
 impl Session {
     fn new(app: AppHandle) -> Self {
-        Self { app, name: Mutex::new(None), tools: Self::read_router() + Self::play_router() + Self::edit_router() }
+        Self { app, name: Mutex::new(None), tools: router() }
     }
 
     /// The assistant's name, as the host sees it.
@@ -96,15 +120,15 @@ impl Session {
         bridge::request(&self.app, kind, &self.name(), args, bridge::READ_TIMEOUT).await
     }
 
-    /// The approval pop-up for a tool on Ask. Err is what the assistant is told.
-    async fn approve(&self, tool: &str, arguments: Option<&serde_json::Map<String, serde_json::Value>>) -> Result<(), &'static str> {
-        if super::allowed_for_now(&self.app, &self.name(), tool) {
+    /// The approval pop-up for a tool on Ask or Always ask. Err is what the assistant is told.
+    async fn approve(&self, tool: &str, always: bool, arguments: Option<&serde_json::Map<String, serde_json::Value>>) -> Result<(), &'static str> {
+        if !always && super::allowed_for_now(&self.app, &self.name(), tool) {
             return Ok(());
         }
-        let args = serde_json::json!({ "tool": tool, "arguments": arguments });
+        let args = serde_json::json!({ "tool": tool, "arguments": arguments, "alwaysAsk": always });
         match bridge::request(&self.app, "approve", &self.name(), args, bridge::APPROVAL_TIMEOUT).await {
             Ok(answer) if answer == "allow" => Ok(()),
-            Ok(answer) if answer == "allow-10-min" => {
+            Ok(answer) if !always && answer == "allow-10-min" => {
                 super::allow_for(&self.app, &self.name(), tool, ALLOW_FOR);
                 Ok(())
             }
@@ -114,9 +138,9 @@ impl Session {
     }
 
     /// Resources are read by the client on its own, not by the model, so they never wait for the
-    /// pop-up: only Read on On serves them.
-    fn resources_allowed(&self) -> bool {
-        guard::decide(&super::store::get(&self.app), "get_avatar", guard::Blocks::default()) == Ok(Permission::On)
+    /// pop-up: only a tool that runs without asking serves its resource.
+    fn runs_freely(&self, tool: &str) -> bool {
+        guard::decide(&super::store::get(&self.app), tool, guard::Blocks::default()) == Ok(Permission::On)
     }
 }
 
@@ -124,6 +148,14 @@ const AVATAR: &str = "tkosc://avatar/current";
 const ACTIVITY: &str = "tkosc://activity/live";
 const AUTOMATION_DOCS: &str = "tkosc://docs/automations";
 const CONTROL_DOCS: &str = "tkosc://docs/control-types";
+
+fn resource_tool(uri: &str) -> Option<&'static str> {
+    match uri {
+        AVATAR => Some("get_avatar"),
+        ACTIVITY => Some("get_activity"),
+        _ => None
+    }
+}
 
 fn refused(text: &str) -> CallToolResponse {
     CallToolResult::error(vec![ContentBlock::text(text)]).into()
@@ -151,8 +183,8 @@ impl ServerHandler for Session {
         }
         match guard::decide(&super::store::get(&self.app), &name, super::blocks(&self.app)) {
             Err(reason) => return Ok(refused(reason)),
-            Ok(Permission::Ask) => {
-                if let Err(reason) = self.approve(&name, request.arguments.as_ref()).await {
+            Ok(permission @ (Permission::Ask | Permission::AlwaysAsk)) => {
+                if let Err(reason) = self.approve(&name, permission == Permission::AlwaysAsk, request.arguments.as_ref()).await {
                     return Ok(refused(reason));
                 }
             }
@@ -170,21 +202,20 @@ impl ServerHandler for Session {
     }
 
     async fn list_resources(&self, _request: Option<PaginatedRequestParams>, _context: RequestContext<RoleServer>) -> Result<ListResourcesResult, ErrorData> {
-        if !self.resources_allowed() {
-            return Ok(ListResourcesResult::default());
-        }
         let resource = |uri: &str, name: &str, description: &str| Resource::new(uri, name).with_description(description).with_mime_type("application/json");
-        Ok(ListResourcesResult::with_all_items(vec![
+        let mut resources = vec![
             resource(AVATAR, "Current avatar", "The avatar you're wearing, its parameters and their last values"),
             resource(ACTIVITY, "Activity", "The last 50 things viewers and assistants did"),
             resource(AUTOMATION_DOCS, "Automation shapes", "JSON Schema of what save_automation takes: every kind of when, only if and then"),
             resource(CONTROL_DOCS, "Control shapes", "JSON Schema of every control type, for create_controls")
-        ]))
+        ];
+        resources.retain(|resource| resource_tool(&resource.uri).is_none_or(|tool| self.runs_freely(tool)));
+        Ok(ListResourcesResult::with_all_items(resources))
     }
 
     async fn read_resource(&self, request: ReadResourceRequestParams, _context: RequestContext<RoleServer>) -> Result<ReadResourceResponse, ErrorData> {
-        if !self.resources_allowed() {
-            return Err(ErrorData::invalid_request("Read is off or on Ask in ToolKitOSC", None));
+        if resource_tool(&request.uri).is_some_and(|tool| !self.runs_freely(tool)) {
+            return Err(ErrorData::invalid_request("The host blocked this or wants to be asked first in ToolKitOSC", None));
         }
         let text = match request.uri.as_str() {
             AVATAR => self.avatar_all(),
@@ -195,5 +226,18 @@ impl ServerHandler for Session {
         };
         let text = text.map_err(|err| ErrorData::internal_error(err, None))?;
         Ok(ReadResourceResult::new(vec![ResourceContents::text(text, request.uri).with_mime_type("application/json")]).into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tool_has_a_level_and_a_title() {
+        for tool in router().list_all() {
+            assert!(guard::level_of(&tool.name).is_some(), "{} has no level", tool.name);
+            assert!(tool.title.is_some(), "{} has no title", tool.name);
+        }
     }
 }

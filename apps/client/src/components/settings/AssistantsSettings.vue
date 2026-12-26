@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import AssistantTools from '@renderer/components/settings/AssistantTools.vue'
+import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useMcpClients } from '@renderer/composables/useMcpBridge'
-import type { McpLevels, McpPermission, McpSettings } from '@renderer/lib/tauri-bridge'
+import type { McpSettings } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { timeAgo } from '@renderer/utils/time'
 import { computed, ref } from 'vue'
@@ -20,27 +22,6 @@ const clients = useMcpClients()
 const key = ref<string | null>(null)
 
 void api.mcpSettings().then((value) => (settings.value = value))
-
-const PERMISSIONS: { value: McpPermission; label: string }[] = [
-  { value: 'off', label: 'Off' },
-  { value: 'ask', label: 'Ask' },
-  { value: 'on', label: 'On' }
-]
-
-const LEVELS: { key: keyof McpLevels; label: string; description: string }[] = [
-  { key: 'read', label: 'Read', description: 'Your avatar, controls, presets and Activity' },
-  {
-    key: 'play',
-    label: 'Play',
-    description: 'Controls, presets, toys and the chatbox, like a viewer'
-  },
-  {
-    key: 'edit',
-    label: 'Edit',
-    description: 'Drafts of controls, profiles, automations and patterns. Keeping drafts and showing groups to viewers always asks.'
-  },
-  { key: 'shock', label: 'Shock', description: 'OpenShock controls, with their usual limits' }
-]
 
 type Client = 'claude-code' | 'claude-desktop' | 'cursor' | 'vscode'
 
@@ -150,122 +131,92 @@ const savePort = (): void => {
 </script>
 
 <template>
-  <template v-if="settings">
-    <FormSection
-      title="Connected"
-      :description="clients.length ? undefined : 'No assistant connected. Set one up below.'"
-    >
-      <div
-        v-if="clients.length"
-        class="grid divide-y divide-(--ui-border)"
+  <SettingsColumns v-if="settings">
+    <template #left>
+      <FormSection
+        title="Connected"
+        :description="clients.length ? undefined : 'No assistant connected. Set one up below.'"
       >
         <div
-          v-for="item in clients"
-          :key="item.id"
-          class="flex min-h-13 items-center gap-3"
+          v-if="clients.length"
+          class="grid divide-y divide-(--ui-border)"
         >
-          <span
-            class="size-2.5 shrink-0 rounded-full bg-success shadow-[0_0_8px_var(--ui-success)]"
-          />
-          <div class="grid min-w-0 flex-1">
-            <b class="truncate font-medium text-highlighted">{{ item.name }}</b>
-            <small class="truncate text-muted">
-              Since {{ timeAgo(item.since) }} · {{ item.calls }}
-              {{ item.calls === 1 ? 'call' : 'calls'
-              }}<template v-if="item.lastTool"> · last: {{ item.lastTool }}</template>
-            </small>
+          <div
+            v-for="item in clients"
+            :key="item.id"
+            class="flex min-h-13 items-center gap-3"
+          >
+            <span
+              class="size-2.5 shrink-0 rounded-full bg-success shadow-[0_0_8px_var(--ui-success)]"
+            />
+            <div class="grid min-w-0 flex-1">
+              <b class="truncate font-medium text-highlighted">{{ item.name }}</b>
+              <small class="truncate text-muted">
+                Since {{ timeAgo(item.since) }} · {{ item.calls }}
+                {{ item.calls === 1 ? 'call' : 'calls'
+                }}<template v-if="item.lastTool"> · last: {{ item.lastTool }}</template>
+              </small>
+            </div>
           </div>
         </div>
-      </div>
-    </FormSection>
+      </FormSection>
 
-    <FormSection
-      title="What assistants may do"
-      description="Ask makes you allow each call. Stop everything always works for them, and only you can resume."
-    >
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div
-          v-for="level in LEVELS"
-          :key="level.key"
-          class="grid content-start gap-2 rounded-field bg-(--aurora-well) p-3"
-        >
-          <div class="grid gap-0.5">
-            <b class="font-semibold text-highlighted">{{ level.label }}</b>
-            <small class="text-muted">{{ level.description }}</small>
-          </div>
-          <SegmentedControl
-            :model-value="settings.levels[level.key]"
-            class="*:flex-auto"
-            :items="PERMISSIONS"
-            :aria-label="`${level.label} permission`"
-            accent
-            @update:model-value="save((s) => (s.levels[level.key] = $event))"
-          />
-        </div>
-      </div>
-      <USwitch
-        :model-value="settings.rawParameters"
-        label="Raw parameters"
-        description="Play may set any avatar parameter directly, except ones a control locked for assistants drives."
-        @update:model-value="save((s) => (s.rawParameters = !!$event))"
-      />
-      <USwitch
-        :model-value="settings.switchProfiles"
-        label="Switch profiles"
-        description="Play may change the active profile, which decides what everyone may do."
-        @update:model-value="save((s) => (s.switchProfiles = !!$event))"
-      />
-    </FormSection>
-
-    <FormSection
-      title="Connect an assistant"
-      description="It only works on this PC, while ToolKitOSC runs."
-    >
-      <SegmentedControl
-        v-model="client"
-        :items="CLIENTS"
-        aria-label="Assistant"
-      />
-      <p class="text-sm text-muted">
-        {{ HOW[client] }}
-      </p>
-      <pre
-        class="overflow-x-auto rounded-2xl bg-(--aurora-well) p-3 font-mono text-xs whitespace-pre text-default"
-      >{{ shown }}</pre>
-      <div class="flex flex-wrap items-center gap-2">
-        <UButton
-          label="Copy"
-          icon="i-lucide-clipboard-copy"
-          @click="copy"
-        />
-        <UButton
-          :label="key ? 'Hide key' : 'Show key'"
-          :icon="key ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-          color="neutral"
-          variant="outline"
-          @click="toggleKey"
-        />
-        <UButton
-          label="New key"
-          icon="i-lucide-key-round"
-          color="neutral"
-          variant="outline"
-          @click="newKey"
-        />
-      </div>
-      <UFormField
-        label="Port"
-        description="Change it only if another program uses it, then set up your assistants again."
+      <FormSection
+        title="Connect an assistant"
+        description="It only works on this PC, while ToolKitOSC runs."
       >
-        <UInput
-          v-model.number="port"
-          type="number"
-          :placeholder="String(settings.port)"
-          class="w-32"
-          @change="savePort"
-          @keyup.enter="savePort"
+        <SegmentedControl
+          v-model="client"
+          :items="CLIENTS"
+          aria-label="Assistant"
         />
-      </UFormField>
-    </FormSection>
-  </template>
+        <p class="text-sm text-muted">
+          {{ HOW[client] }}
+        </p>
+        <pre
+          class="overflow-x-auto rounded-2xl bg-(--aurora-well) p-3 font-mono text-xs whitespace-pre text-default"
+        >{{ shown }}</pre>
+        <div class="flex flex-wrap items-center gap-2">
+          <UButton
+            label="Copy"
+            icon="i-lucide-clipboard-copy"
+            @click="copy"
+          />
+          <UButton
+            :label="key ? 'Hide key' : 'Show key'"
+            :icon="key ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+            color="neutral"
+            variant="outline"
+            @click="toggleKey"
+          />
+          <UButton
+            label="New key"
+            icon="i-lucide-key-round"
+            color="neutral"
+            variant="outline"
+            @click="newKey"
+          />
+        </div>
+        <UFormField
+          label="Port"
+          description="Change it only if another program uses it, then set up your assistants again."
+        >
+          <UInput
+            v-model.number="port"
+            type="number"
+            :placeholder="String(settings.port)"
+            class="w-32"
+            @change="savePort"
+            @keyup.enter="savePort"
+          />
+        </UFormField>
+      </FormSection>
+    </template>
+    <template #right>
+      <AssistantTools
+        :settings="settings"
+        @save="save"
+      />
+    </template>
+  </SettingsColumns>
 </template>

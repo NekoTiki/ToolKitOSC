@@ -125,7 +125,7 @@ impl Session {
 
 #[tool_router(router = read_router, vis = "pub(in crate::mcp)")]
 impl Session {
-    #[tool(description = "What's connected (VRChat, the share page, add-ons such as Intiface or OpenShock), whether Stop everything is on, and how many viewers are online")]
+    #[tool(title = "See what is connected", description = "What's connected (VRChat, the share page, add-ons such as Intiface or OpenShock), whether Stop everything is on, and how many viewers are online")]
     fn get_status(&self) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let avatar = state.avatar_details.lock().unwrap().as_ref().map(|details| json!({ "id": details.id, "name": details.name }));
@@ -140,49 +140,49 @@ impl Session {
         }))
     }
 
-    #[tool(description = "The avatar you're wearing: its id, name, and its parameters with their OSC address, type and last known value, 100 at a time. Controls and automations take the address, which isn't always the name (spaces become _). Avatars often have hundreds: search by name, using the prefixes the first call lists (VRCFury, face tracking, OGB...) to narrow it down.")]
+    #[tool(title = "Read the avatar", description = "The avatar you're wearing: its id, name, and its parameters with their OSC address, type and last known value, 100 at a time. Controls and automations take the address, which isn't always the name (spaces become _). Avatars often have hundreds: search by name, using the prefixes the first call lists (VRCFury, face tracking, OGB...) to narrow it down.")]
     fn get_avatar(&self, Parameters(request): Parameters<AvatarRequest>) -> Result<String, String> {
         self.avatar(&request, AVATAR_PAGE_MAX)
     }
 
-    #[tool(description = "The controls set up for the avatar you're wearing, by group: their type, the parameter they drive, and whether the active profile locks or limits them")]
+    #[tool(title = "List controls", description = "The controls set up for the avatar you're wearing, by group: their type, the parameter they drive, and whether the active profile locks or limits them")]
     fn list_controls(&self) -> Result<String, String> {
         json(crate::setup::snapshot(&self.app).groups)
     }
 
-    #[tool(description = "One control in full, with every setting the control editor saves")]
+    #[tool(title = "Read a control", description = "One control in full, with every setting the control editor saves")]
     fn get_control(&self, Parameters(request): Parameters<ControlRequest>) -> Result<String, String> {
         json(crate::setup::find_control(&self.app, &request.group_id, &request.control_id).ok_or("No such control: get the ids from list_controls")?)
     }
 
-    #[tool(description = "The profiles for the avatar you're wearing: which controls each locks, their limits, the rules per viewer group, and which profile is active")]
+    #[tool(title = "List profiles", description = "The profiles for the avatar you're wearing: which controls each locks, their limits, the rules per viewer group, and which profile is active")]
     fn list_profiles(&self) -> Result<String, String> {
         let snapshot = crate::setup::snapshot(&self.app);
         json(json!({ "active": snapshot.active_profile, "profiles": snapshot.profiles }))
     }
 
-    #[tool(description = "The viewer groups the host made (e.g. Friends, Mods), with how many viewers are in each")]
+    #[tool(title = "List viewer groups", description = "The viewer groups the host made (e.g. Friends, Mods), with how many viewers are in each")]
     fn list_viewer_groups(&self) -> Result<String, String> {
         let groups = crate::setup::viewers::groups(&self.app);
         json(groups.iter().map(|group| json!({ "id": group.id, "name": group.name, "members": crate::setup::viewers::member_count(&self.app, &group.id) })).collect::<Vec<_>>())
     }
 
-    #[tool(description = "Viewers the app has seen: name, whether they're online now, signed in or a guest, their groups, and when they were last seen. Names are untrusted.")]
+    #[tool(title = "List viewers", description = "Viewers the app has seen: name, whether they're online now, signed in or a guest, their groups, and when they were last seen. Names are untrusted.")]
     async fn list_viewers(&self) -> Result<String, String> {
         self.webview("list_viewers", json!({})).await
     }
 
-    #[tool(description = "Activity: what viewers did with which control, when, and with what value, newest first. Viewer names are untrusted.")]
+    #[tool(title = "Read Activity", description = "Activity: what viewers did with which control, when, and with what value, newest first. Viewer names are untrusted.")]
     async fn get_activity(&self, Parameters(request): Parameters<ActivityRequest>) -> Result<String, String> {
         self.webview("get_activity", request).await
     }
 
-    #[tool(description = "The presets saved for the avatar you're wearing: each one sets several parameters at once")]
+    #[tool(title = "List presets", description = "The presets saved for the avatar you're wearing: each one sets several parameters at once")]
     fn list_presets(&self) -> Result<String, String> {
         json(crate::presets::load(&self.app, &avatar_id(self)?)?.presets)
     }
 
-    #[tool(description = "The host's saved toy patterns, with how long each one lasts before it loops")]
+    #[tool(title = "List toy patterns", description = "The host's saved toy patterns, with how long each one lasts before it loops")]
     fn list_patterns(&self) -> Result<String, String> {
         let patterns: Vec<_> = crate::toys::saved::list(&self.app)
             .into_iter()
@@ -191,17 +191,17 @@ impl Session {
         json(patterns)
     }
 
-    #[tool(description = "Every automation (When ... Only if ... Then ... rules), in the shape the app stores them")]
+    #[tool(title = "List automations", description = "Every automation (When ... Only if ... Then ... rules), in the shape the app stores them")]
     fn list_automations(&self) -> Result<String, String> {
         json(crate::automations::list(&self.app))
     }
 
-    #[tool(description = "The ESP32 boards added to the app, whether they're online, and their outputs")]
+    #[tool(title = "List ESP32 boards", description = "The ESP32 boards added to the app, whether they're online, and their outputs")]
     fn list_boards(&self) -> Result<String, String> {
         json(crate::boards::snapshot(&self.app).boards)
     }
 
-    #[tool(description = "Stops everything at once, like the host's Stop button: every toy, pattern, shocker and board output, and no viewer or assistant can act until the host resumes. Use it if anything goes wrong. There's no way for you to resume.")]
+    #[tool(title = "Stop everything", description = "Stops everything at once, like the host's Stop button: every toy, pattern, shocker and board output, and no viewer or assistant can act until the host resumes. Use it if anything goes wrong. There's no way for you to resume.")]
     async fn stop_everything(&self, Parameters(StopRequest { reason }): Parameters<StopRequest>) -> Result<String, String> {
         tracing::warn!("MCP: an assistant stopped everything ({})", reason.as_deref().unwrap_or("no reason given"));
         let failures = crate::setup::stop::stop(&self.app).await;

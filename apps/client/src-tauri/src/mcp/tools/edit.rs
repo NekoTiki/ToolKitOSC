@@ -1,7 +1,7 @@
 //! Edit tools: the assistant makes drafts. New automations are saved turned off, new controls go
 //! into hidden groups it names, and everything it makes carries `createdBy` until you
 //! press Keep or edit it yourself. It may change or delete only its own drafts, except
-//! `update_control`, which shows you the change first while Edit is on Ask.
+//! `update_control`, which shows you the change first when it needs approval.
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{schemars, tool, tool_router};
 use serde_json::{json, Value};
@@ -347,7 +347,7 @@ impl Session {
 
 #[tool_router(router = edit_router, vis = "pub(in crate::mcp)")]
 impl Session {
-    #[tool(description = "Saves an automation as a draft, turned off: the host turns it on after looking at it. Read tkosc://docs/automations for the shapes of when, then and onlyIf.")]
+    #[tool(title = "Save an automation as a draft", description = "Saves an automation as a draft, turned off: the host turns it on after looking at it. Read tkosc://docs/automations for the shapes of when, then and onlyIf.")]
     fn save_automation(&self, Parameters(request): Parameters<AutomationRequest>) -> Result<String, String> {
         // Raw OSC can do anything and nothing checks it: only the host adds those.
         let osc = |action: &Action| matches!(action, Action::OscMessage { .. });
@@ -373,7 +373,7 @@ impl Session {
         json(json!({ "id": id, "enabled": false }))
     }
 
-    #[tool(description = "Runs one of your draft automations' steps once, like the Test button, to check it does what you meant")]
+    #[tool(title = "Test a draft automation", description = "Runs one of your draft automations' steps once, like the Test button, to check it does what you meant")]
     fn test_automation(&self, Parameters(IdRequest { id }): Parameters<IdRequest>) -> Result<String, String> {
         let automation = crate::automations::list(&self.app).into_iter().find(|a| a.id == id).ok_or("No such automation")?;
         if !mine(automation.created_by.as_ref(), &self.name()) {
@@ -383,7 +383,7 @@ impl Session {
         Ok("Ran its steps once".to_owned())
     }
 
-    #[tool(description = "Saves a toy pattern as a draft, from intensities every 50 ms. Toy pattern controls can then offer it.")]
+    #[tool(title = "Save a toy pattern as a draft", description = "Saves a toy pattern as a draft, from intensities every 50 ms. Toy pattern controls can then offer it.")]
     fn save_pattern(&self, Parameters(request): Parameters<PatternRequest>) -> Result<String, String> {
         if request.samples.len() < 20 || request.samples.len() > MAX_PATTERN_SAMPLES {
             return Err("From 20 to 600 samples: 1 to 30 seconds".to_owned());
@@ -397,29 +397,29 @@ impl Session {
         json(json!({ "id": id }))
     }
 
-    #[tool(description = "Adds controls for the avatar you're wearing, sorted into the groups you name, as drafts. The groups are hidden, so viewers don't see them until the host shows them. Saves all of them or none.")]
+    #[tool(title = "Add draft controls", description = "Adds controls for the avatar you're wearing, sorted into the groups you name, as drafts. The groups are hidden, so viewers don't see them until the host shows them. Saves all of them or none.")]
     fn create_controls(&self, Parameters(request): Parameters<ControlsRequest>) -> Result<String, String> {
         json(crate::setup::edit_worn(&self.app, |file| add_drafts(&mut file.groups, request.groups, &self.created_by()))?)
     }
 
-    #[tool(description = "Sorts draft controls you made into other hidden groups, by name. Controls the host made or kept can't be moved. Moves all of them or none, and removes a hidden group this leaves empty.")]
+    #[tool(title = "Sort drafts into groups", description = "Sorts draft controls you made into other hidden groups, by name. Controls the host made or kept can't be moved. Moves all of them or none, and removes a hidden group this leaves empty.")]
     fn move_drafts(&self, Parameters(request): Parameters<MoveRequest>) -> Result<String, String> {
         json(crate::setup::edit_worn(&self.app, |file| regroup_drafts(&mut file.groups, request.groups, &self.name()))?)
     }
 
-    #[tool(description = "Marks your draft controls in these groups as kept, and shows the groups to viewers if asked. Only once the host has reviewed them and said they're fine: they always have to allow it. Kept controls are the host's: you can't move or delete them anymore.")]
+    #[tool(title = "Keep drafts", description = "Marks your draft controls in these groups as kept, and shows the groups to viewers if asked. Only once the host has reviewed them and said they're fine. Kept controls are the host's: you can't move or delete them anymore.")]
     fn keep_drafts(&self, Parameters(request): Parameters<KeepRequest>) -> Result<String, String> {
         let kept = crate::setup::edit_worn(&self.app, |file| keep(&mut file.groups, &request, &self.name()))?;
         json(json!({ "kept": kept, "shown": request.show }))
     }
 
-    #[tool(description = "Shows hidden groups to viewers, who can then use their controls. Only when the host asked for it: they always have to allow it. Hiding a group again is up to the host.")]
+    #[tool(title = "Show groups to viewers", description = "Shows hidden groups to viewers, who can then use their controls. Only when the host asked for it. Hiding a group again is up to the host.")]
     fn show_groups(&self, Parameters(request): Parameters<ShowRequest>) -> Result<String, String> {
         crate::setup::edit_worn(&self.app, |file| show(&mut file.groups, &request.group_ids))?;
         Ok("Shown to viewers".to_owned())
     }
 
-    #[tool(description = "Changes some settings of a control. While Edit is on Ask, the host sees the control and your changes before allowing it.")]
+    #[tool(title = "Change a control", description = "Changes some settings of a control. When it needs approval, the host sees the control and your changes before allowing it.")]
     fn update_control(&self, Parameters(request): Parameters<UpdateControlRequest>) -> Result<String, String> {
         crate::setup::edit_worn(&self.app, |file| {
             let control = find_mut(&mut file.groups, &request.group_id, &request.control_id).ok_or("No such control: get the ids from list_controls")?;
@@ -428,7 +428,7 @@ impl Session {
         json(Value::Null)
     }
 
-    #[tool(description = "Saves a profile as a draft: which controls it locks, their limits, and the rules per viewer group. It isn't active until the host switches to it.")]
+    #[tool(title = "Save a profile as a draft", description = "Saves a profile as a draft: which controls it locks, their limits, and the rules per viewer group. It isn't active until the host switches to it.")]
     fn save_profile(&self, Parameters(request): Parameters<ProfileRequest>) -> Result<String, String> {
         let snapshot = crate::setup::snapshot(&self.app);
         let id = self.draft_id(request.id, |id| snapshot.profiles.iter().find(|p| p.id == id).map(|p| p.created_by.clone()))?;
@@ -455,7 +455,7 @@ impl Session {
         json(json!({ "id": id }))
     }
 
-    #[tool(description = "Deletes one of your drafts. Anything the host made, kept or edited stays.")]
+    #[tool(title = "Delete a draft", description = "Deletes one of your drafts. Anything the host made, kept or edited stays.")]
     async fn delete_draft(&self, Parameters(request): Parameters<DeleteRequest>) -> Result<String, String> {
         let name = self.name();
         match request.kind {
