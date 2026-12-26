@@ -7,6 +7,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
+use super::panel::Devices;
+use crate::overlay::panel::pinned;
+use crate::owo::model::Muscle;
+use crate::server::limits::OFF_ID;
 use crate::state::AppState;
 use crate::types::{OscArg, OscCommand, OscMessage};
 
@@ -136,15 +140,15 @@ pub fn parse(name: &str) -> Option<Slot> {
 
 pub fn accepts(kind: Kind, control_type: &str) -> bool {
     match kind {
-        Kind::Toggle => matches!(control_type, "boolean" | "boolean-group"),
-        Kind::Slider => control_type == "slider",
-        Kind::Option => matches!(control_type, "enum" | "step-enum"),
-        Kind::Button => matches!(control_type, "button" | "preset" | "intiface-toy" | "intiface-pattern") || control_type.starts_with("open-shock")
+        Kind::Toggle => matches!(control_type, "boolean" | "boolean-group" | "voice-fx"),
+        Kind::Slider => matches!(control_type, "slider" | "intiface-toy"),
+        Kind::Option => matches!(control_type, "enum" | "step-enum" | "boolean-enum" | "intiface-pattern"),
+        Kind::Button => matches!(control_type, "button" | "preset" | "intiface-toy" | "intiface-pattern" | "bhaptics" | "owo") || control_type.starts_with("open-shock")
     }
 }
 
 fn needs_hold(control_type: &str) -> bool {
-    matches!(control_type, "intiface-toy" | "intiface-pattern") || control_type.starts_with("open-shock")
+    matches!(control_type, "intiface-toy" | "intiface-pattern" | "bhaptics" | "owo") || control_type.starts_with("open-shock")
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -192,7 +196,7 @@ fn resolve<'a>(kind: Kind, saved: &[Binding], controls: &'a Value) -> Option<Mat
         let name = binding.name.trim().to_lowercase();
         let mut same = each(controls).filter(|(_, control)| {
             let control_type = text(control, "type").unwrap_or_default();
-            let fits = if kind == Kind::Button { control_type == binding.control_type } else { accepts(kind, control_type) };
+            let fits = if kind == Kind::Button { control_type == binding.control_type } else { accepts(kind, control_type) && !needs_hold(control_type) };
             fits && text(control, "name").is_some_and(|other| other.trim().to_lowercase() == name)
         });
         if let Some((group_id, control)) = same.next() {
@@ -259,14 +263,21 @@ pub fn command_for(kind: Kind, control: &Value, value: f64) -> Option<Value> {
         return None;
     }
     match kind {
+        Kind::Toggle if control_type == "voice-fx" => Some(pinned::voice_command(control, value > 0.5)),
         Kind::Toggle => {
             let reverse = control_type == "boolean" && control.get("reverse").and_then(Value::as_bool).unwrap_or(false);
             Some(json!({ "type": control_type, "value": (value > 0.5) != reverse }))
         }
-        Kind::Slider => Some(json!({ "type": "slider", "value": value.clamp(0.0, 1.0) })),
+        Kind::Slider => Some(json!({ "type": control_type, "value": value.clamp(0.0, 1.0) })),
+        Kind::Option if control_type == "intiface-pattern" => {
+            let Some(index) = (value.round() as usize).checked_sub(1) else {
+                return release_for(control);
+            };
+            Some(json!({ "type": control_type, "value": control.get("allowedPatterns")?.as_array()?.get(index)?.get("id")? }))
+        }
         Kind::Option => {
             let index = (value.round() as usize).checked_sub(1)?;
-            control.get("options")?.as_array()?.get(index)?;
+            control.get(if control_type == "boolean-enum" { "inputs" } else { "options" })?.as_array()?.get(index)?;
             Some(json!({ "type": control_type, "value": index }))
         }
         Kind::Button => match control_type {
@@ -275,6 +286,8 @@ pub fn command_for(kind: Kind, control: &Value, value: f64) -> Option<Value> {
                 let first = control.get("allowedPatterns")?.as_array()?.first()?.get("id")?.clone();
                 Some(json!({ "type": control_type, "value": first }))
             }
+            "bhaptics" => pinned::first_haptic_command(control),
+            "owo" => pinned::sensation_command(control, 0, &Muscle::ALL),
             _ => Some(json!({ "type": control_type }))
         }
     }
@@ -283,17 +296,21 @@ pub fn command_for(kind: Kind, control: &Value, value: f64) -> Option<Value> {
 fn release_for(control: &Value) -> Option<Value> {
     match text(control, "type")? {
         "intiface-toy" => Some(json!({ "type": "intiface-toy", "value": 0.0 })),
-        "intiface-pattern" => Some(json!({ "type": "intiface-pattern", "value": crate::server::limits::OFF_ID })),
+        "intiface-pattern" => Some(json!({ "type": "intiface-pattern", "value": OFF_ID })),
         _ => None
     }
 }
 
-pub fn value_for(kind: Kind, control: &Value, args: &Map<String, Value>) -> Option<f64> {
+fn value_for(kind: Kind, control: &Value, args: &Map<String, Value>, devices: &Devices) -> Option<f64> {
     let control_type = text(control, "type")?;
     if !accepts(kind, control_type) {
         return None;
     }
     match kind {
+        Kind::Toggle if control_type == "voice-fx" => {
+            let on = devices.voice.get(text(control, "id")?).and_then(|state| state.get("on")).and_then(Value::as_bool).unwrap_or(false);
+            Some(if on { 1.0 } else { 0.0 })
+        }
         Kind::Toggle => {
             let address = match control_type {
                 "boolean" => text(control, "inputAddress")?,
@@ -303,7 +320,17 @@ pub fn value_for(kind: Kind, control: &Value, args: &Map<String, Value>) -> Opti
             let reverse = control.get("reverse").and_then(Value::as_bool).unwrap_or(false);
             Some(if on != reverse { 1.0 } else { 0.0 })
         }
+        Kind::Slider if control_type == "intiface-toy" => Some(devices.toys.get(text(control, "id")?).copied().unwrap_or(0.0)),
         Kind::Slider => arg(args, text(control, "inputAddress")?).as_ref().and_then(number).or(Some(0.0)),
+        Kind::Option if control_type == "intiface-pattern" => {
+            let playing = devices.patterns.get(text(control, "id")?).map(|(id, _)| id.as_str());
+            let index = control.get("allowedPatterns")?.as_array()?.iter().position(|pattern| playing.is_some() && text(pattern, "id") == playing);
+            Some(index.map_or(0.0, |i| (i + 1) as f64))
+        }
+        Kind::Option if control_type == "boolean-enum" => {
+            let current = pinned::current_input(control, |address| arg(args, address).as_ref().and_then(number).is_some_and(|value| value >= 0.5));
+            Some(current.map_or(0.0, |i| (i + 1) as f64))
+        }
         Kind::Option => {
             let current = arg(args, text(control, "inputAddress")?).as_ref().and_then(number);
             let options = control.get("options")?.as_array()?;
@@ -585,7 +612,7 @@ pub fn on_parameter(app: &AppHandle, msg: &OscMessage) {
     let Some((remote, saved)) = bound(app, &slot) else {
         return;
     };
-    let Some((controls, _)) = super::room(app, &remote) else {
+    let Some((controls, ..)) = super::room(app, &remote) else {
         return;
     };
     let Some(found) = resolve(slot.kind, &saved, &controls) else {
@@ -594,7 +621,14 @@ pub fn on_parameter(app: &AppHandle, msg: &OscMessage) {
     let command = command_for(slot.kind, found.control, value).map(|command| address(&found, command));
 
     if slot.kind != Kind::Button {
-        send(app, &remote, command);
+        match release_for(found.control).map(|release| address(&found, release)).filter(|release| command.as_ref() == Some(release)) {
+            Some(release) => {
+                if let Err(err) = super::send_release(app, &remote, release) {
+                    tracing::debug!("Radial release not sent: {err}");
+                }
+            }
+            None => send(app, &remote, command)
+        }
         snap_back(app, remote);
         return;
     }
@@ -642,7 +676,7 @@ pub fn sync(app: &AppHandle, remote: &str) {
     let Some((avatar_id, _, slots)) = avatar(app) else {
         return;
     };
-    let Some((controls, args)) = super::room(app, remote) else {
+    let Some((controls, args, devices)) = super::room(app, remote) else {
         return;
     };
     let (bindings, settling) = with(app, |engine| (saved_for(engine, &avatar_id), settling(engine)));
@@ -657,7 +691,7 @@ pub fn sync(app: &AppHandle, remote: &str) {
         let Some(found) = bindings.slots.get(&slot.key).and_then(|saved| resolve(slot.kind, saved, &controls)) else {
             continue;
         };
-        let Some(value) = value_for(slot.kind, found.control, &args) else {
+        let Some(value) = value_for(slot.kind, found.control, &args, &devices) else {
             continue;
         };
         let write = with(app, |engine| {
@@ -716,6 +750,7 @@ pub fn panel(app: &AppHandle) -> crate::wrist::protocol::Remote {
             let online = remote.is_some_and(|remote| remote.status == super::Status::Online);
             let controls = remote.filter(|_| online).map(|remote| remote.controls.clone()).unwrap_or(Value::Null);
             let args = remote.map(|remote| remote.args.clone()).unwrap_or_default();
+            let devices = remote.map(|remote| remote.devices.clone()).unwrap_or_default();
             let slots = current
                 .slots
                 .iter()
@@ -728,7 +763,7 @@ pub fn panel(app: &AppHandle) -> crate::wrist::protocol::Remote {
                         kind: format!("{:?}", slot.kind),
                         index: slot.index,
                         control: control.and_then(|control| text(control, "name")).map(str::to_owned).or_else(|| bound.map(|_| "Not shared now".to_owned())),
-                        value: control.and_then(|control| value_for(slot.kind, control, &args)),
+                        value: control.and_then(|control| value_for(slot.kind, control, &args, &devices)),
                         hold: control.and_then(|control| text(control, "type")).is_some_and(needs_hold)
                     }
                 })
@@ -794,10 +829,10 @@ mod tests {
     #[test]
     fn slot_kinds_only_take_matching_controls() {
         assert!(accepts(Kind::Toggle, "boolean"));
-        assert!(!accepts(Kind::Slider, "intiface-toy"));
+        assert!(accepts(Kind::Slider, "intiface-toy"));
         assert!(accepts(Kind::Button, "intiface-toy"));
         assert!(accepts(Kind::Button, "open-shock-shocker"));
-        assert!(!accepts(Kind::Option, "intiface-pattern"));
+        assert!(accepts(Kind::Option, "intiface-pattern"));
         assert!(command_for(Kind::Toggle, &json!({ "type": "slider" }), 1.0).is_none());
     }
 
@@ -818,12 +853,90 @@ mod tests {
     #[test]
     fn room_values_come_back_as_slot_values() {
         let args = json!({ "/a": [true], "/s": [0.25], "/e": [9] }).as_object().cloned().unwrap();
-        assert_eq!(value_for(Kind::Toggle, &json!({ "type": "boolean", "inputAddress": "/a" }), &args), Some(1.0));
-        assert_eq!(value_for(Kind::Toggle, &json!({ "type": "boolean", "inputAddress": "/a", "reverse": true }), &args), Some(0.0));
-        assert_eq!(value_for(Kind::Slider, &json!({ "type": "slider", "inputAddress": "/s" }), &args), Some(0.25));
+        assert_eq!(value_for(Kind::Toggle, &json!({ "type": "boolean", "inputAddress": "/a" }), &args, &Devices::default()), Some(1.0));
+        assert_eq!(value_for(Kind::Toggle, &json!({ "type": "boolean", "inputAddress": "/a", "reverse": true }), &args, &Devices::default()), Some(0.0));
+        assert_eq!(value_for(Kind::Slider, &json!({ "type": "slider", "inputAddress": "/s" }), &args, &Devices::default()), Some(0.25));
         let options = json!({ "type": "enum", "inputAddress": "/e", "options": [{ "value": 4 }, { "value": 9 }] });
-        assert_eq!(value_for(Kind::Option, &options, &args), Some(2.0));
-        assert_eq!(value_for(Kind::Button, &json!({ "type": "button" }), &args), None);
+        assert_eq!(value_for(Kind::Option, &options, &args, &Devices::default()), Some(2.0));
+        assert_eq!(value_for(Kind::Button, &json!({ "type": "button" }), &args, &Devices::default()), None);
+    }
+
+    #[test]
+    fn a_toy_follows_a_slider_and_a_pattern_an_option() {
+        let toy = json!({ "id": "t", "type": "intiface-toy" });
+        assert_eq!(command_for(Kind::Slider, &toy, 0.3), Some(json!({ "type": "intiface-toy", "value": 0.3 })));
+        assert_eq!(command_for(Kind::Slider, &toy, 0.0), release_for(&toy), "letting go still works while stopped");
+        let pattern = json!({ "id": "p", "type": "intiface-pattern", "allowedPatterns": [{ "id": "wave" }, { "id": "pulse" }] });
+        assert_eq!(command_for(Kind::Option, &pattern, 2.0), Some(json!({ "type": "intiface-pattern", "value": "pulse" })));
+        assert_eq!(command_for(Kind::Option, &pattern, 0.0), release_for(&pattern));
+        assert_eq!(command_for(Kind::Option, &pattern, 3.0), None);
+        let mut devices = Devices::default();
+        assert_eq!(value_for(Kind::Slider, &toy, &Map::new(), &devices), Some(0.0));
+        assert_eq!(value_for(Kind::Option, &pattern, &Map::new(), &devices), Some(0.0));
+        devices.apply("intiface-value-update", &json!({ "controlId": "t", "value": 0.6 }));
+        devices.apply("intiface-pattern-value-update", &json!({ "controlId": "p", "value": "pulse" }));
+        assert_eq!(value_for(Kind::Slider, &toy, &Map::new(), &devices), Some(0.6));
+        assert_eq!(value_for(Kind::Option, &pattern, &Map::new(), &devices), Some(2.0));
+    }
+
+    #[test]
+    fn a_slider_or_option_never_lands_on_a_toy_by_name() {
+        for (kind, own, toy) in [(Kind::Slider, "slider", "intiface-toy"), (Kind::Option, "enum", "intiface-pattern")] {
+            let mut saved = Vec::new();
+            rebind(kind, &mut saved, &shared(&[control("a", "Fun", own)]), at("a"));
+            assert_eq!(picked(kind, &saved, &shared(&[control("b", "Fun", toy)])), None);
+        }
+    }
+
+    #[test]
+    fn every_control_type_fits_a_slot() {
+        let schema: Value = serde_json::from_str(include_str!("../../../../../packages/shared-ui/control-types.schema.json")).unwrap();
+        let mut types = Vec::new();
+        for shape in schema["definitions"]["ControlType"]["anyOf"].as_array().unwrap() {
+            let shape = &shape["properties"]["type"];
+            types.extend(shape["const"].as_str());
+            types.extend(shape["enum"].as_array().into_iter().flatten().filter_map(Value::as_str));
+        }
+        assert!(types.len() >= 16, "{types:?}");
+        for control_type in types {
+            assert!(!kinds_for(control_type).is_empty(), "{control_type}");
+        }
+    }
+
+    #[test]
+    fn a_toggle_logic_option_is_the_input_thats_on() {
+        let hats = json!({ "type": "boolean-enum", "inputs": [
+            { "id": "cap", "inputAddress": { "true": ["/cap"], "false": ["/bow"] } },
+            { "id": "bow", "inputAddress": { "true": ["/bow"], "false": ["/cap"] } }
+        ] });
+        assert_eq!(command_for(Kind::Option, &hats, 2.0), Some(json!({ "type": "boolean-enum", "value": 1 })));
+        assert_eq!(command_for(Kind::Option, &hats, 3.0), None);
+        let args = json!({ "/cap": [false], "/bow": [true] }).as_object().cloned().unwrap();
+        assert_eq!(value_for(Kind::Option, &hats, &args, &Devices::default()), Some(2.0));
+        assert_eq!(value_for(Kind::Option, &hats, &Map::new(), &Devices::default()), Some(0.0));
+    }
+
+    #[test]
+    fn voice_and_haptics_commands_pass_their_checks() {
+        let passes = |kind, control: Value, value| {
+            let command = command_for(kind, &control, value).unwrap();
+            crate::server::limits::sanitize_command(&control, &command).unwrap_or_else(|| panic!("dropped: {command}"))
+        };
+        let mut playing = Devices::default();
+        playing.apply("voicefx-value-update", &json!({ "controls": { "v": { "on": true } } }));
+        for kind in ["toggle", "timed", "pick"] {
+            let voice = json!({ "id": "v", "type": "voice-fx", "kind": kind, "effect": "muffled", "level": 0.4, "effects": ["radio"] });
+            assert_eq!(passes(Kind::Toggle, voice.clone(), 1.0)["value"], json!(true));
+            assert_eq!(passes(Kind::Toggle, voice.clone(), 0.0)["value"], json!(false));
+            assert_eq!(value_for(Kind::Toggle, &voice, &Map::new(), &playing), Some(1.0));
+            assert_eq!(value_for(Kind::Toggle, &voice, &Map::new(), &Devices::default()), Some(0.0));
+        }
+        let mut vest = json!({ "type": "bhaptics", "maxIntensity": 0.5, "positions": ["VestFront"], "effects": ["rain"] });
+        assert_eq!(passes(Kind::Button, vest.clone(), 1.0)["effect"], json!("rain"));
+        vest["effects"] = json!([]);
+        assert_eq!(passes(Kind::Button, vest, 1.0)["motors"].as_array().unwrap().len(), 20);
+        let owo = json!({ "type": "owo", "maxIntensity": 0.5, "sensations": ["tap"], "muscles": ["ArmL", "ArmR"] });
+        assert_eq!(passes(Kind::Button, owo, 1.0)["muscles"], json!(["ArmR", "ArmL"]));
     }
 
     fn control(id: &str, name: &str, control_type: &str) -> Value {
@@ -867,7 +980,7 @@ mod tests {
 
     #[test]
     fn toys_patterns_and_shocks_never_match_by_name() {
-        for held in ["intiface-toy", "intiface-pattern", "open-shock-shocker"] {
+        for held in ["intiface-toy", "intiface-pattern", "open-shock-shocker", "bhaptics", "owo"] {
             let mut saved = Vec::new();
             rebind(Kind::Button, &mut saved, &shared(&[control("a", "Fun", held)]), at("a"));
             assert_eq!(picked(Kind::Button, &saved, &shared(&[control("b", "Fun", held)])), None);

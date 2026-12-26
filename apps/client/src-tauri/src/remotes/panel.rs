@@ -14,9 +14,9 @@ const OWO_MIN_COOLDOWN_MS: f64 = 2000.0;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Devices {
-    toys: HashMap<String, f64>,
-    patterns: HashMap<String, (String, Option<String>)>,
-    voice: Value,
+    pub(super) toys: HashMap<String, f64>,
+    pub(super) patterns: HashMap<String, (String, Option<String>)>,
+    pub(super) voice: Value,
     shocks: HashMap<String, u64>,
     owo: HashMap<String, u64>,
     sent: HashSet<String>,

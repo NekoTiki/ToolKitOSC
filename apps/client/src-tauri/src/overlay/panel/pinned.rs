@@ -148,7 +148,7 @@ fn current_option(live: &dyn Live, control: &Value) -> Option<usize> {
 
 /// A boolean-enum's input that's on: all its `true` parameters are, and none of its `false` ones.
 /// An address left blank in the editor doesn't count, as on the app's own tile.
-fn current_input(control: &Value, is_on: impl Fn(&str) -> bool) -> Option<usize> {
+pub fn current_input(control: &Value, is_on: impl Fn(&str) -> bool) -> Option<usize> {
     control.get("inputs")?.as_array()?.iter().position(|input| {
         [("true", true), ("false", false)].into_iter().all(|(side, wanted)| {
             let addresses = input.pointer(&format!("/inputAddress/{side}")).and_then(Value::as_array);
@@ -369,6 +369,25 @@ pub fn touch(app: &AppHandle, group_id: &str, control_id: &str, position: Positi
     if let Some((control, command)) = control.and_then(|control| touch_command(&control, position, motors, hold).map(|command| (control, command))) {
         crate::controls::run(app, &control, &command, None);
     }
+}
+
+pub fn first_haptic_command(control: &Value) -> Option<Value> {
+    if let Some(effect) = effects(control).first() {
+        return Some(json!({ "type": "bhaptics", "value": "effect", "effect": effect }));
+    }
+    let position: Position = list(control, "positions").into_iter().next()?;
+    touch_command(control, position, &(0..position.motors()).collect::<Vec<_>>(), None)
+}
+
+pub fn voice_command(control: &Value, on: bool) -> Value {
+    let mut command = json!({ "type": "voice-fx", "value": on });
+    if on && text(control, "kind") == Some("pick") {
+        let effects = voice_effects(control);
+        let own = text(control, "effect").and_then(Effect::parse).filter(|effect| effects.contains(effect));
+        command["effect"] = json!(own.unwrap_or(effects[0]));
+        command["level"] = json!(number(control, "level").unwrap_or(1.0));
+    }
+    command
 }
 
 pub fn sensation_command(control: &Value, sensation: usize, muscles: &[Muscle]) -> Option<Value> {
