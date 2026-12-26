@@ -6,6 +6,8 @@ import type { Approval, ApprovalAnswer } from '@renderer/composables/useMcpBridg
 import { useSavedPatterns } from '@renderer/composables/useSavedPatterns'
 import { computed } from 'vue'
 
+const ALWAYS_ASK = ['show_groups', 'keep_drafts']
+
 const props = defineProps<{ approval: Approval }>()
 
 const emit = defineEmits<{ answer: [answer: ApprovalAnswer] }>()
@@ -46,11 +48,13 @@ const findControlName = (id: string): string => controls.value.flatMap((group) =
 
 const sections = computed((): { name: string; items: string[] }[] => {
   const { tool } = props.approval
-  if (tool === 'show_groups' && Array.isArray(args.value.groupIds)) {
+  if ((tool === 'show_groups' || tool === 'keep_drafts') && Array.isArray(args.value.groupIds)) {
+    const draftsOnly = tool === 'keep_drafts' && !args.value.show
+
     return args.value.groupIds.map((id) => {
       const group = controls.value.find((entry) => entry.id === id)
 
-      return { name: group?.name ?? String(id), items: group?.controls.map((control) => control.name) ?? [] }
+      return { name: group?.name ?? String(id), items: group?.controls.filter((control) => !draftsOnly || control.createdBy).map((control) => control.name) ?? [] }
     })
   }
   if ((tool !== 'create_controls' && tool !== 'move_drafts') || !Array.isArray(args.value.groups)) return []
@@ -95,6 +99,8 @@ const summary = computed((): { before: string; name: string; after?: string } =>
       return { before: 'Sort', name: groupedCount('draft control') }
     case 'show_groups':
       return { before: 'Let viewers see and use', name: groupedCount('control') }
+    case 'keep_drafts':
+      return a.show ? { before: 'Keep its drafts, and let viewers see and use', name: groupedCount('control') } : { before: 'Keep', name: groupedCount('draft control') }
     case 'update_control':
       return { before: 'Change', name: controlName() }
     case 'delete_draft':
@@ -181,7 +187,7 @@ const lines = computed((): string[] => {
         Allow
       </UButton>
       <UButton
-        v-if="approval.tool !== 'show_groups'"
+        v-if="!ALWAYS_ASK.includes(approval.tool)"
         color="neutral"
         variant="subtle"
         title="Allow this tool for 10 minutes"

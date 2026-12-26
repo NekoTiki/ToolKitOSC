@@ -96,6 +96,16 @@ pub struct ShowRequest {
 
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct KeepRequest {
+    #[schemars(description = "Ids of the groups whose drafts are ready, from list_controls.")]
+    group_ids: Vec<String>,
+    #[serde(default)]
+    #[schemars(description = "Also shows these groups to viewers, who can then use their controls. Only when the host asked for that too.")]
+    show: bool
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ProfileRequest {
     /// Leave out for a new one. Only profiles you made, and the host hasn't kept, can be changed.
     id: Option<String>,
@@ -276,6 +286,31 @@ fn show(groups: &mut [Value], ids: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn keep(groups: &mut [Value], request: &KeepRequest, assistant: &str) -> Result<usize, String> {
+    if request.group_ids.is_empty() {
+        return Err("Give at least one group id".to_owned());
+    }
+    let mut kept = 0;
+    for id in &request.group_ids {
+        let group = groups.iter_mut().find(|group| str_of(group, "id") == Some(id)).ok_or_else(|| format!("No group {id}: get the ids from list_controls"))?;
+        for control in group.get_mut("controls").and_then(Value::as_array_mut).into_iter().flatten() {
+            let Some(draft) = draft_of(control).filter(|draft| mine(Some(draft), assistant)) else { continue };
+            if let Some(fields) = control.as_object_mut() {
+                fields.remove("createdBy");
+                fields.entry("ai").or_insert_with(|| json!({ "assistant": draft.assistant, "at": draft.at, "action": "created" }));
+                kept += 1;
+            }
+        }
+    }
+    if kept == 0 {
+        return Err("None of your drafts are in those groups".to_owned());
+    }
+    if request.show {
+        show(groups, &request.group_ids)?;
+    }
+    Ok(kept)
+}
+
 fn apply_changes(control: &mut Value, changes: serde_json::Map<String, Value>, by: &CreatedBy) -> Result<(), String> {
     let fields = control.as_object_mut().ok_or("That control isn't an object")?;
     for (key, value) in changes {
@@ -370,6 +405,12 @@ impl Session {
     #[tool(description = "Sorts draft controls you made into other hidden groups, by name. Controls the host made or kept can't be moved. Moves all of them or none, and removes a hidden group this leaves empty.")]
     fn move_drafts(&self, Parameters(request): Parameters<MoveRequest>) -> Result<String, String> {
         json(crate::setup::edit_worn(&self.app, |file| regroup_drafts(&mut file.groups, request.groups, &self.name()))?)
+    }
+
+    #[tool(description = "Marks your draft controls in these groups as kept, and shows the groups to viewers if asked. Only once the host has reviewed them and said they're fine: they always have to allow it. Kept controls are the host's: you can't move or delete them anymore.")]
+    fn keep_drafts(&self, Parameters(request): Parameters<KeepRequest>) -> Result<String, String> {
+        let kept = crate::setup::edit_worn(&self.app, |file| keep(&mut file.groups, &request, &self.name()))?;
+        json(json!({ "kept": kept, "shown": request.show }))
     }
 
     #[tool(description = "Shows hidden groups to viewers, who can then use their controls. Only when the host asked for it: they always have to allow it. Hiding a group again is up to the host.")]
@@ -560,6 +601,26 @@ mod tests {
         remove_draft(&mut groups, "hidden", "a", "x").unwrap();
         remove_draft(&mut groups, "shown", "a", "x").unwrap();
         assert_eq!(groups, [json!({ "id": "shown", "hidden": false, "controls": [] })]);
+    }
+
+    #[test]
+    fn keeping_takes_only_your_drafts_and_shows_only_when_asked() {
+        let draft = |id: &str, assistant: &str| json!({ "id": id, "createdBy": { "assistant": assistant, "at": 1 } });
+        let start = vec![json!({ "id": "g", "hidden": true, "controls": [draft("a", "x"), draft("b", "y")] })];
+        let ask = |ids: &[&str], show| KeepRequest { group_ids: ids.iter().map(|id| id.to_string()).collect(), show };
+
+        let mut groups = start.clone();
+        assert_eq!(keep(&mut groups, &ask(&["g"], false), "x"), Ok(1));
+        assert_eq!(groups[0]["controls"], json!([{ "id": "a", "ai": { "assistant": "x", "at": 1, "action": "created" } }, draft("b", "y")]));
+        assert!(hidden(&groups[0]));
+
+        let mut groups = start.clone();
+        keep(&mut groups, &ask(&["g"], true), "x").unwrap();
+        assert!(!hidden(&groups[0]));
+
+        for (ids, assistant) in [(vec![], "x"), (vec!["nope"], "x"), (vec!["g"], "z")] {
+            assert!(keep(&mut start.clone(), &ask(&ids, true), assistant).is_err());
+        }
     }
 
     #[test]
