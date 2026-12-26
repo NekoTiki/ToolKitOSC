@@ -18,12 +18,12 @@ export const ADDON_SETUP: Record<string, string> = {
   owo: '/settings/owo',
   overlay: '/settings/vr-overlay',
   mcp: '/settings/assistants',
-  // Avatar haptics, the leash and voice effects have no Settings section: they're set up on their
-  // own page.
+  // These have no Settings section: they open their own page.
   haptics: '/haptics',
   leash: '/leash',
   voicefx: '/voicefx',
-  wardrobe: '/avatars'
+  wardrobe: '/avatars',
+  remotes: '/remotes'
 }
 
 // Module-scope singletons - every caller shares Rust's state, so turning one on or off is
