@@ -21,7 +21,6 @@ const expanded = defineModel<string[]>('expanded', { required: true })
 const dragged = defineModel<Dragged | null>('dragged', { required: true })
 
 const visible = computed(() => visibleRows(props.rows, expanded.value))
-const nested = computed(() => props.rows.some((row) => row.depth > 0))
 const over = ref<DropTarget | null>(null)
 const spot = ref<Spot>('inside')
 
@@ -143,35 +142,41 @@ const look = (target: DropTarget, active: boolean): string => {
       <RouterLink
         :to="`/avatars/${row.folder.id}`"
         draggable="true"
-        class="relative isolate flex min-h-11 shrink-0 items-center gap-2.5 rounded-2xl border px-2.5 text-sm transition-colors before:absolute before:inset-x-0 before:-inset-y-1 before:-z-10"
+        class="group/row relative isolate flex min-h-11 shrink-0 items-center gap-2.5 rounded-2xl border px-2.5 text-sm transition-colors before:absolute before:inset-x-0 before:-inset-y-1 before:-z-10"
         :class="[lookRow(row), dragged?.kind === 'folder' && dragged.id === row.folder.id && 'opacity-50']"
-        :style="{ marginLeft: `${Math.min(row.depth, 5) * 14 + (nested ? 28 : 0)}px` }"
+        :style="{ marginLeft: `${Math.min(row.depth, 5) * 14}px` }"
         :title="row.path"
+        @click="row === current && row.inside.size > 1 && toggle(row.folder.id)"
         @dragstart="drag($event, row)"
         @dragend="dragged = null"
         @dragover="hoverRow($event, row)"
         @dragleave="leave"
         @drop="dropRow($event, row)"
       >
-        <button
-          v-if="row.inside.size > 1"
-          type="button"
-          class="absolute top-1/2 -left-7 grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded-full bg-(--aurora-glass) text-muted transition-colors hover:bg-(--aurora-glass-strong) hover:text-highlighted"
-          :aria-expanded="expanded.includes(row.folder.id)"
-          :aria-label="`Subfolders of ${row.folder.name}`"
-          @click.prevent.stop="toggle(row.folder.id)"
-        >
+        <span class="relative grid size-4.5 shrink-0">
+          <button
+            v-if="row.inside.size > 1"
+            type="button"
+            class="peer absolute -inset-1.5 z-10 grid cursor-pointer place-items-center rounded-full bg-(--aurora-glass-strong) text-highlighted opacity-0 transition-opacity group-hover/row:opacity-100 before:absolute before:-inset-1.5 hover:bg-primary/25 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            :aria-expanded="expanded.includes(row.folder.id)"
+            :aria-label="`Subfolders of ${row.folder.name}`"
+            @click.prevent.stop="toggle(row.folder.id)"
+          >
+            <UIcon
+              name="i-lucide-chevron-right"
+              class="size-4.5 transition-transform"
+              :class="expanded.includes(row.folder.id) && 'rotate-90'"
+            />
+          </button>
           <UIcon
-            name="i-lucide-chevron-right"
-            class="size-4 transition-transform"
-            :class="expanded.includes(row.folder.id) && 'rotate-90'"
+            :name="row === current ? 'i-lucide-folder-open' : 'i-lucide-folder'"
+            class="size-4.5 transition-opacity"
+            :class="[
+              row === current ? 'text-primary' : 'text-muted',
+              row.inside.size > 1 && 'group-hover/row:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0'
+            ]"
           />
-        </button>
-        <UIcon
-          :name="row === current ? 'i-lucide-folder-open' : 'i-lucide-folder'"
-          class="size-4.5 shrink-0"
-          :class="row === current ? 'text-primary' : 'text-muted'"
-        />
+        </span>
         <span class="min-w-0 flex-1 truncate text-highlighted">{{ row.folder.name }}</span>
         <small class="min-w-6 text-right text-xs text-muted tabular-nums">{{ countIn(row.inside) }}</small>
         <span
