@@ -9,7 +9,9 @@ pub fn automation_docs() -> String {
     serde_json::to_string_pretty(&schemars::schema_for!(edit::AutomationRequest)).unwrap_or_default()
 }
 
-/// tkosc://docs/control-types: the full schema, generated from shared-ui's `ControlType` by `npm run schema:controls`.
+pub const CONTROL_TYPES_DOCS: &str = include_str!("control-types.md");
+
+/// tkosc://docs/control-types/schema: the full schema, generated from shared-ui's `ControlType` by `npm run schema:controls`.
 pub const CONTROL_TYPES_SCHEMA: &str = include_str!("../../../../../../packages/shared-ui/control-types.schema.json");
 
 /// A tool's answer as JSON text, the way MCP clients show it to the model.
@@ -41,5 +43,18 @@ mod tests {
         assert!(automations.contains("\"when\"") && automations.contains("avatar-parameter"), "{automations}");
         let controls: serde_json::Value = serde_json::from_str(super::CONTROL_TYPES_SCHEMA).unwrap();
         assert!(controls.pointer("/definitions/ControlType/anyOf").is_some());
+    }
+
+    #[test]
+    fn every_control_type_is_documented_with_examples_that_pass() {
+        for kind in super::check::control_types() {
+            assert!(super::CONTROL_TYPES_DOCS.contains(&format!("`{kind}`")), "{kind} isn't documented");
+        }
+        let examples: Vec<serde_json::Value> = super::CONTROL_TYPES_DOCS.lines().filter(|line| line.starts_with('{')).map(|line| serde_json::from_str(line).unwrap()).collect();
+        assert!(!examples.is_empty());
+        for mut example in examples {
+            example["id"] = "a".into();
+            assert_eq!(super::check::problems(&example, &super::check::tests::avatar()), Vec::<String>::new(), "{example}");
+        }
     }
 }
