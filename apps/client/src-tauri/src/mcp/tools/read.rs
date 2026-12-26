@@ -53,7 +53,10 @@ pub struct AvatarRequest {
     #[serde(default)]
     offset: usize,
     /// At most this many. 100 when left out, 300 at most.
-    limit: Option<usize>
+    limit: Option<usize>,
+    #[serde(default)]
+    #[schemars(description = "Every parameter, internal and read-only ones too: contacts, PhysBones, face tracking, VRCFury, VRChat's own such as MuteSelf. Automations can start from those.")]
+    raw: bool
 }
 
 /// Most parameters one `get_avatar` returns: an avatar can have hundreds, more than a client takes.
@@ -65,11 +68,36 @@ fn prefix(name: &str) -> &str {
     name.find(['/', '_', ' ', '-']).map_or(name, |at| &name[..at])
 }
 
+const INTERNAL_PREFIXES: [&str; 15] =
+    ["TKOSC/", "pcs/", "WH Lollipop/", "OGB/", "bOSC/", "bOSC_v1_", "bHapticsOSC_", "bHaptics_", "owo_suit_", "owo_intensity", "Go/", "FT/", "_ShockButton", "Cam/", "Dor/"];
+const PHYSBONE_SUFFIXES: [&str; 5] = ["_IsGrabbed", "_IsPosed", "_Angle", "_Stretch", "_Squish"];
+
+fn without_build_prefix(name: &str) -> Option<&str> {
+    let (number, rest) = name.strip_prefix("VF")?.split_once('_')?;
+    (!number.is_empty() && number.bytes().all(|c| c.is_ascii_digit())).then_some(rest)
+}
+
+fn copied_in_a_preset(name: &str) -> bool {
+    let mut parts = name.split('/').skip_while(|part| !part.strip_prefix("Preset ").is_some_and(|number| number.parse::<u32>().is_ok()));
+    parts.next().is_some() && parts.count() > 1
+}
+
+fn internal(parameter: &crate::types::AvatarParameter, saved: &[String]) -> bool {
+    let built = without_build_prefix(&parameter.name);
+    let name = built.unwrap_or(&parameter.name);
+    parameter.input.is_none()
+        || (built.is_some() && !saved.contains(&parameter.name))
+        || INTERNAL_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+        || PHYSBONE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+        || copied_in_a_preset(name)
+}
+
 /// One page of the avatar's parameters, `search` applied. Without `search`, also the prefixes
 /// shared by many parameters, so the model knows what to search for.
-fn avatar_page(details: &crate::types::AvatarDetails, messages: &std::collections::HashMap<String, crate::types::OscMessage>, request: &AvatarRequest, max: usize) -> serde_json::Value {
+fn avatar_page(details: &crate::types::AvatarDetails, messages: &std::collections::HashMap<String, crate::types::OscMessage>, saved: &[String], request: &AvatarRequest, max: usize) -> serde_json::Value {
     let needle = request.search.as_deref().map(str::to_lowercase);
-    let matching: Vec<_> = details.parameters.iter().filter(|parameter| needle.as_ref().is_none_or(|needle| parameter.name.to_lowercase().contains(needle))).collect();
+    let (hidden, matching): (Vec<_>, Vec<_>) =
+        details.parameters.iter().filter(|parameter| needle.as_ref().is_none_or(|needle| parameter.name.to_lowercase().contains(needle))).partition(|parameter| !request.raw && internal(parameter, saved));
     let limit = request.limit.unwrap_or(100).min(max);
     let parameters: Vec<_> = matching
         .iter()
@@ -90,6 +118,9 @@ fn avatar_page(details: &crate::types::AvatarDetails, messages: &std::collection
         })
         .collect();
     let mut page = json!({ "id": details.id, "name": details.name, "total": details.parameters.len(), "matching": matching.len(), "parameters": parameters });
+    if !hidden.is_empty() {
+        page["internalHidden"] = json!(hidden.len());
+    }
     if request.offset.saturating_add(limit) < matching.len() {
         page["nextOffset"] = json!(request.offset + limit);
     }
@@ -115,13 +146,14 @@ impl Session {
     fn avatar(&self, request: &AvatarRequest, max: usize) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let details = self.worn()?;
+        let saved = if request.raw { Vec::new() } else { crate::avatar::saved_parameters(details.id.clone()) };
         let messages = state.messages.lock().unwrap();
-        json(avatar_page(&details, &messages, request, max))
+        json(avatar_page(&details, &messages, &saved, request, max))
     }
 
     /// Every parameter, for the resource: a client reads it on its own, it doesn't go to the model.
     pub(in crate::mcp) fn avatar_all(&self) -> Result<String, String> {
-        self.avatar(&AvatarRequest { limit: Some(usize::MAX), ..Default::default() }, usize::MAX)
+        self.avatar(&AvatarRequest { limit: Some(usize::MAX), raw: true, ..Default::default() }, usize::MAX)
     }
 
     async fn webview(&self, kind: &str, args: impl serde::Serialize) -> Result<String, String> {
@@ -146,7 +178,7 @@ impl Session {
         }))
     }
 
-    #[tool(title = "Read the avatar", description = "The avatar you're wearing: its id, name, and its parameters with their OSC address, type and last known value, 100 at a time. Controls and automations take the address, which isn't always the name (spaces become _). Avatars often have hundreds: search by name, using the prefixes the first call lists (VRCFury, face tracking, OGB...) to narrow it down.")]
+    #[tool(title = "Read the avatar", description = "The avatar you're wearing: its id, name, and its parameters with their OSC address, type and last known value, 100 at a time. Controls and automations take the address, which isn't always the name (spaces become _). Lists the ones worth a control: internalHidden counts the internal and read-only ones left out, and raw lists them all. Search by name to narrow it down, with the prefixes the first call lists (VRCFury, face tracking, OGB...) for raw.")]
     fn get_avatar(&self, Parameters(request): Parameters<AvatarRequest>) -> Result<String, String> {
         self.avatar(&request, AVATAR_PAGE_MAX)
     }
@@ -245,17 +277,36 @@ mod tests {
         let details = avatar(&names);
         let messages = Default::default();
 
-        let first = avatar_page(&details, &messages, &AvatarRequest::default(), AVATAR_PAGE_MAX);
+        let first = avatar_page(&details, &messages, &[], &AvatarRequest { raw: true, ..Default::default() }, AVATAR_PAGE_MAX);
         assert_eq!(first["parameters"].as_array().unwrap().len(), 100);
         assert_eq!(first["parameters"][0]["address"], "/avatar/parameters/FT/v2/P0");
         assert_eq!(first["nextOffset"], 100);
         assert_eq!(first["prefixes"][0]["prefix"], "FT");
 
-        let ears = avatar_page(&details, &messages, &AvatarRequest { search: Some("EAR".into()), ..Default::default() }, AVATAR_PAGE_MAX);
+        let ears = avatar_page(&details, &messages, &[], &AvatarRequest { search: Some("EAR".into()), ..Default::default() }, AVATAR_PAGE_MAX);
         assert_eq!(ears["matching"], 2);
         assert!(ears.get("nextOffset").is_none() && ears.get("prefixes").is_none());
 
-        let capped = avatar_page(&details, &messages, &AvatarRequest { offset: 200, limit: Some(1000), ..Default::default() }, AVATAR_PAGE_MAX);
+        let capped = avatar_page(&details, &messages, &[], &AvatarRequest { offset: 200, limit: Some(1000), raw: true, ..Default::default() }, AVATAR_PAGE_MAX);
         assert_eq!(capped["parameters"].as_array().unwrap().len(), 52);
+    }
+
+    #[test]
+    fn get_avatar_leaves_internal_parameters_out_unless_raw() {
+        let kept = ["Ears", "VF12_Boots", "Hair/Main Hue", "SA/Preset 1/Load", "Preset 1", "VFX_Glow"];
+        let left_out = ["VF12_Depth", "VF52_VF12_Boots", "OGB/Orf/x", "FT/v2/JawOpen", "VF3_Go/Float", "Tail_IsGrabbed", "TKOSC/Panic", "SA/Preset 1/Hair/Main Hue", "MuteSelf"];
+        let names: Vec<String> = kept.iter().chain(&left_out).map(|name| name.to_string()).collect();
+        let mut details = avatar(&names);
+        details.parameters.last_mut().unwrap().input = None;
+        let saved = ["VF12_Boots", "VF3_Go/Float", "SA/Preset 1/Hair/Main Hue"].map(str::to_owned);
+        let ask = |raw, search: Option<&str>| avatar_page(&details, &Default::default(), &saved, &AvatarRequest { raw, search: search.map(str::to_owned), ..Default::default() }, AVATAR_PAGE_MAX);
+        let listed = |page: &serde_json::Value| page["parameters"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+
+        let page = ask(false, None);
+        assert_eq!(listed(&page), kept);
+        assert_eq!(page["internalHidden"], left_out.len());
+        assert_eq!(listed(&ask(true, None)), names);
+        assert!(ask(true, None).get("internalHidden").is_none());
+        assert_eq!(ask(false, Some("OGB/"))["internalHidden"], 1);
     }
 }
