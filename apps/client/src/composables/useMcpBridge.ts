@@ -6,6 +6,7 @@ import { db as clientsDb } from '@renderer/db/clients.db'
 import { db as commandsDb } from '@renderer/db/commands.db'
 import type { McpClient, McpRequest } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
+import { searchIcons } from '@renderer/utils/searchIcons'
 import { assistantName, ownsCommand, viewerLookup } from '@renderer/utils/viewers'
 import type { Ref } from 'vue'
 import { ref } from 'vue'
@@ -100,6 +101,7 @@ export function useMcpBridge(): void {
   const handlers: Record<string, (args: Record<string, unknown>, request: McpRequest) => unknown> = {
     list_viewers: () => viewers(),
     get_activity: (args) => activity(args),
+    search_icons: (args) => searchIcons((args.words as string[] | undefined) ?? []),
     approve: (args, request) => {
       approvals.value = [
         ...approvals.value,

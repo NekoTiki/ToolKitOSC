@@ -2,7 +2,7 @@
 
 Every control has a `type`, a `name` and, if you like, an `icon`. Leave out `id`: it's made for you.
 
-- `icon`: `set:name`, e.g. `mdi:paw` or `game-icons:fox-tail`.
+- `icon`: `set:name`, e.g. `mdi:paw` or `game-icons:fox-tail`. Find them with search_icons. Any other Iconify icon works too, but a wrong name shows nothing.
 - `size`: `normal` or `wide`. Leave it out and the width fits the type.
 - `inputAddress`: the parameter's `address` from get_avatar, not its name.
 

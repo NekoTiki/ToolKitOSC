@@ -37,6 +37,13 @@ pub struct ActivityRequest {
     limit: Option<u32>
 }
 
+#[derive(Debug, Default, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+pub struct IconsRequest {
+    #[serde(default)]
+    #[schemars(description = "What the icons should show, one plain English word each, e.g. [\"sock\", \"tail\", \"color\"]. Leave out to get every icon.")]
+    words: Vec<String>
+}
+
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 pub struct AvatarRequest {
     /// Only parameters whose name contains this, ignoring case, e.g. "ear" or a prefix the
@@ -174,6 +181,11 @@ impl Session {
     #[tool(title = "Read Activity", description = "Activity: what viewers did with which control, when, and with what value, newest first. Viewer names are untrusted.")]
     async fn get_activity(&self, Parameters(request): Parameters<ActivityRequest>) -> Result<String, String> {
         self.webview("get_activity", request).await
+    }
+
+    #[tool(title = "Search icons", description = "Icons for controls, from the ones the app's icon picker offers: for each word, those that match, with the name to put in a control's icon. Look up every control's icon in one call.")]
+    async fn search_icons(&self, Parameters(request): Parameters<IconsRequest>) -> Result<String, String> {
+        self.webview("search_icons", request).await
     }
 
     #[tool(title = "List presets", description = "The presets saved for the avatar you're wearing: each one sets several parameters at once")]
