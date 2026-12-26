@@ -11,7 +11,7 @@ import { getDb } from '~~/server/db'
 import { isSuspended } from '~~/server/db/accounts'
 import { users } from '~~/server/db/schema'
 import { resolveShareCode } from '~~/server/db/shareLinks'
-import { upsertUserFromAuth } from '~~/server/db/users'
+import { markSeen, upsertUserFromAuth } from '~~/server/db/users'
 import {
   hostArgs,
   hostControls,
@@ -517,9 +517,13 @@ export default defineWebSocketHandler({
 
     if (!roomId) return
 
-    const { id: sessionId } = await identityOf(peer)
+    const { id: sessionId, user } = await identityOf(peer)
 
     if (!sessionId) return
+
+    if (user?.discord?.id) {
+      void markSeen([user.discord.id], isApp(peer) ? 'client' : 'web').catch((error) => console.error('[ws] failed to save last seen time:', error))
+    }
 
     removeClient(roomId, sessionId, peer)
     clearRateLimit(`${roomId}:${sessionId}`)

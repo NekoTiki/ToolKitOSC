@@ -1,4 +1,4 @@
-import { and, count, eq, gte, isNotNull, like, or } from 'drizzle-orm'
+import { and, count, eq, gte, inArray, isNotNull, like, or } from 'drizzle-orm'
 
 import { getDb } from './index'
 import { users } from './schema'
@@ -44,6 +44,17 @@ export async function upsertUserFromAuth(user: {
     displayName: user.discord.name,
     avatarUrl: user.discord.avatar
   }, via)
+}
+
+export async function markSeen(discordIds: string[], via: SeenVia): Promise<void> {
+  if (!discordIds.length) return
+
+  const now = new Date()
+
+  await getDb()
+    .update(users)
+    .set({ lastSeenAt: now, ...(via === 'client' ? { clientSeenAt: now } : { webSeenAt: now }) })
+    .where(inArray(users.discordId, discordIds))
 }
 
 export async function recordAppVersion(discordId: string, appVersion: string, os: string | null): Promise<void> {
