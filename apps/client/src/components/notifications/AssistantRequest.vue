@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReadableValue from '@renderer/components/ReadableValue.vue'
 import { useControls } from '@renderer/composables/useControls'
 import type { Approval, ApprovalAnswer } from '@renderer/composables/useMcpBridge'
 import type { Summary } from '@renderer/composables/useToolRecap'
@@ -10,11 +11,9 @@ const props = defineProps<{ approval: Approval }>()
 const emit = defineEmits<{ answer: [answer: ApprovalAnswer] }>()
 
 const { getControl } = useControls()
-const { show, sectionsOf, summaryOf } = useToolRecap()
+const { names, show, sectionsOf, summaryOf } = useToolRecap()
 
 const args = computed(() => props.approval.arguments ?? {})
-
-const details = computed(() => (props.approval.arguments ? JSON.stringify(props.approval.arguments, null, 2) : null))
 
 const sections = computed(() => sectionsOf(props.approval.tool, args.value))
 const summary = computed((): Summary => summaryOf(props.approval.tool, args.value) ?? { before: 'It wants to use', name: props.approval.tool })
@@ -78,12 +77,17 @@ const lines = computed((): string[] => {
       </div>
     </dl>
     <UAccordion
-      v-if="details"
-      :items="[{ label: 'Show details', slot: 'json' }]"
+      v-if="Object.keys(args).length"
+      :items="[{ label: 'Show details', slot: 'details' }]"
       :ui="{ trigger: 'min-h-9 py-1 text-sm text-muted' }"
     >
-      <template #json-body>
-        <pre class="max-h-60 overflow-auto rounded-field bg-(--aurora-well) p-3 font-mono text-xs whitespace-pre-wrap text-default">{{ details }}</pre>
+      <template #details-body>
+        <div class="max-h-60 overflow-auto rounded-field bg-(--aurora-well) p-3 text-[13px] text-default">
+          <ReadableValue
+            :value="args"
+            :names="names"
+          />
+        </div>
       </template>
     </UAccordion>
     <div class="flex gap-2">

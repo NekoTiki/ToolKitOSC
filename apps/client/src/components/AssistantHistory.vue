@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import ReadableValue from '@renderer/components/ReadableValue.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { logRetentionDays } from '@renderer/composables/useCommandsDb'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
+import { useToolRecap } from '@renderer/composables/useToolRecap'
 import type { AssistantCall } from '@renderer/db/assistantCalls.db'
 import { db } from '@renderer/db/assistantCalls.db'
+import { parseAnswer } from '@renderer/utils/readable'
 import { timeAgo } from '@renderer/utils/time'
 import { useNow } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
@@ -20,6 +23,7 @@ const OUTCOMES: { value: AssistantCall['outcome']; label: string; icon: string; 
 
 const outcomeOf = (call: AssistantCall): (typeof OUTCOMES)[number] => OUTCOMES.find(({ value }) => value === call.outcome)!
 
+const { names } = useToolRecap()
 const now = useNow({ interval: 30_000 })
 const limit = ref(PAGE)
 
@@ -41,14 +45,6 @@ const counts = useLiveQuery(
 )
 
 const total = computed(() => counts.value.reduce((a, b) => a + b, 0))
-
-const pretty = (answer: string): string => {
-  try {
-    return JSON.stringify(JSON.parse(answer), null, 2)
-  } catch {
-    return answer
-  }
-}
 </script>
 
 <template>
@@ -141,18 +137,34 @@ const pretty = (answer: string): string => {
                   What it sent
                 </dt>
                 <dd>
-                  <pre class="max-h-80 overflow-auto rounded-field bg-(--aurora-well) p-3 font-mono text-xs whitespace-pre-wrap text-default">{{ JSON.stringify(call.arguments, null, 2) }}</pre>
+                  <div class="max-h-80 overflow-auto rounded-field bg-(--aurora-well) p-3">
+                    <ReadableValue
+                      :value="call.arguments"
+                      :names="names"
+                    />
+                  </div>
                 </dd>
               </div>
               <div
-                v-if="call.answer"
+                v-if="call.answer && call.answer !== 'null'"
                 class="grid grid-cols-1 gap-1"
               >
                 <dt class="text-muted">
                   What it got back
                 </dt>
                 <dd>
-                  <pre class="max-h-80 overflow-auto rounded-field bg-(--aurora-well) p-3 font-mono text-xs whitespace-pre-wrap text-default">{{ pretty(call.answer) }}</pre>
+                  <div class="max-h-80 overflow-auto rounded-field bg-(--aurora-well) p-3">
+                    <ReadableValue
+                      :value="parseAnswer(call.answer).value"
+                      :names="names"
+                    />
+                  </div>
+                  <p
+                    v-if="parseAnswer(call.answer).cut"
+                    class="mt-1 text-xs text-muted"
+                  >
+                    The answer was longer. Only its start is kept.
+                  </p>
                 </dd>
               </div>
             </dl>

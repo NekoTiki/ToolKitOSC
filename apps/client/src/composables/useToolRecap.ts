@@ -2,6 +2,9 @@ import { useAutomations } from '@renderer/composables/useAutomations'
 import { useControls } from '@renderer/composables/useControls'
 import { useLockedControls } from '@renderer/composables/useLockedControls'
 import { useSavedPatterns } from '@renderer/composables/useSavedPatterns'
+import { useViewerGroups } from '@renderer/composables/useViewerGroups'
+import type { ComputedRef } from 'vue'
+import { computed } from 'vue'
 
 type Args = Record<string, unknown>
 
@@ -12,14 +15,30 @@ export interface Summary {
 }
 
 export function useToolRecap(): {
+  names: ComputedRef<Map<string, string>>
   show: (value: unknown) => string
   sectionsOf: (tool: string, args: Args) => { name: string; items: string[] }[]
   summaryOf: (tool: string, args: Args) => Summary | null
 } {
   const { controls, getControl } = useControls()
   const { automations } = useAutomations()
-  const { getLockedControlGroup } = useLockedControls()
-  const { getSavedPattern } = useSavedPatterns()
+  const { getLockedControlGroup, lockedControlGroups } = useLockedControls()
+  const { getSavedPattern, savedPatterns } = useSavedPatterns()
+  const { viewerGroups } = useViewerGroups()
+
+  const names = computed(
+    () =>
+      new Map(
+        [
+          ...controls.value,
+          ...controls.value.flatMap((group) => group.controls),
+          ...lockedControlGroups.value,
+          ...automations.value,
+          ...savedPatterns.value,
+          ...viewerGroups.value
+        ].map(({ id, name }) => [id, name] as const)
+      )
+  )
 
   const show = (value: unknown): string => {
     if (value === true) return 'On'
@@ -108,5 +127,5 @@ export function useToolRecap(): {
     }
   }
 
-  return { show, sectionsOf, summaryOf }
+  return { names, show, sectionsOf, summaryOf }
 }
