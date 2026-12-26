@@ -18,6 +18,6 @@ describe('stackedRows', () => {
     expect(stacked).toHaveLength(8)
     expect(stacked.at(-1)).toMatchObject({ label: 'Other (9)', value: 108 })
     expect(stacked.reduce((sum, row) => sum + row.value, 0)).toBe(136)
-    expect(stacked.at(-1)!.title).toContain('T15: 16')
+    expect(stacked.at(-1)!.parts.at(-1)).toMatchObject({ label: 'T15', value: 16 })
   })
 })

@@ -5,7 +5,14 @@ const props = withDefaults(defineProps<{ rows: StackedRow[]; label: string; lege
 
 const total = computed(() => props.rows.reduce((sum, row) => sum + row.value, 0))
 const parts = computed(() =>
-  props.rows.filter((row) => row.value > 0).map((row) => ({ ...row, share: Math.round((row.value / total.value) * 100) }))
+  props.rows
+    .filter((row) => row.value > 0)
+    .map((row) => {
+      const share = Math.round((row.value / total.value) * 100)
+      const parts = row.parts.filter((part) => part.value > 0).map((part) => ({ label: part.label, value: formatCount(part.value) }))
+
+      return { ...row, share, tooltip: [{ label: 'Total', value: `${formatCount(row.value)} · ${share}%` }, ...parts] }
+    })
 )
 </script>
 
@@ -16,21 +23,29 @@ const parts = computed(() =>
   >
     <div
       class="flex h-7 gap-0.5"
-      role="img"
-      :aria-label="`${label}. ${parts.map((part) => `${part.label}: ${formatCount(part.value)}, ${part.share}%`).join('; ')}`"
+      role="group"
+      :aria-label="label"
     >
-      <span
+      <AdminChartTooltip
         v-for="part in parts"
         :key="part.label"
-        class="flex min-w-0.5 items-center rounded-sm text-xs font-semibold text-[#061012]"
-        :style="{ flex: `${part.value} 1 0`, background: part.color }"
-        :title="part.title"
+        :title="part.label"
+        :color="part.color"
+        :rows="part.tooltip"
       >
         <span
-          v-if="part.share >= 14"
-          class="pl-2"
-        >{{ part.share }}%</span>
-      </span>
+          class="flex min-w-0.5 items-center rounded-sm text-xs font-semibold text-[#061012] outline-offset-2 transition-[filter] hover:brightness-115 focus-visible:outline-2 focus-visible:outline-primary"
+          :style="{ flex: `${part.value} 1 0`, background: part.color }"
+          role="img"
+          tabindex="0"
+          :aria-label="`${part.label}: ${formatCount(part.value)}, ${part.share}%`"
+        >
+          <span
+            v-if="part.share >= 14"
+            class="pl-2"
+          >{{ part.share }}%</span>
+        </span>
+      </AdminChartTooltip>
     </div>
     <ul
       v-if="legend"
@@ -40,7 +55,6 @@ const parts = computed(() =>
         v-for="row in rows"
         :key="row.label"
         class="flex items-center gap-1.5"
-        :title="row.title"
       >
         <i
           class="size-2.5 shrink-0 rounded-[3px]"
