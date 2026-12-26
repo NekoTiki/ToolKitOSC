@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BhapticsMotors from '@renderer/components/bhaptics/BhapticsMotors.vue'
+import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
@@ -186,176 +187,181 @@ const copyDiagnostics = async (): Promise<void> => {
     />
   </section>
 
-  <FormSection v-if="settings">
-    <div class="flex flex-wrap items-center gap-2">
-      <StatusLine :status="statusInfo" />
-      <UBadge
-        v-if="state.simulated"
-        label="Simulated"
-        color="warning"
-        variant="subtle"
-        size="sm"
-        class="rounded-full"
-      />
-    </div>
-    <UAlert
-      v-if="state.status === 'not-running'"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-triangle-alert"
-      title="bHaptics Player isn't running"
-      :description="state.installed ? undefined : 'Open bHaptics Player and pair your gear in it. The app connects on its own once it runs.'"
-      :actions="[
-        ...(state.installed ? [{ label: 'Start bHaptics Player', loading: launching, onClick: () => void launchPlayer() }] : []),
-        ...(dev ? [{ label: 'Use the simulated Player', color: 'warning' as const, variant: 'outline' as const, onClick: () => simulate(true) }] : [])
-      ]"
-    />
-    <UAlert
-      v-if="doubled"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-copy"
-      title="Your gear may feel every touch twice"
-      description="bHaptics Player is playing touch on its own too. Turn off its VRChat OSC handling in bHaptics Player, or let it handle touch below."
-    />
-
-    <USwitch
-      :model-value="settings.enabled"
-      label="Avatar touch plays on your gear"
-      description="Also TKOSC/bHaptics in your expression menu. Viewers and automations still play when it's off."
-      @update:model-value="change((target) => (target.enabled = !!$event))"
-    />
-    <USwitch
-      :model-value="ours"
-      label="Read avatar touch in ToolKitOSC"
-      description="Turn off bHaptics Player's own VRChat OSC handling first. Off: bHaptics Player handles touch, and the app only adds viewers and automations."
-      @update:model-value="change((target) => (target.touchSource = $event ? 'toolkitosc' : 'player'))"
-    />
-    <USwitch
-      :model-value="settings.touchFrom.self"
-      :disabled="!ours"
-      label="Feel your own hands"
-      description="Off: only other people's touches play."
-      @update:model-value="change((target) => (target.touchFrom.self = !!$event))"
-    />
-  </FormSection>
-
-  <FormSection
-    v-if="avatar"
-    :title="`Current avatar · ${avatar.name}`"
-    :description="
-      avatar.schemes.length
-        ? `bHaptics package found: ${avatar.schemes.map((scheme) => SCHEMES[scheme]).join(', ')}`
-        : 'This avatar has no bHaptics receivers. Add them with bHaptics\' VRChat package.'
-    "
-  >
-    <ul
-      v-if="checks.length"
-      class="grid gap-2"
-    >
-      <li
-        v-for="row in checks"
-        :key="row.key"
-        class="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-2 text-[13px]"
-      >
-        <UIcon
-          :name="TONE[row.tone].name"
-          class="mt-0.5 size-4"
-          :class="TONE[row.tone].class"
-        />
-        <span class="text-muted"><b class="font-semibold text-highlighted">{{ row.label }}</b> · {{ row.detail }}</span>
-      </li>
-    </ul>
-  </FormSection>
-
-  <FormSection
-    title="Devices"
-    description="What each one plays right now. Strength is on top of the intensity you set in bHaptics Player."
-  >
-    <template #actions>
-      <UButton
-        icon="i-lucide-clipboard-copy"
-        color="neutral"
-        variant="subtle"
-        @click="copyDiagnostics"
-      >
-        Copy diagnostics
-      </UButton>
-    </template>
-    <p
-      v-if="!positions.length"
-      class="text-sm text-muted"
-    >
-      Nothing connected yet. Pair your gear in bHaptics Player.
-    </p>
-    <div class="grid gap-3">
-      <div
-        v-for="position in positions"
-        :key="position"
-        class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 max-sm:grid-cols-1"
-      >
-        <BhapticsMotors
-          :position="position"
-          :levels="state.playing[position]"
-        />
-        <div class="grid min-w-0 gap-2">
-          <div class="flex flex-wrap items-center gap-2 text-sm">
-            <b class="font-semibold text-highlighted">{{ BHAPTICS_POSITIONS[position].label }}</b>
-            <UBadge
-              v-if="state.touched.includes(position)"
-              color="warning"
-              variant="subtle"
-              size="sm"
-            >
-              Being touched
-            </UBadge>
-            <UBadge
-              v-else-if="!state.connected.includes(position)"
-              color="neutral"
-              variant="subtle"
-              size="sm"
-            >
-              Not connected
-            </UBadge>
-            <span class="ml-auto font-semibold text-highlighted tabular-nums">{{ Math.round(strength(position) * 100) }}%</span>
-          </div>
-          <USlider
-            :model-value="Math.round(strength(position) * 100)"
-            :min="0"
-            :max="100"
-            :step="5"
-            size="lg"
-            :aria-label="`${BHAPTICS_POSITIONS[position].label} strength`"
-            @update:model-value="setStrength(position, $event ?? 100)"
-          />
-          <UButton
-            class="justify-self-start"
-            icon="i-lucide-scan-line"
-            color="neutral"
+  <SettingsColumns>
+    <template #left>
+      <FormSection v-if="settings">
+        <div class="flex flex-wrap items-center gap-2">
+          <StatusLine :status="statusInfo" />
+          <UBadge
+            v-if="state.simulated"
+            label="Simulated"
+            color="warning"
             variant="subtle"
             size="sm"
-            :loading="state.testing === position"
-            :disabled="state.status !== 'connected'"
-            @click="testMotors(position)"
-          >
-            Test motors
-          </UButton>
+            class="rounded-full"
+          />
         </div>
-      </div>
-    </div>
-  </FormSection>
+        <UAlert
+          v-if="state.status === 'not-running'"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          title="bHaptics Player isn't running"
+          :description="state.installed ? undefined : 'Open bHaptics Player and pair your gear in it. The app connects on its own once it runs.'"
+          :actions="[
+            ...(state.installed ? [{ label: 'Start bHaptics Player', loading: launching, onClick: () => void launchPlayer() }] : []),
+            ...(dev ? [{ label: 'Use the simulated Player', color: 'warning' as const, variant: 'outline' as const, onClick: () => simulate(true) }] : [])
+          ]"
+        />
+        <UAlert
+          v-if="doubled"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-copy"
+          title="Your gear may feel every touch twice"
+          description="bHaptics Player is playing touch on its own too. Turn off its VRChat OSC handling in bHaptics Player, or let it handle touch below."
+        />
 
-  <FormSection
-    title="Avatar parameters"
-    description="Add this to your avatar to use it in VRChat."
-  >
-    <dl class="grid gap-2 text-sm">
-      <div class="grid gap-0.5 rounded-field bg-(--aurora-well) px-3.5 py-2.5">
-        <dt><code class="font-semibold text-highlighted">TKOSC/bHaptics</code> <span class="text-muted">· bool</span></dt>
-        <dd class="text-muted">
-          Turns avatar touch on and off from your expression menu, like <b class="text-highlighted">Avatar touch plays on your gear</b> here.
-        </dd>
-      </div>
-    </dl>
-  </FormSection>
+        <USwitch
+          :model-value="settings.enabled"
+          label="Avatar touch plays on your gear"
+          description="Also TKOSC/bHaptics in your expression menu. Viewers and automations still play when it's off."
+          @update:model-value="change((target) => (target.enabled = !!$event))"
+        />
+        <USwitch
+          :model-value="ours"
+          label="Read avatar touch in ToolKitOSC"
+          description="Turn off bHaptics Player's own VRChat OSC handling first. Off: bHaptics Player handles touch, and the app only adds viewers and automations."
+          @update:model-value="change((target) => (target.touchSource = $event ? 'toolkitosc' : 'player'))"
+        />
+        <USwitch
+          :model-value="settings.touchFrom.self"
+          :disabled="!ours"
+          label="Feel your own hands"
+          description="Off: only other people's touches play."
+          @update:model-value="change((target) => (target.touchFrom.self = !!$event))"
+        />
+      </FormSection>
+
+      <FormSection
+        v-if="avatar"
+        :title="`Current avatar · ${avatar.name}`"
+        :description="
+          avatar.schemes.length
+            ? `bHaptics package found: ${avatar.schemes.map((scheme) => SCHEMES[scheme]).join(', ')}`
+            : 'This avatar has no bHaptics receivers. Add them with bHaptics\' VRChat package.'
+        "
+      >
+        <ul
+          v-if="checks.length"
+          class="grid gap-2"
+        >
+          <li
+            v-for="row in checks"
+            :key="row.key"
+            class="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-2 text-[13px]"
+          >
+            <UIcon
+              :name="TONE[row.tone].name"
+              class="mt-0.5 size-4"
+              :class="TONE[row.tone].class"
+            />
+            <span class="text-muted"><b class="font-semibold text-highlighted">{{ row.label }}</b> · {{ row.detail }}</span>
+          </li>
+        </ul>
+      </FormSection>
+    </template>
+    <template #right>
+      <FormSection
+        title="Devices"
+        description="What each one plays right now. Strength is on top of the intensity you set in bHaptics Player."
+      >
+        <template #actions>
+          <UButton
+            icon="i-lucide-clipboard-copy"
+            color="neutral"
+            variant="subtle"
+            @click="copyDiagnostics"
+          >
+            Copy diagnostics
+          </UButton>
+        </template>
+        <p
+          v-if="!positions.length"
+          class="text-sm text-muted"
+        >
+          Nothing connected yet. Pair your gear in bHaptics Player.
+        </p>
+        <div class="grid gap-3">
+          <div
+            v-for="position in positions"
+            :key="position"
+            class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 max-sm:grid-cols-1"
+          >
+            <BhapticsMotors
+              :position="position"
+              :levels="state.playing[position]"
+            />
+            <div class="grid min-w-0 gap-2">
+              <div class="flex flex-wrap items-center gap-2 text-sm">
+                <b class="font-semibold text-highlighted">{{ BHAPTICS_POSITIONS[position].label }}</b>
+                <UBadge
+                  v-if="state.touched.includes(position)"
+                  color="warning"
+                  variant="subtle"
+                  size="sm"
+                >
+                  Being touched
+                </UBadge>
+                <UBadge
+                  v-else-if="!state.connected.includes(position)"
+                  color="neutral"
+                  variant="subtle"
+                  size="sm"
+                >
+                  Not connected
+                </UBadge>
+                <span class="ml-auto font-semibold text-highlighted tabular-nums">{{ Math.round(strength(position) * 100) }}%</span>
+              </div>
+              <USlider
+                :model-value="Math.round(strength(position) * 100)"
+                :min="0"
+                :max="100"
+                :step="5"
+                size="lg"
+                :aria-label="`${BHAPTICS_POSITIONS[position].label} strength`"
+                @update:model-value="setStrength(position, $event ?? 100)"
+              />
+              <UButton
+                class="justify-self-start"
+                icon="i-lucide-scan-line"
+                color="neutral"
+                variant="subtle"
+                size="sm"
+                :loading="state.testing === position"
+                :disabled="state.status !== 'connected'"
+                @click="testMotors(position)"
+              >
+                Test motors
+              </UButton>
+            </div>
+          </div>
+        </div>
+      </FormSection>
+
+      <FormSection
+        title="Avatar parameters"
+        description="Add this to your avatar to use it in VRChat."
+      >
+        <dl class="grid gap-2 text-sm">
+          <div class="grid gap-0.5 rounded-field bg-(--aurora-well) px-3.5 py-2.5">
+            <dt><code class="font-semibold text-highlighted">TKOSC/bHaptics</code> <span class="text-muted">· bool</span></dt>
+            <dd class="text-muted">
+              Turns avatar touch on and off from your expression menu, like <b class="text-highlighted">Avatar touch plays on your gear</b> here.
+            </dd>
+          </div>
+        </dl>
+      </FormSection>
+    </template>
+  </SettingsColumns>
 </template>
