@@ -5,6 +5,7 @@ import DraftNotice from '@renderer/components/DraftNotice.vue'
 import IconSelectMenu from '@renderer/components/IconSelectMenu.vue'
 import { useControlEditor } from '@renderer/composables/useControlEditor'
 import { useControls } from '@renderer/composables/useControls'
+import { aiMarkOf, keptControl } from '@renderer/utils/aiMark'
 import type { ControlType } from '@toolkitosc/shared-ui'
 import { isOpenShockType } from '@toolkitosc/shared-ui'
 import _ from 'lodash'
@@ -39,9 +40,10 @@ const duplicate = (): void => {
 }
 
 const keep = (): void => {
-  model.value.createdBy = undefined
+  model.value = keptControl(model.value)
 }
 
+const mark = computed(() => aiMarkOf(model.value))
 const groupItems = computed(() => controls.value.map((group) => ({ label: group.name, value: group.id })))
 const index = computed(() => controls.value.find((group) => group.id === props.groupId)?.controls.findIndex((c) => c.id === controlId) ?? 0)
 const count = computed(() => controls.value.find((group) => group.id === props.groupId)?.controls.length ?? 0)
@@ -59,6 +61,16 @@ const count = computed(() => controls.value.find((group) => group.id === props.g
       @keep="keep"
       @discard="emit('delete')"
     />
+    <p
+      v-else-if="mark"
+      class="flex items-center gap-2 text-[13px] text-muted"
+    >
+      <UIcon
+        name="i-lucide-bot"
+        class="size-4 shrink-0 text-primary"
+      />
+      <span>{{ mark.action === 'created' ? 'Created' : 'Edited' }} with {{ mark.assistant }}, {{ new Date(mark.at).toLocaleDateString() }}</span>
+    </p>
     <UFormField label="Name">
       <UInput
         v-model="model.name"

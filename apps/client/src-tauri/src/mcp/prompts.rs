@@ -18,7 +18,7 @@ const TEMPLATES: &[Template] = &[
         argument: Some(("wishes", "Anything to group, skip or name a certain way")),
         text: "Set up ToolKitOSC controls for the avatar I'm wearing. Read get_avatar, list_controls and tkosc://docs/control-types. \
 Skip parameters that are internal to the avatar (VRCFury, PhysBone states, contacts, anything a control already drives). \
-Propose groups with names and icons and ask me before you call create_controls. My wishes: {}"
+Propose named groups, with an icon for each control, and ask me before you call create_controls once with every group. My wishes: {}"
     },
     Template {
         name: "new-automation",

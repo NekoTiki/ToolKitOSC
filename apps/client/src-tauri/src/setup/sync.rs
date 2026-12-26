@@ -30,10 +30,18 @@ fn visible(app: &AppHandle, groups: &[Value]) -> Vec<Value> {
             let mut group = group.clone();
             if let Some(controls) = group.get_mut("controls").and_then(Value::as_array_mut) {
                 controls.retain(|control| control.get("type").and_then(Value::as_str).is_none_or(|kind| crate::addons::control_type_live(app, kind)));
+                controls.iter_mut().for_each(without_ai_marks);
             }
             group
         })
         .collect()
+}
+
+fn without_ai_marks(control: &mut Value) {
+    if let Some(fields) = control.as_object_mut() {
+        fields.remove("ai");
+        fields.remove("createdBy");
+    }
 }
 
 /// Every avatar parameter the visible controls set. Their values are shown on the share page.
@@ -106,6 +114,13 @@ pub fn sync(app: &AppHandle, again: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewers_never_get_the_ai_marks() {
+        let mut control = json!({ "id": "a", "ai": { "assistant": "x" }, "createdBy": { "assistant": "x" } });
+        without_ai_marks(&mut control);
+        assert_eq!(control, json!({ "id": "a" }));
+    }
 
     #[test]
     fn addresses_of_every_type() {

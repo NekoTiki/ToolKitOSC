@@ -22,6 +22,7 @@ import { useLockedControls } from '@renderer/composables/useLockedControls'
 import { useOscConnection } from '@renderer/composables/useOscConnection'
 import { ORIGINAL_STATE_ID, usePresets } from '@renderer/composables/usePresets'
 import { useWristPins } from '@renderer/composables/useVrOverlay'
+import { aiMarkOf, keptControl } from '@renderer/utils/aiMark'
 import { withControlsMoved, withControlsRestored, withoutControls } from '@renderer/utils/groupEdits'
 import { getUUID } from '@renderer/utils/uuid'
 import type { CommandWithoutIds, ControlGroup, ControlType, PresetControl } from '@toolkitosc/shared-ui'
@@ -344,6 +345,13 @@ const shiftControl = ({ control, groupId }: ShownControl, by: -1 | 1): void => {
 
   list.splice(from + by, 0, ...list.splice(from, 1))
   setGroupControls(groupId, list)
+}
+
+const keepDrafts = (target: ControlGroup): void => {
+  const count = target.controls.filter((control) => control.createdBy).length
+
+  setGroups(controls.value.map((group) => (group.id === target.id ? { ...group, controls: group.controls.map((control) => (control.createdBy ? keptControl(control) : control)) } : group)))
+  toast.add({ title: `Kept ${count} ${count === 1 ? 'draft' : 'drafts'}`, icon: 'i-lucide-check' })
 }
 
 const allPinned = computed(() => selection.value.every((item) => item.control.pinned))
@@ -975,6 +983,16 @@ const mode = computed<'use' | 'edit'>({
                     </span>
                   </button>
                   <span
+                    v-if="aiMarkOf(item.control)"
+                    class="pointer-events-none absolute top-2 left-2 z-20 flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-inverted"
+                  >
+                    <UIcon
+                      name="i-lucide-bot"
+                      class="size-3.5"
+                    />
+                    {{ item.control.createdBy ? 'AI draft' : aiMarkOf(item.control)!.action === 'created' ? 'AI made' : 'AI edited' }}
+                  </span>
+                  <span
                     v-if="canReorderTiles"
                     class="handle absolute top-1/2 left-1/2 z-20 grid size-14 -translate-1/2 cursor-grab place-items-center rounded-full bg-primary text-inverted shadow-lg active:cursor-grabbing"
                     title="Drag to move"
@@ -1147,6 +1165,7 @@ const mode = computed<'use' | 'edit'>({
           @update:name="$event.trim() && updateGroup(selectedGroup.id, $event.trim())"
           @close="panelOpen ? (panelOpen = false) : (editMode = false)"
           @toggle-hidden="toggleGroupHidden(selectedGroup)"
+          @keep-drafts="keepDrafts(selectedGroup)"
           @shift="moveGroup(selectedGroup.id, $event)"
           @select-all="selectedIds = selectedGroup.controls.map((control) => control.id)"
           @duplicate="copyGroup(selectedGroup)"

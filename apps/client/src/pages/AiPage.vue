@@ -113,7 +113,7 @@ const addPicked = (): void => {
   const copies = pickedGroups.value.map((group) => ({
     ...structuredClone(toRaw(group)),
     id: crypto.randomUUID(),
-    controls: group.controls.map((control) => ({ ...structuredClone(toRaw(control)), id: crypto.randomUUID() }))
+    controls: group.controls.map((control) => ({ ...structuredClone(toRaw(control)), id: crypto.randomUUID(), ai: { assistant: 'AI suggestions', at: Date.now(), action: 'created' as const } }))
   }))
 
   markAdded([...picked.value])

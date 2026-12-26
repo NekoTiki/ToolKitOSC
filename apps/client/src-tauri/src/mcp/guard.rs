@@ -25,7 +25,7 @@ pub fn level_of(tool: &str) -> Option<Level> {
         "stop_everything" => Level::Always,
         "get_status" | "get_avatar" | "list_presets" | "list_patterns" | "list_automations" | "list_boards" | "list_controls" | "get_control" | "list_profiles" | "list_viewer_groups" | "list_viewers" | "get_activity" => Level::Read,
         "run_control" | "send_chatbox" | "set_parameter" | "switch_profile" => Level::Play,
-        "save_automation" | "test_automation" | "save_pattern" | "create_controls" | "update_control" | "save_profile" | "delete_draft" => Level::Edit,
+        "save_automation" | "test_automation" | "save_pattern" | "create_controls" | "move_drafts" | "update_control" | "save_profile" | "delete_draft" => Level::Edit,
         "fire_shocker" => Level::Shock,
         _ => return None
     })

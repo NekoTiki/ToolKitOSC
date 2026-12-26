@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import SidePanel from '@renderer/components/controls/SidePanel.vue'
 import type { ControlGroup } from '@toolkitosc/shared-ui'
+import { computed } from 'vue'
 
-defineProps<{ group: ControlGroup; first: boolean; last: boolean }>()
-const emit = defineEmits<{ close: []; toggleHidden: []; shift: [by: -1 | 1]; selectAll: []; duplicate: []; delete: [] }>()
+const props = defineProps<{ group: ControlGroup; first: boolean; last: boolean }>()
+const emit = defineEmits<{ close: []; toggleHidden: []; keepDrafts: []; shift: [by: -1 | 1]; selectAll: []; duplicate: []; delete: [] }>()
 const name = defineModel<string>('name', { required: true })
+
+const drafts = computed(() => props.group.controls.filter((control) => control.createdBy).length)
 </script>
 
 <template>
@@ -16,6 +19,15 @@ const name = defineModel<string>('name', { required: true })
     <p class="text-[13px] text-muted">
       Tap a control to edit it. Tick several to move them together.
     </p>
+    <UButton
+      v-if="drafts"
+      icon="i-lucide-check"
+      block
+      class="min-h-11"
+      @click="emit('keepDrafts')"
+    >
+      Keep {{ drafts === 1 ? 'the draft' : `all ${drafts} drafts` }}
+    </UButton>
     <UFormField label="Name">
       <UInput
         v-model.lazy="name"

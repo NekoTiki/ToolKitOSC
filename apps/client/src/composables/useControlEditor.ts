@@ -2,6 +2,7 @@ import { useIntiface } from '@renderer/composables/useIntiface'
 import { useOpenShock } from '@renderer/composables/useOpenShock'
 import { usePickableParameters } from '@renderer/composables/usePickableParameters'
 import { usePresets } from '@renderer/composables/usePresets'
+import { keptControl } from '@renderer/utils/aiMark'
 import { newOption, togglesOf } from '@renderer/utils/toggleOptions'
 import { getUUID } from '@renderer/utils/uuid'
 import type {
@@ -170,11 +171,11 @@ export function useControlEditor(source: ControlType | ControlType['type']): Con
       if (!value || value === model.value.type) return
 
       // Keep what carries over between types (name, icon, tile width, pin), reset the rest.
-      const { name, icon, size, pinned, id, inputAddress, reverse, mode, shockers, cooldown } = model.value
+      const { name, icon, size, pinned, createdBy, ai, id, inputAddress, reverse, mode, shockers, cooldown } = model.value
       const fromShocker = isOpenShockType(model.value.type)
       const sameKind = !!model.value.type && ADDRESS_TYPE[model.value.type] === ADDRESS_TYPE[value]
 
-      model.value = { id, name, icon, size, pinned, type: value } as AnyDraft
+      model.value = { id, name, icon, size, pinned, createdBy, ai, type: value } as AnyDraft
       typeDefaults[value](model.value)
       // The parameter too, when the new type takes the same kind (Toggle to Button, Enum to Step Enum).
       if (sameKind && inputAddress && model.value.inputAddress !== undefined) model.value.inputAddress = inputAddress
@@ -281,7 +282,7 @@ export function useControlEditor(source: ControlType | ControlType['type']): Con
   const finished = (): ControlType | undefined => {
     if (problem.value) return undefined
 
-    const control = _.cloneDeep({ ...model.value, id: model.value.id ?? getUUID(), name: model.value.name!.trim(), createdBy: undefined }) as ControlType
+    const control = _.cloneDeep(keptControl({ ...model.value, id: model.value.id ?? getUUID(), name: model.value.name!.trim() })) as ControlType
 
     if (control.type === 'boolean-group') control.inputs = control.inputs.filter((input) => input.inputAddress)
 
