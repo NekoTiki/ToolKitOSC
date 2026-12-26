@@ -6,10 +6,10 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{schemars, tool, tool_router};
 use serde_json::{json, Value};
 
-use super::{fix_addresses, json};
+use super::{check, fix_addresses, json};
 use crate::automations::model::{Action, Automation, Guard, Retrigger, Step, Trigger};
 use crate::mcp::server::Session;
-use crate::types::CreatedBy;
+use crate::types::{AvatarDetails, CreatedBy};
 
 /// The longest pattern: 30 s of 50 ms samples.
 const MAX_PATTERN_SAMPLES: usize = 600;
@@ -139,10 +139,6 @@ pub struct DeleteRequest {
     group_id: Option<String>
 }
 
-/// Every control type, as in shared-ui's `KNOWN_CONTROL_TYPES`.
-const CONTROL_TYPES: [&str; 16] =
-    ["boolean", "boolean-group", "boolean-enum", "enum", "slider", "step-enum", "button", "open-shock-shocker", "open-shock-fixed", "open-shock-choice", "intiface-toy", "intiface-pattern", "preset", "bhaptics", "owo", "voice-fx"];
-
 /// A stored control of these groups, to change.
 fn find_mut<'a>(groups: &'a mut [Value], group_id: &str, control_id: &str) -> Option<&'a mut Value> {
     groups
@@ -197,17 +193,15 @@ fn put_in_hidden_group(groups: &mut Vec<Value>, name: &str, added: Vec<Value>) -
     Ok(json!({ "groupId": group["id"], "name": name, "controlIds": ids }))
 }
 
-fn add_drafts(groups: &mut Vec<Value>, requested: Vec<NewGroup>, created_by: &CreatedBy) -> Result<Vec<Value>, String> {
+fn add_drafts(groups: &mut Vec<Value>, requested: Vec<NewGroup>, created_by: &CreatedBy, avatar: &AvatarDetails) -> Result<Vec<Value>, String> {
     if requested.is_empty() {
         return Err("Give at least one group with controls".to_owned());
     }
     let created_by = serde_json::to_value(created_by).map_err(|err| err.to_string())?;
     let mut made = Vec::new();
+    let mut wrong = Vec::new();
     for NewGroup { name, mut controls } in requested {
         for (at, control) in controls.iter_mut().enumerate() {
-            if str_of(control, "name").is_none() || !str_of(control, "type").is_some_and(|kind| CONTROL_TYPES.contains(&kind)) {
-                return Err(format!("Control {} of {name} needs a name and a type from tkosc://docs/control-types", at + 1));
-            }
             crate::setup::strip_derived(control);
             fix_addresses(control);
             if let Some(fields) = control.as_object_mut() {
@@ -215,8 +209,13 @@ fn add_drafts(groups: &mut Vec<Value>, requested: Vec<NewGroup>, created_by: &Cr
                 fields.insert("id".into(), json!(new_id()));
                 fields.insert("createdBy".into(), created_by.clone());
             }
+            let label = str_of(control, "name").map(|control| format!(" ({control})")).unwrap_or_default();
+            wrong.extend(check::problems(control, avatar).into_iter().map(|problem| format!("Control {} of {name}{label}: {problem}", at + 1)));
         }
         made.push(put_in_hidden_group(groups, &name, controls)?);
+    }
+    if !wrong.is_empty() {
+        return Err(format!("Nothing was saved. Fix these, then send every group again:\n{}", wrong.join("\n")));
     }
     Ok(made)
 }
@@ -311,7 +310,8 @@ fn keep(groups: &mut [Value], request: &KeepRequest, assistant: &str) -> Result<
     Ok(kept)
 }
 
-fn apply_changes(control: &mut Value, changes: serde_json::Map<String, Value>, by: &CreatedBy) -> Result<(), String> {
+fn apply_changes(control: &mut Value, changes: serde_json::Map<String, Value>, by: &CreatedBy, avatar: &AvatarDetails) -> Result<(), String> {
+    let before = check::problems(control, avatar);
     let fields = control.as_object_mut().ok_or("That control isn't an object")?;
     for (key, value) in changes {
         if !matches!(key.as_str(), "id" | "type" | "createdBy" | "ai") {
@@ -324,6 +324,10 @@ fn apply_changes(control: &mut Value, changes: serde_json::Map<String, Value>, b
     }
     crate::setup::strip_derived(control);
     fix_addresses(control);
+    let wrong: Vec<String> = check::problems(control, avatar).into_iter().filter(|problem| !before.contains(problem)).collect();
+    if !wrong.is_empty() {
+        return Err(format!("Nothing was changed. Fix these:\n{}", wrong.join("\n")));
+    }
     Ok(())
 }
 
@@ -397,9 +401,10 @@ impl Session {
         json(json!({ "id": id }))
     }
 
-    #[tool(title = "Add draft controls", description = "Adds controls for the avatar you're wearing, sorted into the groups you name, as drafts. The groups are hidden, so viewers don't see them until the host shows them. Saves all of them or none.")]
+    #[tool(title = "Add draft controls", description = "Adds controls for the avatar you're wearing, sorted into the groups you name, as drafts. The groups are hidden, so viewers don't see them until the host shows them. Saves all of them or none: when something is wrong, the answer lists every problem.")]
     fn create_controls(&self, Parameters(request): Parameters<ControlsRequest>) -> Result<String, String> {
-        json(crate::setup::edit_worn(&self.app, |file| add_drafts(&mut file.groups, request.groups, &self.created_by()))?)
+        let avatar = self.worn()?;
+        json(crate::setup::edit_worn(&self.app, |file| add_drafts(&mut file.groups, request.groups, &self.created_by(), &avatar))?)
     }
 
     #[tool(title = "Sort drafts into groups", description = "Sorts draft controls you made into other hidden groups, by name. Controls the host made or kept can't be moved. Moves all of them or none, and removes a hidden group this leaves empty.")]
@@ -421,9 +426,10 @@ impl Session {
 
     #[tool(title = "Change a control", description = "Changes some settings of a control. When it needs approval, the host sees the control and your changes before allowing it.")]
     fn update_control(&self, Parameters(request): Parameters<UpdateControlRequest>) -> Result<String, String> {
+        let avatar = self.worn()?;
         crate::setup::edit_worn(&self.app, |file| {
             let control = find_mut(&mut file.groups, &request.group_id, &request.control_id).ok_or("No such control: get the ids from list_controls")?;
-            apply_changes(control, request.changes, &self.created_by())
+            apply_changes(control, request.changes, &self.created_by(), &avatar)
         })?;
         json(Value::Null)
     }
@@ -505,37 +511,14 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn control_types_match_the_docs() {
-        // Every `const` in the generated schema is a control's `type`, and so is every value of a
-        // `type` that several controls share (the three Shockers).
-        fn consts(value: &Value, found: &mut std::collections::BTreeSet<String>) {
-            match value {
-                Value::Object(map) => {
-                    if let Some(Value::String(kind)) = map.get("const") {
-                        found.insert(kind.clone());
-                    }
-                    if let Some(Value::Array(kinds)) = map.get("properties").and_then(|p| p.get("type")).and_then(|t| t.get("enum")) {
-                        found.extend(kinds.iter().filter_map(Value::as_str).map(str::to_owned));
-                    }
-                    map.values().for_each(|value| consts(value, found));
-                }
-                Value::Array(items) => items.iter().for_each(|value| consts(value, found)),
-                _ => {}
-            }
-        }
-        let mut documented = std::collections::BTreeSet::new();
-        consts(&serde_json::from_str(super::super::CONTROL_TYPES_DOCS).unwrap(), &mut documented);
-        assert_eq!(CONTROL_TYPES.iter().map(|kind| kind.to_string()).collect::<std::collections::BTreeSet<_>>(), documented);
-    }
+    use crate::mcp::tools::check::tests::avatar;
 
     fn by(assistant: &str) -> CreatedBy {
         CreatedBy { assistant: assistant.into(), at: 1 }
     }
 
     fn toggle(name: &str) -> Value {
-        json!({ "type": "boolean", "name": name, "inputAddress": "/a" })
+        json!({ "type": "boolean", "name": name, "inputAddress": "/avatar/parameters/Ears" })
     }
 
     fn shape(groups: &[Value]) -> Vec<(String, bool, Vec<String>)> {
@@ -556,8 +539,8 @@ mod tests {
     fn drafts_never_land_in_a_group_viewers_see() {
         let mut groups = vec![json!({ "id": "g", "name": "Body", "controls": [{ "id": "own", "name": "Own" }] })];
         let asked = |name: &str, control: &str| vec![NewGroup { name: name.into(), controls: vec![toggle(control)] }];
-        add_drafts(&mut groups, asked("Body", "A"), &by("x")).unwrap();
-        add_drafts(&mut groups, asked(" Body ", "B"), &by("x")).unwrap();
+        add_drafts(&mut groups, asked("Body", "A"), &by("x"), &avatar()).unwrap();
+        add_drafts(&mut groups, asked(" Body ", "B"), &by("x"), &avatar()).unwrap();
         assert_eq!(shape(&groups), [row("Body", false, &["Own"]), row("Body", true, &["A", "B"])]);
         assert_eq!(draft_of(&groups[1]["controls"][0]), Some(by("x")));
     }
@@ -565,10 +548,27 @@ mod tests {
     #[test]
     fn a_bad_control_or_group_is_refused() {
         let mut groups = Vec::new();
-        assert!(add_drafts(&mut groups, vec![], &by("x")).is_err());
-        assert!(add_drafts(&mut groups, vec![NewGroup { name: " ".into(), controls: vec![toggle("A")] }], &by("x")).is_err());
-        assert!(add_drafts(&mut groups, vec![NewGroup { name: "Body".into(), controls: vec![] }], &by("x")).is_err());
-        assert!(add_drafts(&mut groups, vec![NewGroup { name: "Body".into(), controls: vec![json!({ "type": "nope", "name": "A" })] }], &by("x")).is_err());
+        assert!(add_drafts(&mut groups, vec![], &by("x"), &avatar()).is_err());
+        assert!(add_drafts(&mut groups, vec![NewGroup { name: " ".into(), controls: vec![toggle("A")] }], &by("x"), &avatar()).is_err());
+        assert!(add_drafts(&mut groups, vec![NewGroup { name: "Body".into(), controls: vec![] }], &by("x"), &avatar()).is_err());
+        assert!(add_drafts(&mut groups, vec![NewGroup { name: "Body".into(), controls: vec![json!({ "type": "nope", "name": "A" })] }], &by("x"), &avatar()).is_err());
+    }
+
+    #[test]
+    fn every_problem_comes_back_at_once() {
+        let slider = json!({ "type": "slider", "name": "Ears", "inputAddress": "/avatar/parameters/Ears" });
+        let asked = vec![NewGroup { name: "Body".into(), controls: vec![toggle("A"), slider] }, NewGroup { name: "Hair".into(), controls: vec![json!({ "type": "boolean" })] }];
+        let said = add_drafts(&mut Vec::new(), asked, &by("x"), &avatar()).unwrap_err();
+        assert!(said.contains("Control 2 of Body (Ears): ") && said.contains("Control 1 of Hair: name is missing"), "{said}");
+    }
+
+    #[test]
+    fn an_edit_cant_break_a_control_but_can_change_a_broken_one() {
+        let changes = |value: Value| value.as_object().unwrap().clone();
+        let mut own = json!({ "id": "a", "type": "boolean", "name": "A", "inputAddress": "/avatar/parameters/Ears" });
+        assert!(apply_changes(&mut own, changes(json!({ "inputAddress": "/avatar/parameters/Hue" })), &by("x"), &avatar()).is_err());
+        let mut broken = json!({ "id": "a", "type": "boolean", "name": "A", "inputAddress": "/avatar/parameters/Gone" });
+        assert!(apply_changes(&mut broken, changes(json!({ "name": "B" })), &by("x"), &avatar()).is_ok());
     }
 
     #[test]
@@ -636,12 +636,12 @@ mod tests {
     fn an_edit_is_tagged_unless_ai_made_the_control() {
         let changes = |value: Value| value.as_object().unwrap().clone();
         let mut own = json!({ "id": "a", "name": "A" });
-        apply_changes(&mut own, changes(json!({ "name": "B", "id": "z", "ai": null })), &by("x")).unwrap();
+        apply_changes(&mut own, changes(json!({ "name": "B", "id": "z", "ai": null })), &by("x"), &avatar()).unwrap();
         assert_eq!(own, json!({ "id": "a", "name": "B", "ai": { "assistant": "x", "at": 1, "action": "edited" } }));
 
         let made = json!({ "id": "a", "name": "A", "ai": { "assistant": "y", "at": 0, "action": "created" } });
         let mut edited = made.clone();
-        apply_changes(&mut edited, changes(json!({ "name": "A" })), &by("x")).unwrap();
+        apply_changes(&mut edited, changes(json!({ "name": "A" })), &by("x"), &avatar()).unwrap();
         assert_eq!(edited, made);
     }
 

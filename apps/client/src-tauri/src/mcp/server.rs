@@ -250,7 +250,7 @@ impl ServerHandler for Session {
             AVATAR => self.avatar_all(),
             ACTIVITY => self.ask_webview("get_activity", serde_json::json!({ "limit": 50 })).await.map(|value| value.to_string()),
             AUTOMATION_DOCS => Ok(super::tools::automation_docs()),
-            CONTROL_DOCS => Ok(super::tools::CONTROL_TYPES_DOCS.to_owned()),
+            CONTROL_DOCS => Ok(super::tools::CONTROL_TYPES_SCHEMA.to_owned()),
             _ => return Err(ErrorData::resource_not_found(format!("No resource {}", request.uri), None))
         };
         let text = text.map_err(|err| ErrorData::internal_error(err, None))?;

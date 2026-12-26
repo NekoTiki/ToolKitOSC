@@ -98,17 +98,16 @@ fn avatar_page(details: &crate::types::AvatarDetails, messages: &std::collection
     page
 }
 
-fn avatar_id(session: &Session) -> Result<String, String> {
-    let details = session.app.state::<AppState>().avatar_details.lock().unwrap().clone();
-    details.map(|details| details.id).ok_or_else(|| "No avatar yet: VRChat hasn't said which avatar you're wearing".to_owned())
-}
-
 impl Session {
+    pub(super) fn worn(&self) -> Result<crate::types::AvatarDetails, String> {
+        self.app.state::<AppState>().avatar_details.lock().unwrap().clone().ok_or_else(|| "No avatar yet: VRChat hasn't said which avatar you're wearing".to_owned())
+    }
+
     /// The avatar you're wearing and its parameters: a page of them for `get_avatar`, all of them
     /// for its resource (`max`).
     fn avatar(&self, request: &AvatarRequest, max: usize) -> Result<String, String> {
         let state = self.app.state::<AppState>();
-        let details = state.avatar_details.lock().unwrap().clone().ok_or("No avatar yet: VRChat hasn't said which avatar you're wearing")?;
+        let details = self.worn()?;
         let messages = state.messages.lock().unwrap();
         json(avatar_page(&details, &messages, request, max))
     }
@@ -179,7 +178,7 @@ impl Session {
 
     #[tool(title = "List presets", description = "The presets saved for the avatar you're wearing: each one sets several parameters at once")]
     fn list_presets(&self) -> Result<String, String> {
-        json(crate::presets::load(&self.app, &avatar_id(self)?)?.presets)
+        json(crate::presets::load(&self.app, &self.worn()?.id)?.presets)
     }
 
     #[tool(title = "List toy patterns", description = "The host's saved toy patterns, with how long each one lasts before it loops")]
