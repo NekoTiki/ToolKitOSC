@@ -33,11 +33,11 @@ const totals = computed(() => [
 </script>
 
 <template>
-  <UCard :ui="{ body: 'grid gap-4' }">
+  <UCard :ui="{ body: 'grid content-start gap-3' }">
     <h2 class="text-base font-semibold text-highlighted">
       Share pages
     </h2>
-    <dl class="grid grid-cols-2 gap-3 md:grid-cols-5">
+    <dl class="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
       <div
         v-for="total in totals"
         :key="total.label"
@@ -46,7 +46,7 @@ const totals = computed(() => [
         <dt class="text-xs text-muted">
           {{ total.label }}
         </dt>
-        <dd class="text-2xl font-semibold tabular-nums">
+        <dd class="text-xl font-semibold tabular-nums">
           {{ total.value.toLocaleString('en-US') }}
         </dd>
       </div>
@@ -55,7 +55,7 @@ const totals = computed(() => [
       <span class="text-xs text-muted">Most viewers at once, per day</span>
       <div
         v-if="rows.length"
-        class="flex h-24 items-end gap-0.5"
+        class="flex h-14 items-end gap-0.5"
         role="img"
         aria-label="Most viewers at once, per day"
       >
