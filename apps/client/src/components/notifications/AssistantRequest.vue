@@ -1,112 +1,23 @@
 <script setup lang="ts">
-import { useAutomations } from '@renderer/composables/useAutomations'
 import { useControls } from '@renderer/composables/useControls'
-import { useLockedControls } from '@renderer/composables/useLockedControls'
 import type { Approval, ApprovalAnswer } from '@renderer/composables/useMcpBridge'
-import { useSavedPatterns } from '@renderer/composables/useSavedPatterns'
+import type { Summary } from '@renderer/composables/useToolRecap'
+import { useToolRecap } from '@renderer/composables/useToolRecap'
 import { computed } from 'vue'
 
 const props = defineProps<{ approval: Approval }>()
 
 const emit = defineEmits<{ answer: [answer: ApprovalAnswer] }>()
 
-const { controls, getControl } = useControls()
-const { automations } = useAutomations()
-const { getLockedControlGroup } = useLockedControls()
-const { getSavedPattern } = useSavedPatterns()
+const { getControl } = useControls()
+const { show, sectionsOf, summaryOf } = useToolRecap()
 
 const args = computed(() => props.approval.arguments ?? {})
 
 const details = computed(() => (props.approval.arguments ? JSON.stringify(props.approval.arguments, null, 2) : null))
 
-const show = (value: unknown): string => {
-  if (value === true) return 'On'
-  if (value === false) return 'Off'
-  if (value === undefined || value === null) return 'nothing'
-
-  return typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value)
-}
-
-const controlName = (): string => getControl(String(args.value.groupId), String(args.value.controlId))?.name ?? String(args.value.controlId)
-const automationName = (id: unknown): string => automations.value.find((automation) => automation.id === id)?.name ?? String(id)
-const profileName = (id: unknown): string => getLockedControlGroup(String(id))?.name ?? String(id)
-const patternName = (id: unknown): string => getSavedPattern(String(id))?.name ?? String(id)
-
-const draftName = (): string => {
-  const { kind, id, groupId } = args.value
-  if (kind === 'control') return getControl(String(groupId), String(id))?.name ?? String(id)
-  if (kind === 'profile') return profileName(id)
-  if (kind === 'automation') return automationName(id)
-  if (kind === 'pattern') return patternName(id)
-
-  return String(id)
-}
-
-const findControlName = (id: string): string => controls.value.flatMap((group) => group.controls).find((control) => control.id === id)?.name ?? id
-
-const sections = computed((): { name: string; items: string[] }[] => {
-  const { tool } = props.approval
-  if ((tool === 'show_groups' || tool === 'keep_drafts') && Array.isArray(args.value.groupIds)) {
-    const draftsOnly = tool === 'keep_drafts' && !args.value.show
-
-    return args.value.groupIds.map((id) => {
-      const group = controls.value.find((entry) => entry.id === id)
-
-      return { name: group?.name ?? String(id), items: group?.controls.filter((control) => !draftsOnly || control.createdBy).map((control) => control.name) ?? [] }
-    })
-  }
-  if ((tool !== 'create_controls' && tool !== 'move_drafts') || !Array.isArray(args.value.groups)) return []
-
-  return (args.value.groups as { name?: unknown; controls?: { name?: unknown }[]; controlIds?: unknown[] }[]).map((group) => ({
-    name: String(group?.name ?? 'Unnamed'),
-    items: tool === 'move_drafts' ? (group?.controlIds ?? []).map((id) => findControlName(String(id))) : (group?.controls ?? []).map((control) => String(control?.name ?? 'Unnamed'))
-  }))
-})
-
-const groupedCount = (what: string): string => {
-  const count = sections.value.reduce((total, section) => total + section.items.length, 0)
-  const groups = sections.value.length
-
-  return `${count} ${what}${count === 1 ? '' : 's'} in ${groups} ${groups === 1 ? 'group' : 'groups'}`
-}
-
-const summary = computed((): { before: string; name: string; after?: string } => {
-  const a = args.value
-  switch (props.approval.tool) {
-    case 'run_control':
-      return { before: 'Use', name: controlName(), after: a.value === undefined || a.value === null ? undefined : `, set to ${show(a.value)}` }
-    case 'fire_shocker':
-      return { before: 'Fire the shocker', name: controlName() }
-    case 'send_chatbox':
-      return { before: 'Post to your chatbox:', name: `“${String(a.text)}”` }
-    case 'set_parameter':
-      return { before: 'Set the parameter', name: String(a.name), after: ` to ${show(a.value)}` }
-    case 'switch_profile':
-      return { before: 'Switch to the profile', name: profileName(a.id) }
-    case 'save_automation':
-      return { before: 'Save the automation', name: String(a.name), after: ' as a draft, turned off' }
-    case 'test_automation':
-      return { before: 'Test the draft automation', name: automationName(a.id) }
-    case 'save_pattern':
-      return { before: 'Save the toy pattern', name: String(a.name), after: ' as a draft' }
-    case 'save_profile':
-      return { before: 'Save the profile', name: String(a.name), after: ' as a draft' }
-    case 'create_controls':
-      return { before: 'Add', name: groupedCount('draft control') }
-    case 'move_drafts':
-      return { before: 'Sort', name: groupedCount('draft control') }
-    case 'show_groups':
-      return { before: 'Let viewers see and use', name: groupedCount('control') }
-    case 'keep_drafts':
-      return a.show ? { before: 'Keep its drafts, and let viewers see and use', name: groupedCount('control') } : { before: 'Keep', name: groupedCount('draft control') }
-    case 'update_control':
-      return { before: 'Change', name: controlName() }
-    case 'delete_draft':
-      return { before: `Delete your draft ${String(a.kind)}`, name: draftName() }
-    default:
-      return { before: 'It wants to use', name: props.approval.tool }
-  }
-})
+const sections = computed(() => sectionsOf(props.approval.tool, args.value))
+const summary = computed((): Summary => summaryOf(props.approval.tool, args.value) ?? { before: 'It wants to use', name: props.approval.tool })
 
 const lines = computed((): string[] => {
   const a = args.value

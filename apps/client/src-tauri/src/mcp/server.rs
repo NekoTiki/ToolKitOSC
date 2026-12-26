@@ -16,7 +16,7 @@ use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
 
 use super::bridge;
@@ -137,6 +137,19 @@ impl Session {
         }
     }
 
+    async fn check(&self, tool: &str, arguments: Option<&serde_json::Map<String, serde_json::Value>>) -> Result<(), &'static str> {
+        match guard::decide(&super::store::get(&self.app), tool, super::blocks(&self.app))? {
+            permission @ (Permission::Ask | Permission::AlwaysAsk) => self.approve(tool, permission == Permission::AlwaysAsk, arguments).await,
+            _ => Ok(())
+        }
+    }
+
+    fn record(&self, tool: &str, arguments: Option<serde_json::Map<String, serde_json::Value>>, outcome: &str, answer: &str) {
+        let title = self.tools.get(tool).and_then(|tool| tool.title.clone());
+        let call = serde_json::json!({ "client": self.name(), "tool": tool, "title": title, "arguments": arguments, "outcome": outcome, "answer": answer });
+        let _ = self.app.emit("mcp-call", call);
+    }
+
     /// Resources are read by the client on its own, not by the model, so they never wait for the
     /// pop-up: only a tool that runs without asking serves its resource.
     fn runs_freely(&self, tool: &str) -> bool {
@@ -154,6 +167,23 @@ fn resource_tool(uri: &str) -> Option<&'static str> {
         AVATAR => Some("get_avatar"),
         ACTIVITY => Some("get_activity"),
         _ => None
+    }
+}
+
+const ANSWER_MAX: usize = 4000;
+
+fn outcome_of(result: &Result<CallToolResponse, ErrorData>) -> (&'static str, String) {
+    let (outcome, text) = match result {
+        Ok(CallToolResponse::Complete(result)) => {
+            let text: Vec<&str> = result.content.iter().filter_map(|block| block.as_text()).map(|text| text.text.as_str()).collect();
+            (if result.is_error == Some(true) { "failed" } else { "done" }, text.join("\n"))
+        }
+        Ok(_) => ("done", String::new()),
+        Err(error) => ("failed", error.message.to_string())
+    };
+    match text.char_indices().nth(ANSWER_MAX) {
+        Some((end, _)) => (outcome, format!("{}…", &text[..end])),
+        None => (outcome, text)
     }
 }
 
@@ -181,16 +211,15 @@ impl ServerHandler for Session {
         if !super::note_call(&self.app, &self.name(), &name) {
             return Ok(refused("Too many calls: at most 10 per second"));
         }
-        match guard::decide(&super::store::get(&self.app), &name, super::blocks(&self.app)) {
-            Err(reason) => return Ok(refused(reason)),
-            Ok(permission @ (Permission::Ask | Permission::AlwaysAsk)) => {
-                if let Err(reason) = self.approve(&name, permission == Permission::AlwaysAsk, request.arguments.as_ref()).await {
-                    return Ok(refused(reason));
-                }
-            }
-            Ok(_) => {}
+        let arguments = request.arguments.clone();
+        if let Err(reason) = self.check(&name, arguments.as_ref()).await {
+            self.record(&name, arguments, "refused", reason);
+            return Ok(refused(reason));
         }
-        self.tools.call(ToolCallContext::new(self, request, context)).await
+        let result = self.tools.call(ToolCallContext::new(self, request, context)).await;
+        let (outcome, answer) = outcome_of(&result);
+        self.record(&name, arguments, outcome, &answer);
+        result
     }
 
     async fn list_prompts(&self, _request: Option<PaginatedRequestParams>, _context: RequestContext<RoleServer>) -> Result<ListPromptsResult, ErrorData> {
@@ -232,6 +261,16 @@ impl ServerHandler for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calls_are_recorded_with_how_they_went() {
+        assert_eq!(outcome_of(&Ok(refused("No such control"))), ("failed", "No such control".to_owned()));
+        assert_eq!(outcome_of(&Err(ErrorData::invalid_params("missing id", None))), ("failed", "missing id".to_owned()));
+        let long = CallToolResult::success(vec![ContentBlock::text("é".repeat(ANSWER_MAX + 1))]);
+        let (outcome, answer) = outcome_of(&Ok(long.into()));
+        assert_eq!((outcome, answer.chars().count()), ("done", ANSWER_MAX + 1));
+        assert!(answer.ends_with('…'));
+    }
 
     #[test]
     fn every_tool_has_a_level_and_a_title() {

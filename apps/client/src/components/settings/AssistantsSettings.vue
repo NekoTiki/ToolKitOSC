@@ -4,7 +4,7 @@ import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
-import { useMcpClients } from '@renderer/composables/useMcpBridge'
+import { useAssistants } from '@renderer/composables/useAssistants'
 import type { McpSettings } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { timeAgo } from '@renderer/utils/time'
@@ -18,7 +18,7 @@ const toast = useToast()
 const { openModal } = useAreYouSureModal()
 
 const settings = ref<McpSettings | null>(null)
-const clients = useMcpClients()
+const assistants = useAssistants()
 const key = ref<string | null>(null)
 
 void api.mcpSettings().then((value) => (settings.value = value))
@@ -134,29 +134,39 @@ const savePort = (): void => {
   <SettingsColumns v-if="settings">
     <template #left>
       <FormSection
-        title="Connected"
-        :description="clients.length ? undefined : 'No assistant connected. Set one up below.'"
+        title="Your assistants"
+        :description="assistants.length ? undefined : 'No assistant has connected yet. Set one up below.'"
       >
         <div
-          v-if="clients.length"
+          v-if="assistants.length"
           class="grid divide-y divide-(--ui-border)"
         >
           <div
-            v-for="item in clients"
-            :key="item.id"
+            v-for="item in assistants"
+            :key="item.name"
             class="flex min-h-13 items-center gap-3"
           >
             <span
-              class="size-2.5 shrink-0 rounded-full bg-success shadow-[0_0_8px_var(--ui-success)]"
+              class="size-2.5 shrink-0 rounded-full"
+              :class="item.connected ? 'bg-success shadow-[0_0_8px_var(--ui-success)]' : 'bg-(--ui-text-dimmed)'"
             />
             <div class="grid min-w-0 flex-1">
               <b class="truncate font-medium text-highlighted">{{ item.name }}</b>
               <small class="truncate text-muted">
-                Since {{ timeAgo(item.since) }} · {{ item.calls }}
-                {{ item.calls === 1 ? 'call' : 'calls'
-                }}<template v-if="item.lastTool"> · last: {{ item.lastTool }}</template>
+                <template v-if="item.connected">Connected {{ timeAgo(item.connected.since) }}</template>
+                <template v-else>Last call {{ timeAgo(item.lastAt) }}</template>
+                · {{ item.calls }} {{ item.calls === 1 ? 'call' : 'calls' }}
               </small>
             </div>
+            <UButton
+              :to="{ name: 'viewer-assistant', params: { assistant: item.name } }"
+              icon="i-lucide-history"
+              color="neutral"
+              variant="subtle"
+              :aria-label="`${item.name} history`"
+            >
+              History
+            </UButton>
           </div>
         </div>
       </FormSection>

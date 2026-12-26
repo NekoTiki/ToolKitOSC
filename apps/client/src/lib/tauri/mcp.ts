@@ -46,6 +46,15 @@ export interface McpRequest {
   args: Record<string, unknown>
 }
 
+export interface McpCall {
+  client: string
+  tool: string
+  title: string | null
+  arguments: Record<string, unknown> | null
+  outcome: 'done' | 'failed' | 'refused'
+  answer: string
+}
+
 export const mcpApi = {
   mcpSettings: (): Promise<McpSettings> => invoke('mcp_settings'),
   mcpTools: (): Promise<McpTool[]> => invoke('mcp_tools'),
@@ -60,6 +69,9 @@ export const mcpApi = {
   mcpRespond: (id: number, answer: { result: unknown } | { error: string }): Promise<void> => invoke('mcp_respond', { id, ...answer }),
   onMcpRequest: (callback: (request: McpRequest) => void): void => {
     void listen<McpRequest>('mcp-request', (event) => callback(event.payload))
+  },
+  onMcpCall: (callback: (call: McpCall) => void): void => {
+    void listen<McpCall>('mcp-call', (event) => callback(event.payload))
   },
   onMcpClients: (callback: (clients: McpClient[]) => void): void => {
     void listen<McpClient[]>('mcp-clients', (event) => callback(event.payload))

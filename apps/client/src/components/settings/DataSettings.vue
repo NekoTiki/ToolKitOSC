@@ -4,6 +4,7 @@ import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useBannedClientsDb } from '@renderer/composables/useBannedClientsDb'
 import { LOG_RETENTION_CHOICES, logRetentionDays, purgeOldCommands } from '@renderer/composables/useCommandsDb'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
+import { db as callsDb } from '@renderer/db/assistantCalls.db'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
 import { db } from '@renderer/db/commands.db'
@@ -19,8 +20,8 @@ const { openModal: confirm } = useAreYouSureModal()
 
 const counts = useLiveQuery(
   () => null,
-  () => Promise.all([db.commands.count(), clientsDb.clients.count()]).then(([commands, clients]) => ({ commands, clients })),
-  { commands: 0, clients: 0 }
+  () => Promise.all([db.commands.count(), clientsDb.clients.count(), callsDb.calls.count()]).then(([commands, clients, calls]) => ({ commands, clients, calls })),
+  { commands: 0, clients: 0, calls: 0 }
 )
 
 const clients = useLiveQuery(
@@ -43,13 +44,13 @@ const setRetention = (days: number): void => {
 const clearLog = async (): Promise<void> => {
   const ok = await confirm({
     title: 'Clear activity log?',
-    message: `Deletes all **${counts.value.commands.toLocaleString()}** logged actions. Viewers and bans are kept.`,
+    message: `Deletes all **${counts.value.commands.toLocaleString()}** logged actions and **${counts.value.calls.toLocaleString()}** assistant calls. Viewers and bans are kept.`,
     confirmText: 'Clear log'
   })
 
   if (!ok) return
 
-  await db.commands.clear()
+  await Promise.all([db.commands.clear(), callsDb.calls.clear()])
   toast.add({ title: 'Activity log cleared', icon: 'i-lucide-trash-2' })
 }
 
@@ -90,7 +91,7 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
   <FormSection title="Activity log">
     <UFormField
       label="Keep activity for"
-      description="Older actions are deleted automatically."
+      description="Older actions and assistant calls are deleted automatically."
     >
       <div class="flex flex-wrap gap-2">
         <UButton
@@ -114,6 +115,12 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
         {{ counts.commands.toLocaleString() }}
       </dd>
       <dt class="text-muted">
+        Assistant calls
+      </dt>
+      <dd class="tabular-nums">
+        {{ counts.calls.toLocaleString() }}
+      </dd>
+      <dt class="text-muted">
         Viewers known
       </dt>
       <dd class="tabular-nums">
@@ -125,7 +132,7 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
       color="error"
       variant="soft"
       class="w-fit"
-      :disabled="!counts.commands"
+      :disabled="!counts.commands && !counts.calls"
       @click="clearLog"
     >
       Clear activity log
