@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { descriptionOf, searchAvatars, suggestSearches } from './avatarSearch'
 
-const avatar = (name: string, description: string | null = null) => ({ id: name, name, description, mine: true, picture: false })
+const avatar = (name: string, description: string | null = null) => ({ id: name, name, description, mine: true, picture: false, controls: 0 })
 
 const AVATARS = [
   avatar('TikYria - Comfy', 'Flexuh - Lyria'),

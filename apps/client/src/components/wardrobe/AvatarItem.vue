@@ -81,6 +81,10 @@ const history = computed(() =>
       v-if="!cards && folder"
       class="max-w-1/3 truncate text-xs text-dimmed"
     >{{ folder }}</small>
+    <small
+      v-if="!cards"
+      class="w-22 shrink-0 text-right text-xs text-muted tabular-nums"
+    >{{ avatar.controls ? `${avatar.controls} ${avatar.controls === 1 ? 'control' : 'controls'}` : '' }}</small>
     <span
       v-if="organizing || changing"
       class="grid size-7 shrink-0 place-items-center rounded-full"

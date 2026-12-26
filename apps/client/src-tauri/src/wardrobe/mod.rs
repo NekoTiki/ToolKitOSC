@@ -59,7 +59,8 @@ pub struct WardrobeAvatar {
     name: String,
     mine: Option<bool>,
     picture: bool,
-    description: Option<String>
+    description: Option<String>,
+    controls: usize
 }
 
 fn merge(known: Vec<(String, String)>, mut vrcx: HashMap<String, crate::vrcx::avatars::VrcxAvatar>) -> Vec<WardrobeAvatar> {
@@ -73,14 +74,15 @@ fn merge(known: Vec<(String, String)>, mut vrcx: HashMap<String, crate::vrcx::av
                 picture: seen.as_ref().is_some_and(|seen| seen.picture.is_some()),
                 description: seen.and_then(|seen| seen.description),
                 id,
-                name
+                name,
+                controls: 0
             }
         })
         .collect();
     avatars.extend(
         vrcx.into_iter()
             .filter(|(id, seen)| seen.mine && is_avatar_id(id))
-            .map(|(id, seen)| WardrobeAvatar { id, name: seen.name, mine: Some(true), picture: seen.picture.is_some(), description: seen.description })
+            .map(|(id, seen)| WardrobeAvatar { id, name: seen.name, mine: Some(true), picture: seen.picture.is_some(), description: seen.description, controls: 0 })
     );
     avatars
 }
@@ -94,7 +96,12 @@ fn avatars(app: &AppHandle) -> Vec<WardrobeAvatar> {
     } else {
         HashMap::new()
     };
-    merge(crate::avatar::known_avatars(), vrcx)
+    let controls = crate::setup::saved_control_counts(app);
+    let mut avatars = merge(crate::avatar::known_avatars(), vrcx);
+    for avatar in &mut avatars {
+        avatar.controls = controls.get(&avatar.id).copied().unwrap_or(0);
+    }
+    avatars
 }
 
 async fn wear(app: &AppHandle, avatar_id: &str) -> Result<(), String> {
@@ -179,9 +186,9 @@ mod tests {
         assert_eq!(
             avatars,
             [
-                WardrobeAvatar { id: "avtr_1".into(), name: "Worn".into(), mine: Some(false), picture: true, description: Some("Base".into()) },
-                WardrobeAvatar { id: "avtr_2".into(), name: "Unknown".into(), mine: None, picture: false, description: None },
-                WardrobeAvatar { id: "avtr_3".into(), name: "Never worn".into(), mine: Some(true), picture: false, description: None }
+                WardrobeAvatar { id: "avtr_1".into(), name: "Worn".into(), mine: Some(false), picture: true, description: Some("Base".into()), controls: 0 },
+                WardrobeAvatar { id: "avtr_2".into(), name: "Unknown".into(), mine: None, picture: false, description: None, controls: 0 },
+                WardrobeAvatar { id: "avtr_3".into(), name: "Never worn".into(), mine: Some(true), picture: false, description: None, controls: 0 }
             ]
         );
     }

@@ -7,6 +7,7 @@ export interface WardrobeAvatar {
   mine: boolean | null
   picture: boolean
   description: string | null
+  controls: number
 }
 
 export interface WardrobeFolder {

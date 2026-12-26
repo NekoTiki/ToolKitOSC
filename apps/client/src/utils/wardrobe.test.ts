@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { canDrop, EVERYTHING, folderPlace, folderRows, placeAvatars, sortAvatars, spotAt, UNSORTED, visibleRows, wornFor } from './wardrobe'
 
 const folder = (id: string, name: string, parent: string | null = null) => ({ id, name, parent })
-const avatar = (id: string, name: string) => ({ id, name, mine: null, picture: false, description: null })
+const avatar = (id: string, name: string) => ({ id, name, mine: null, picture: false, description: null, controls: 0 })
 
 describe('wardrobe', () => {
   it('lists folders under their parent in their own order, with everything inside', () => {
