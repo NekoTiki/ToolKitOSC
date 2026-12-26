@@ -27,6 +27,7 @@ use crate::toys::saved::Saved;
 use crate::toys::Toys;
 use crate::types::{AvatarDetails, OscMessage};
 use crate::voicefx::VoiceFx;
+use crate::wardrobe::Wardrobe;
 
 pub struct AppState {
     /// Last-known value of every OSC address for the current avatar. Mirrors the original's
@@ -99,7 +100,8 @@ pub struct AppState {
     /// The MCP server AI assistants connect to (see `mcp`).
     pub mcp: Mcp,
     /// Your microphone on its way to VRChat, and the effects held on it (see `voicefx`).
-    pub voicefx: VoiceFx
+    pub voicefx: VoiceFx,
+    pub wardrobe: Wardrobe
 }
 
 impl Default for AppState {
@@ -133,7 +135,8 @@ impl Default for AppState {
             owo: Owo::default(),
             overlay: Overlay::default(),
             mcp: Mcp::default(),
-            voicefx: VoiceFx::default()
+            voicefx: VoiceFx::default(),
+            wardrobe: Wardrobe::default()
         }
     }
 }

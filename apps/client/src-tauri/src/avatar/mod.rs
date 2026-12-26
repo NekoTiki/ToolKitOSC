@@ -156,6 +156,37 @@ pub fn list_avatars(addresses: Vec<String>) -> Vec<AvatarSummary> {
     avatars
 }
 
+#[derive(serde::Deserialize)]
+struct NamedAvatar {
+    id: String,
+    name: String
+}
+
+fn last_used(dir: &std::path::Path) -> Option<std::time::SystemTime> {
+    std::fs::read_dir(dir).ok()?.flatten().filter_map(|file| file.metadata().ok()?.modified().ok()).max()
+}
+
+pub fn known_avatars() -> Vec<(String, String)> {
+    let Some(data) = data_dir() else {
+        return Vec::new();
+    };
+    let account = std::fs::read_dir(data.join("LocalAvatarData"))
+        .ok()
+        .and_then(|users| users.flatten().max_by_key(|user| last_used(&user.path())))
+        .map(|user| data.join("OSC").join(user.file_name()).join("Avatars"));
+    let Some(files) = account.and_then(|dir| std::fs::read_dir(dir).ok()) else {
+        return Vec::new();
+    };
+    files
+        .flatten()
+        .filter_map(|file| {
+            let data = std::fs::read_to_string(file.path()).ok()?;
+            let avatar = serde_json::from_str::<NamedAvatar>(data.trim().trim_start_matches('\u{FEFF}').trim()).ok()?;
+            Some((avatar.id, avatar.name))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::saved_names;

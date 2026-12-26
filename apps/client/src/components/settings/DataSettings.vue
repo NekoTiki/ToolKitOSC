@@ -83,7 +83,7 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
       :model-value="vrcxReadData"
       :disabled="vrcxAvailability !== 'available'"
       label="Read VRCX data"
-      :description="vrcxAvailability === 'available' ? 'Lets the HUD count friends in your instance. Read only, it stays on this PC.' : 'VRCX isn\'t installed'"
+      :description="vrcxAvailability === 'available' ? 'Lets the HUD count friends in your instance, and Avatars show pictures (downloaded from VRChat). Read only.' : 'VRCX isn\'t installed'"
       @update:model-value="setVrcxReadData(!!$event)"
     />
   </FormSection>
