@@ -88,7 +88,7 @@ fn addons(app: &AppHandle) -> Vec<AddonRow> {
                 status: leash.as_ref().and_then(|view| view.active.clone()).map_or(status.text.clone(), |active| format!("{active} · {}", status.text)),
                 level: leash.map(|view| view.stretch),
                 // Like the add-on's card in the app.
-                launch: id == "intiface" && status.state == crate::addons::State::Warn && crate::intiface::launch::available()
+                launch: id == "intiface" && crate::intiface::can_launch(app)
             }
         })
         .collect()

@@ -83,9 +83,9 @@ impl Session {
 }
 
 async fn session(app: &AppHandle, server: &str, id: u64, url: &str, commands: &mut mpsc::UnboundedReceiver<LinkCommand>) -> End {
-    // Keep showing launching, refused or busy across retries instead of flickering every 3 s.
+    // Keep showing launching, refused, busy or not running across retries instead of flickering every 3 s.
     let shown = super::shown_status(app, server, id);
-    if !matches!(shown, Some(Status::Launching | Status::Refused | Status::Busy)) {
+    if !matches!(shown, Some(Status::Launching | Status::Refused | Status::Busy | Status::Error)) {
         super::set_status(app, server, id, Status::Connecting);
     }
 

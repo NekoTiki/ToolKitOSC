@@ -14,7 +14,7 @@ const { addons, state, finishSetup, needsSetup: leftForLater } = useAddons()
 const { setAddon } = useAddonSwitch()
 const { hasToken } = useOpenShock()
 const { boards } = useBoards()
-const { installed: intifaceInstalled, launch: launchIntiface } = useIntiface()
+const { installed: intifaceInstalled, servers: intifaceServers, launch: launchIntiface } = useIntiface()
 const router = useRouter()
 
 const GROUPS: Record<string, string> = { shockers: 'Shockers', toys: 'Toys', avatar: 'Your avatar', voice: 'Voice', gear: 'Haptic gear', vr: 'In VR', assistants: 'AI assistants', remote: 'Remote control' }
@@ -70,7 +70,7 @@ const toggle = async (addon: Addon, enabled: boolean): Promise<void> => {
 }
 
 const canLaunch = (addon: Addon): boolean =>
-  addon.id === 'intiface' && addon.enabled && addon.status.state === 'warn' && intifaceInstalled.value
+  addon.id === 'intiface' && addon.enabled && intifaceInstalled.value && intifaceServers.value.some((server) => server.local && server.status === 'error')
 </script>
 
 <template>

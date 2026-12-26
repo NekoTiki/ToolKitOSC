@@ -176,7 +176,7 @@ fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
         }
         // The connection picks it up once its server starts.
         ToApp::LaunchIntiface => {
-            if let Err(err) = crate::intiface::launch_now() {
+            if let Err(err) = crate::intiface::launch_now(app) {
                 tracing::warn!("Panel: couldn't start Intiface Central: {err}");
             }
         }
