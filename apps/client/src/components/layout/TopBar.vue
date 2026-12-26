@@ -13,7 +13,7 @@ import { api } from '@renderer/lib/tauri-bridge'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 
-// Global bar under the title bar: which avatar is loaded, the active lock profile, connection
+// Global bar under the title bar: the active lock profile, connection
 // status (StatusBar.vue), the share link and your account. Every chip opens its page, as in the
 // redesign. Page-specific actions live in each page's header.
 const { avatarDetails } = useAvatarDetails()
@@ -30,8 +30,6 @@ const stopTitle = computed(() => {
 
   return hotkey.value ? `${action} (${formatHotkey(hotkey.value)})` : action
 })
-
-const controlCount = computed(() => controls.value.reduce((n, group) => n + group.controls.length, 0))
 
 const activeProfile = computed(
   () => lockedControlGroups.value.find((group) => group.id === currentLockedControlsGroup.value) ?? null
@@ -100,32 +98,6 @@ const copyShareLink = async (): Promise<void> => {
   <header
     class="flex h-15.5 shrink-0 items-center gap-2.5 border-b border-default px-4"
   >
-    <div class="grid min-w-0 flex-1">
-      <span
-        class="truncate text-[22px] leading-tight font-semibold text-highlighted"
-        :title="avatarDetails?.name"
-      >
-        {{ avatarDetails?.name ?? 'No avatar yet' }}
-      </span>
-      <span class="truncate font-mono text-[11px] text-muted">
-        {{ avatarDetails ? `${avatarDetails.id} · ${controlCount} controls` : 'Waiting for VRChat OSC' }}
-      </span>
-    </div>
-
-    <UDropdownMenu
-      v-if="avatarDetails?.id"
-      :items="profileItems"
-      size="xl"
-      :content="{ align: 'end' }"
-      :ui="{ content: 'min-w-72' }"
-    >
-      <StatusChip
-        icon="i-lucide-lock"
-        :label="profileLabel"
-        :tone="activeProfile ? 'warning' : 'muted'"
-      />
-    </UDropdownMenu>
-
     <!-- Always shown, signed in or not: toys and shockers run without the server too. -->
     <UButton
       :icon="paused ? 'i-lucide-play' : 'i-lucide-octagon-x'"
@@ -137,6 +109,22 @@ const copyShareLink = async (): Promise<void> => {
     >
       {{ paused ? 'Paused · Resume' : 'Stop' }}
     </UButton>
+
+    <UDropdownMenu
+      v-if="avatarDetails?.id"
+      :items="profileItems"
+      size="xl"
+      :content="{ align: 'start' }"
+      :ui="{ content: 'min-w-72' }"
+    >
+      <StatusChip
+        icon="i-lucide-lock"
+        :label="profileLabel"
+        :tone="activeProfile ? 'warning' : 'muted'"
+      />
+    </UDropdownMenu>
+
+    <div class="flex-1" />
 
     <StatusBar v-if="loggedIn" />
 

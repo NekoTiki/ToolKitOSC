@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import logoUrl from '@renderer/assets/logo.svg'
+import AvatarStatus from '@renderer/components/layout/AvatarStatus.vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { onMounted, onUnmounted, ref } from 'vue'
 
@@ -62,6 +63,8 @@ const close = (): void => void appWindow.close()
       >
       <span>ToolKitOSC</span>
     </div>
+
+    <AvatarStatus />
 
     <div class="flex h-full">
       <button
