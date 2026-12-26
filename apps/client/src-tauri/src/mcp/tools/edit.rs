@@ -240,11 +240,29 @@ fn regroup_drafts(groups: &mut Vec<Value>, requested: Vec<MoveGroup>, assistant:
         moves.push((name, controls));
     }
     let made = moves.into_iter().map(|(name, controls)| put_in_hidden_group(groups, &name, controls)).collect::<Result<_, _>>()?;
+    drop_emptied(groups, &left);
+    Ok(made)
+}
+
+fn drop_emptied(groups: &mut Vec<Value>, touched: &std::collections::BTreeSet<String>) {
     groups.retain(|group| {
-        let emptied = group.get("controls").and_then(Value::as_array).is_some_and(Vec::is_empty) && str_of(group, "id").is_some_and(|id| left.contains(id));
+        let emptied = group.get("controls").and_then(Value::as_array).is_some_and(Vec::is_empty) && str_of(group, "id").is_some_and(|id| touched.contains(id));
         !(emptied && hidden(group))
     });
-    Ok(made)
+}
+
+fn remove_draft(groups: &mut Vec<Value>, group_id: &str, control_id: &str, assistant: &str) -> Result<(), String> {
+    let control = find_mut(groups, group_id, control_id).ok_or("No such control")?;
+    if !mine(draft_of(control).as_ref(), assistant) {
+        return Err("That one isn't your draft".to_owned());
+    }
+    for group in groups.iter_mut().filter(|group| str_of(group, "id") == Some(group_id)) {
+        if let Some(controls) = group.get_mut("controls").and_then(Value::as_array_mut) {
+            controls.retain(|control| str_of(control, "id") != Some(control_id));
+        }
+    }
+    drop_emptied(groups, &[group_id.to_owned()].into());
+    Ok(())
 }
 
 fn show(groups: &mut [Value], ids: &[String]) -> Result<(), String> {
@@ -417,16 +435,7 @@ impl Session {
             DraftKind::Control => {
                 let group_id = request.group_id.as_deref().ok_or("A control needs its groupId")?;
                 crate::setup::edit_worn(&self.app, |file| {
-                    let control = find_mut(&mut file.groups, group_id, &request.id).ok_or("No such control")?;
-                    if !mine(draft_of(control).as_ref(), &name) {
-                        return Err("That one isn't your draft".to_owned());
-                    }
-                    for group in file.groups.iter_mut().filter(|group| group.get("id").and_then(Value::as_str) == Some(group_id)) {
-                        if let Some(controls) = group.get_mut("controls").and_then(Value::as_array_mut) {
-                            controls.retain(|control| control.get("id").and_then(Value::as_str) != Some(request.id.as_str()));
-                        }
-                    }
-                    Ok(())
+                    remove_draft(&mut file.groups, group_id, &request.id, &name)
                 })?;
             }
             DraftKind::Profile => {
@@ -541,6 +550,16 @@ mod tests {
         for refused in [vec!["kept"], vec!["other"], vec!["missing"], vec!["a", "a"], vec![]] {
             assert!(regroup_drafts(&mut start.clone(), vec![ask("Body", &refused)], "x").is_err(), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn deleting_the_last_draft_drops_only_a_hidden_group() {
+        let group = |id: &str, hidden: bool| json!({ "id": id, "hidden": hidden, "controls": [{ "id": "a", "createdBy": { "assistant": "x", "at": 1 } }] });
+        let mut groups = vec![group("shown", false), group("hidden", true)];
+        assert!(remove_draft(&mut groups, "hidden", "a", "y").is_err());
+        remove_draft(&mut groups, "hidden", "a", "x").unwrap();
+        remove_draft(&mut groups, "shown", "a", "x").unwrap();
+        assert_eq!(groups, [json!({ "id": "shown", "hidden": false, "controls": [] })]);
     }
 
     #[test]
