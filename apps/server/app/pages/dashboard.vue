@@ -9,8 +9,8 @@ const route = useRoute()
 const navItems = [
   { label: 'Overview', description: 'Usage and AI stats', icon: 'i-lucide-chart-column', to: '/dashboard/stats' },
   { label: 'Live', description: 'Who is streaming now', icon: 'i-lucide-radio', to: '/dashboard/live' },
-  { label: 'Announcements', description: 'Message every host', icon: 'i-lucide-megaphone', to: '/dashboard/announcements' },
   { label: 'Users', description: 'Access and credits', icon: 'i-lucide-users', to: '/dashboard/users' },
+  { label: 'Announcements', description: 'Message every host', icon: 'i-lucide-megaphone', to: '/dashboard/announcements' },
   { label: 'Generations', description: 'Live AI request log', icon: 'i-lucide-sparkles', to: '/dashboard/generations' },
   { label: 'Log', description: 'What admins changed', icon: 'i-lucide-scroll-text', to: '/dashboard/log' },
   { label: 'Settings', description: 'Limits and AI', icon: 'i-lucide-settings', to: '/dashboard/settings' }
