@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
+import AddPanel from '@renderer/components/controls/AddPanel.vue'
 import CommandLine from '@renderer/components/controls/CommandLine.vue'
+import EditPanel from '@renderer/components/controls/EditPanel.vue'
 import GroupListItem from '@renderer/components/controls/GroupListItem.vue'
+import GroupPanel from '@renderer/components/controls/GroupPanel.vue'
+import ManyPanel from '@renderer/components/controls/ManyPanel.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { useAddons } from '@renderer/composables/useAddons'
@@ -17,6 +21,8 @@ import { useLockedControls } from '@renderer/composables/useLockedControls'
 import { useOscConnection } from '@renderer/composables/useOscConnection'
 import { ORIGINAL_STATE_ID, usePresets } from '@renderer/composables/usePresets'
 import { useWristPins } from '@renderer/composables/useVrOverlay'
+import { withControlsMoved, withControlsRestored, withoutControls } from '@renderer/utils/groupEdits'
+import { getUUID } from '@renderer/utils/uuid'
 import type { CommandWithoutIds, ControlGroup, ControlType, PresetControl } from '@toolkitosc/shared-ui'
 import { Control, controlTileSpan } from '@toolkitosc/shared-ui'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -25,9 +31,8 @@ import { useRoute, useRouter } from 'vue-router'
 
 // The Controls page: groups in the sidebar, the selected group's tiles filling the page. One group
 // at a time means tiles can be large (easy to hit from VR) no matter how many controls an avatar
-// has. Use mode is for using the controls; Edit mode shows per-tile Edit/Activity/Delete buttons,
-// drag handles, and group checkboxes for bulk actions - so nothing can be moved or deleted by
-// accident while in use.
+// has. Use mode is for using the controls; in Edit mode a side panel edits the open group, the
+// control you tap or the ones you tick, so nothing can be moved or deleted by accident while in use.
 const PINNED = 'pinned'
 // Your wrist favorites (Favorites on the VR overlay panel), while that add-on is on.
 const WRIST = 'wrist'
@@ -48,8 +53,6 @@ const {
   setGroupHidden,
   setGroupsHidden,
   setGroupControls,
-  deleteControl,
-  moveControl,
   setControlPinned,
   getControl,
   handleCommand
@@ -227,19 +230,143 @@ const bulkDelete = async (): Promise<void> => {
   toast.add({ title: `Deleted ${count} ${count === 1 ? 'group' : 'groups'}`, icon: 'i-lucide-trash-2' })
 }
 
-// The control editor is a page; controlId omitted means a new control in that group.
-const openEditor = (groupId: string, controlId?: string): void => {
-  void router.push(controlId ? `/controls/${groupId}/${controlId}` : `/controls/${groupId}/new`)
+const adding = ref(false)
+const panelOpen = ref(false)
+const selectedIds = ref<string[]>([])
+
+const allControls = computed<ShownControl[]>(() => controls.value.flatMap((group) => group.controls.map((control) => ({ control, groupId: group.id }))))
+const selection = computed(() => allControls.value.filter((item) => selectedIds.value.includes(item.control.id)))
+
+const panel = computed<'add' | 'one' | 'many' | 'group' | null>(() => {
+  if (!ready.value) return null
+  if (adding.value) return 'add'
+  if (!editMode.value) return null
+  if (selection.value.length) return selection.value.length === 1 ? 'one' : 'many'
+
+  return selectedGroup.value && !search.value ? 'group' : null
+})
+
+watch(editMode, () => {
+  selectedIds.value = []
+  panelOpen.value = false
+})
+
+const clearSelection = (): void => {
+  selectedIds.value = []
+  panelOpen.value = false
+}
+
+const openAdd = (): void => {
+  selectedIds.value = []
+  adding.value = true
+}
+
+const editControl = async (controlId: string): Promise<void> => {
+  adding.value = false
+  editMode.value = true
+  await nextTick()
+  selectedIds.value = [controlId]
+  panelOpen.value = true
+}
+
+const tick = (controlId: string): void => {
+  adding.value = false
+  selectedIds.value = selectedIds.value.includes(controlId) ? selectedIds.value.filter((id) => id !== controlId) : [...selectedIds.value, controlId]
+}
+
+const change = (title: string, icon: string, ids: string[], next: ControlGroup[]): void => {
+  const before = JSON.parse(JSON.stringify(controls.value)) as ControlGroup[]
+
+  setGroups(next)
+  toast.add({
+    title,
+    icon,
+    actions: [{ label: 'Undo', color: 'neutral', variant: 'outline', onClick: () => setGroups(withControlsRestored(controls.value, before, ids)) }]
+  })
+}
+
+const countLabel = (items: ControlType[]): string => (items.length === 1 ? items[0]!.name : `${items.length} controls`)
+
+const addControls = (made: ControlType[], newGroup?: string): void => {
+  const groupId = newGroup === undefined ? selectedGroup.value?.id : addGroup(newGroup)
+  const group = controls.value.find((g) => g.id === groupId)
+
+  if (!group) return
+
+  change(
+    `Added ${countLabel(made)} to ${group.name}`,
+    'i-lucide-check',
+    made.map((control) => control.id),
+    controls.value.map((g) => (g.id === groupId ? { ...g, controls: [...g.controls, ...made] } : g))
+  )
+  if (newGroup !== undefined) selectGroup(group.id)
+}
+
+const deleteItems = (items: ShownControl[]): void => {
+  const ids = items.map((item) => item.control.id)
+
+  clearSelection()
+  change(`Deleted ${countLabel(items.map((item) => item.control))}`, 'i-lucide-trash-2', ids, withoutControls(controls.value, ids))
+}
+
+const moveItemsTo = (items: ShownControl[], groupId: string): void => {
+  const target = controls.value.find((group) => group.id === groupId)
+  const ids = items.filter((item) => item.groupId !== groupId).map((item) => item.control.id)
+
+  if (target && ids.length) change(`Moved ${countLabel(items.map((item) => item.control))} to ${target.name}`, 'i-lucide-folder-input', ids, withControlsMoved(controls.value, ids, groupId))
+}
+
+const moveToNewGroup = (): void => {
+  const items = selection.value
+  const id = addGroup()
+
+  moveItemsTo(items, id)
+  selectGroup(id)
+}
+
+const duplicateItems = (items: ShownControl[]): void => {
+  const copies = new Map(items.map(({ control }) => [control.id, { ...(JSON.parse(JSON.stringify(control)) as ControlType), id: getUUID(), name: `${control.name} copy`, pinned: false }]))
+
+  change(
+    `Duplicated ${countLabel(items.map((item) => item.control))}`,
+    'i-lucide-copy',
+    [...copies.values()].map((copy) => copy.id),
+    controls.value.map((group) => ({ ...group, controls: group.controls.flatMap((control) => (copies.has(control.id) ? [control, copies.get(control.id)!] : [control])) }))
+  )
+}
+
+const shiftControl = ({ control, groupId }: ShownControl, by: -1 | 1): void => {
+  const list = [...(controls.value.find((group) => group.id === groupId)?.controls ?? [])]
+  const from = list.findIndex((c) => c.id === control.id)
+
+  if (from < 0 || from + by < 0 || from + by >= list.length) return
+
+  list.splice(from + by, 0, ...list.splice(from, 1))
+  setGroupControls(groupId, list)
+}
+
+const allPinned = computed(() => selection.value.every((item) => item.control.pinned))
+const pinSelection = (): void => {
+  const pinned = !allPinned.value
+  const ids = selectedIds.value
+
+  setGroups(controls.value.map((group) => ({ ...group, controls: group.controls.map((control) => (ids.includes(control.id) ? { ...control, pinned } : control)) })))
 }
 
 const openActivity = (controlId: string): void => {
   void router.push({ path: '/activity', query: { control: controlId, range: 'all' } })
 }
 
-const newGroup = (): void => {
-  const id = addGroup()
+const naming = ref(false)
+const newGroupName = ref('')
 
+const newGroup = (): void => {
+  const id = addGroup(newGroupName.value.trim())
+
+  newGroupName.value = ''
+  naming.value = false
   selectGroup(id)
+  openAdd()
 }
 
 // Renaming happens in place of the page title.
@@ -268,7 +395,10 @@ const saveRename = (): void => {
   renaming.value = false
 }
 
-watch(selectedId, () => (renaming.value = false))
+watch(selectedId, () => {
+  renaming.value = false
+  clearSelection()
+})
 
 const removeGroup = async (group: ControlGroup | null = selectedGroup.value): Promise<void> => {
   if (!group) return
@@ -315,7 +445,14 @@ const groupMenu = (group: ControlGroup): DropdownMenuItem[][] => {
 
   return [
     [
-      { label: 'Add control', icon: 'i-lucide-plus', onSelect: () => openEditor(group.id) },
+      {
+        label: 'Add controls',
+        icon: 'i-lucide-plus',
+        onSelect: () => {
+          selectGroup(group.id)
+          openAdd()
+        }
+      },
       { label: 'Rename', icon: 'i-lucide-pen', onSelect: () => void startRename(group.id) },
       { label: 'Duplicate', icon: 'i-lucide-copy', onSelect: () => copyGroup(group) },
       {
@@ -332,35 +469,11 @@ const groupMenu = (group: ControlGroup): DropdownMenuItem[][] => {
   ]
 }
 
-const deleteTile = async ({ control, groupId }: ShownControl): Promise<void> => {
-  const ok = await confirm({
-    title: 'Delete control?',
-    message: `Delete **${control.name}**? This can't be undone.`,
-    confirmText: 'Delete'
-  })
-
-  if (ok) deleteControl(groupId, control.id)
-}
-
-// Moves a tile to another group, with Undo in the toast that puts it back where it was.
-const moveTile = ({ control, groupId }: ShownControl, toGroupId: string): void => {
-  const target = controls.value.find((group) => group.id === toGroupId)
-  const fromIndex = moveControl(groupId, control.id, toGroupId)
-
-  if (fromIndex === undefined || !target) return
-
-  toast.add({
-    title: `Moved ${control.name} to ${target.name}`,
-    icon: 'i-lucide-folder-input',
-    actions: [{ label: 'Undo', color: 'neutral', variant: 'outline', onClick: () => void moveControl(toGroupId, control.id, groupId, fromIndex) }]
-  })
-}
-
 // The "Move to" submenu: every other group, in sidebar order.
 const moveItems = (item: ShownControl): ContextMenuItem[] =>
   controls.value
     .filter((group) => group.id !== item.groupId)
-    .map((group) => ({ label: group.name, icon: group.hidden ? 'i-lucide-eye-off' : 'i-lucide-folder', onSelect: () => moveTile(item, group.id) }))
+    .map((group) => ({ label: group.name, icon: group.hidden ? 'i-lucide-eye-off' : 'i-lucide-folder', onSelect: () => moveItemsTo([item], group.id) }))
 
 const togglePinned = ({ control, groupId }: ShownControl): void => {
   setControlPinned(groupId, control.id, !control.pinned)
@@ -410,12 +523,12 @@ const pickGroup = (event: MouseEvent): void => {
 
 const contextItems = (item: ShownControl): ContextMenuItem[][] => [
   [
-    { label: 'Edit', icon: 'i-lucide-pen', onSelect: () => openEditor(item.groupId, item.control.id) },
+    { label: 'Edit', icon: 'i-lucide-pen', onSelect: () => void editControl(item.control.id) },
     { label: 'Activity', icon: 'i-lucide-history', onSelect: () => openActivity(item.control.id) },
     pinItem(item),
     { label: 'Move to', icon: 'i-lucide-folder-input', disabled: controls.value.length < 2, children: moveItems(item) }
   ],
-  [{ label: 'Delete', icon: 'i-lucide-trash-2', color: 'error', onSelect: () => deleteTile(item) }]
+  [{ label: 'Delete', icon: 'i-lucide-trash-2', color: 'error', onSelect: () => deleteItems([item]) }]
 ]
 
 const onCommand = ({ control, groupId }: ShownControl, command: CommandWithoutIds): void => {
@@ -465,16 +578,6 @@ const mode = computed<'use' | 'edit'>({
     <template #sidebar>
       <div class="flex min-h-9 shrink-0 items-center gap-2">
         <b class="min-w-0 flex-1 text-xl font-semibold text-highlighted">Controls</b>
-        <UButton
-          v-if="editMode && ready"
-          icon="i-lucide-plus"
-          size="md"
-          color="neutral"
-          variant="subtle"
-          @click="newGroup"
-        >
-          Group
-        </UButton>
       </div>
 
       <UInput
@@ -571,6 +674,51 @@ const mode = computed<'use' | 'edit'>({
         >
           No groups match.
         </p>
+
+        <template v-if="!search">
+          <form
+            v-if="naming"
+            class="well grid shrink-0 gap-2 rounded-field p-2.5"
+            @submit.prevent="newGroup"
+          >
+            <UInput
+              v-model="newGroupName"
+              autofocus
+              placeholder="Tail, Outfits, Props…"
+              aria-label="Name your group"
+              @keydown.esc="naming = false"
+            />
+            <div class="flex gap-1.5">
+              <UButton
+                type="submit"
+                block
+                class="min-h-11 flex-1"
+              >
+                Create
+              </UButton>
+              <UButton
+                color="neutral"
+                variant="outline"
+                class="min-h-11"
+                @click="naming = false"
+              >
+                Cancel
+              </UButton>
+            </div>
+          </form>
+          <button
+            v-else
+            type="button"
+            class="flex min-h-13 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-primary/55 text-sm font-semibold text-primary transition-colors hover:bg-primary/10"
+            @click="naming = true"
+          >
+            <UIcon
+              name="i-lucide-plus"
+              class="size-5"
+            />
+            New group
+          </button>
+        </template>
       </nav>
       <p
         v-else
@@ -658,61 +806,6 @@ const mode = computed<'use' | 'edit'>({
           v-if="ready"
           #actions
         >
-          <!-- The open group's actions (Edit mode) and the Presets link sit left of the view
-          toggles, in the same glass pill and button size as them, so the toggles keep a fixed
-          place at the end of the header whatever the mode. -->
-          <div
-            v-if="editMode && selectedGroup && selectedId !== PINNED && !search"
-            class="flex shrink-0 gap-0.5 rounded-[calc(var(--ui-radius)*4)] glass p-1"
-            role="group"
-            aria-label="Group actions"
-          >
-            <button
-              type="button"
-              class="flex h-10 cursor-pointer items-center gap-1.5 rounded-2xl px-3.5 text-sm font-medium text-default transition-colors hover:bg-accented"
-              @click="startRename()"
-            >
-              <UIcon
-                name="i-lucide-pen"
-                class="size-4"
-              />
-              Rename
-            </button>
-            <button
-              type="button"
-              class="flex h-10 cursor-pointer items-center gap-1.5 rounded-2xl px-3.5 text-sm font-medium text-default transition-colors hover:bg-accented"
-              @click="toggleGroupHidden(selectedGroup)"
-            >
-              <UIcon
-                :name="selectedGroup.hidden ? 'i-lucide-eye' : 'i-lucide-eye-off'"
-                class="size-4"
-              />
-              {{ selectedGroup.hidden ? 'Show' : 'Hide' }}
-            </button>
-            <button
-              type="button"
-              class="grid h-10 min-w-11 cursor-pointer place-items-center rounded-2xl text-error transition-colors hover:bg-error/15"
-              title="Delete group"
-              aria-label="Delete group"
-              @click="removeGroup()"
-            >
-              <UIcon
-                name="i-lucide-trash-2"
-                class="size-4"
-              />
-            </button>
-            <button
-              type="button"
-              class="flex h-10 cursor-pointer items-center gap-1.5 rounded-2xl bg-primary px-3.5 text-sm font-semibold text-inverted transition-colors hover:bg-primary/85"
-              @click="openEditor(selectedGroup.id)"
-            >
-              <UIcon
-                name="i-lucide-plus"
-                class="size-4"
-              />
-              Add control
-            </button>
-          </div>
           <div
             v-if="selectedId === PRESETS && !search"
             class="flex shrink-0 rounded-[calc(var(--ui-radius)*4)] glass p-1"
@@ -742,6 +835,15 @@ const mode = computed<'use' | 'edit'>({
               { value: 'edit', label: 'Edit', icon: 'i-lucide-pen' }
             ]"
           />
+          <UButton
+            v-if="selectedId !== PRESETS || search"
+            icon="i-lucide-plus"
+            class="min-h-11"
+            aria-label="Add controls"
+            @click="openAdd"
+          >
+            <span class="max-lg:hidden">Add controls</span>
+          </UButton>
         </template>
       </PageHeader>
     </template>
@@ -834,19 +936,54 @@ const mode = computed<'use' | 'edit'>({
               :data-span="controlTileSpan(item.control)"
               :data-control-id="item.control.id"
             >
-              <Control
-                :control="item.control"
-                :edit="editMode"
-                :last-user="lastUsers[item.control.id]"
-                :locked-indicator="item.control.locked"
-                :unavailable-indicator="item.control.unavailable"
-                :limited-indicator="!!item.control.limits"
-                :class="offAddonForControlType(item.control.type) && 'opacity-55 saturate-50'"
-                @edit="openEditor(item.groupId, item.control.id)"
-                @logs="openActivity(item.control.id)"
-                @delete="deleteTile(item)"
-                @command="onCommand(item, $event)"
-              />
+              <div class="relative h-full w-full">
+                <Control
+                  :control="item.control"
+                  :inert="editMode"
+                  :last-user="lastUsers[item.control.id]"
+                  :locked-indicator="item.control.locked"
+                  :unavailable-indicator="item.control.unavailable"
+                  :limited-indicator="!!item.control.limits"
+                  :class="offAddonForControlType(item.control.type) && 'opacity-55 saturate-50'"
+                  @command="onCommand(item, $event)"
+                />
+                <template v-if="editMode">
+                  <button
+                    type="button"
+                    class="absolute inset-0 z-20 cursor-pointer rounded-panel bg-default/60 transition-shadow"
+                    :class="selectedIds.includes(item.control.id) ? 'ring-3 ring-primary ring-inset' : 'ring-primary/50 ring-inset hover:ring-2'"
+                    :aria-label="`Edit ${item.control.name}`"
+                    @click="editControl(item.control.id)"
+                  />
+                  <button
+                    type="button"
+                    class="absolute top-0 right-0 z-20 grid size-11 cursor-pointer place-items-center"
+                    :aria-label="`Select ${item.control.name}`"
+                    :aria-pressed="selectedIds.includes(item.control.id)"
+                    @click="tick(item.control.id)"
+                  >
+                    <span
+                      class="grid size-6.5 place-items-center rounded-lg border-2"
+                      :class="selectedIds.includes(item.control.id) ? 'border-primary bg-primary text-inverted' : 'border-(--ui-border-accented) bg-default text-transparent'"
+                    >
+                      <UIcon
+                        name="i-lucide-check"
+                        class="size-4"
+                      />
+                    </span>
+                  </button>
+                  <span
+                    v-if="canReorderTiles"
+                    class="handle absolute top-1/2 left-1/2 z-20 grid size-14 -translate-1/2 cursor-grab place-items-center rounded-full bg-primary text-inverted shadow-lg active:cursor-grabbing"
+                    title="Drag to move"
+                  >
+                    <UIcon
+                      name="i-lucide-grip"
+                      class="size-6"
+                    />
+                  </span>
+                </template>
+              </div>
               <UButton
                 v-if="offAddonForControlType(item.control.type)"
                 icon="i-lucide-power"
@@ -891,9 +1028,9 @@ const mode = computed<'use' | 'edit'>({
         <template #actions>
           <UButton
             icon="i-lucide-plus"
-            @click="openEditor(selectedGroup.id)"
+            @click="openAdd"
           >
-            Add control
+            Add controls
           </UButton>
         </template>
       </EmptyState>
@@ -906,7 +1043,7 @@ const mode = computed<'use' | 'edit'>({
         <template #actions>
           <UButton
             icon="i-lucide-plus"
-            @click="newGroup"
+            @click="naming = true"
           >
             Create a group
           </UButton>
@@ -943,7 +1080,77 @@ const mode = computed<'use' | 'edit'>({
       v-if="ready"
       #bar
     >
+      <div
+        v-if="panel && panel !== 'add' && !panelOpen"
+        class="flex shrink-0 items-center gap-2 border-t border-default px-5.5 py-2 lg:hidden"
+      >
+        <span class="min-w-0 flex-1 truncate text-sm text-muted">{{ selection.length ? `${selection.length} selected` : 'Tap a control to edit it' }}</span>
+        <UButton
+          color="neutral"
+          variant="subtle"
+          class="min-h-11"
+          @click="panelOpen = true"
+        >
+          {{ selection.length ? 'Actions' : 'Group settings' }}
+        </UButton>
+      </div>
       <CommandLine :latest="latest" />
+    </template>
+
+    <template
+      v-if="panel"
+      #panel
+    >
+      <aside
+        class="flex min-h-0 min-w-0 flex-col border-l border-default bg-(--aurora-glass) max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:left-54 max-lg:z-30 max-lg:bg-default"
+        :class="{ 'max-lg:hidden': panel !== 'add' && !panelOpen }"
+      >
+        <AddPanel
+          v-if="panel === 'add'"
+          :group="selectedGroup"
+          @close="adding = false"
+          @add="addControls"
+        />
+        <EditPanel
+          v-else-if="panel === 'one'"
+          :key="selection[0]!.control.id"
+          :control="selection[0]!.control"
+          :group-id="selection[0]!.groupId"
+          @close="clearSelection"
+          @move="moveItemsTo(selection, $event)"
+          @shift="shiftControl(selection[0]!, $event)"
+          @duplicate="duplicateItems(selection)"
+          @delete="deleteItems(selection)"
+          @activity="openActivity(selection[0]!.control.id)"
+        />
+        <ManyPanel
+          v-else-if="panel === 'many'"
+          :count="selection.length"
+          :groups="controls.filter((group) => selection.some((item) => item.groupId !== group.id))"
+          :pinned="allPinned"
+          @close="clearSelection"
+          @move="moveItemsTo(selection, $event)"
+          @move-new="moveToNewGroup"
+          @pin="pinSelection"
+          @duplicate="duplicateItems(selection)"
+          @delete="deleteItems(selection)"
+        />
+        <GroupPanel
+          v-else-if="selectedGroup"
+          :key="selectedGroup.id"
+          :name="selectedGroup.name"
+          :group="selectedGroup"
+          :first="controls[0]?.id === selectedGroup.id"
+          :last="controls.at(-1)?.id === selectedGroup.id"
+          @update:name="$event.trim() && updateGroup(selectedGroup.id, $event.trim())"
+          @close="panelOpen ? (panelOpen = false) : (editMode = false)"
+          @toggle-hidden="toggleGroupHidden(selectedGroup)"
+          @shift="moveGroup(selectedGroup.id, $event)"
+          @select-all="selectedIds = selectedGroup.controls.map((control) => control.id)"
+          @duplicate="copyGroup(selectedGroup)"
+          @delete="removeGroup()"
+        />
+      </aside>
     </template>
   </PageLayout>
 </template>

@@ -1,37 +1,18 @@
 <script setup lang="ts">
-import type { SelectMenuItem } from '@nuxt/ui/components/SelectMenu.vue'
-import AddressListEditor from '@renderer/components/control-modal/AddressListEditor.vue'
-import AddressListToggle from '@renderer/components/control-modal/AddressListToggle.vue'
+import ToggleList from '@renderer/components/control-modal/ToggleList.vue'
 import type { BooleanGroupControl } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
-defineProps<{ addresses: SelectMenuItem[] }>()
 const inputs = defineModel<BooleanGroupControl['inputs']>('inputs', { required: true })
-const showAll = defineModel<boolean>('showAll', { required: true })
 
-// BooleanGroupControl inputs also carry an (unused, never surfaced in this form) optional `name`
-// - only `inputAddress` is edited here, so the editor works with a plain string[] and this proxy
-// re-wraps it back into the `{ inputAddress }[]` shape the control actually stores.
-const addressList = computed<string[]>({
-  get: () => inputs.value.map((input) => input.inputAddress),
-  set: (val) => {
-    inputs.value = val.map((inputAddress) => ({ inputAddress }))
-  }
+const addresses = computed<string[]>({
+  get: () => inputs.value.map((input) => input.inputAddress).filter(Boolean),
+  set: (value) => (inputs.value = value.map((inputAddress) => inputs.value.find((input) => input.inputAddress === inputAddress) ?? { inputAddress }))
 })
 </script>
 
 <template>
-  <UFormField
-    label="Addresses"
-    :ui="{ container: 'grid gap-2' }"
-    required
-  >
-    <AddressListEditor
-      v-model="addressList"
-      :addresses="addresses"
-    />
+  <UFormField label="Toggles">
+    <ToggleList v-model="addresses" />
   </UFormField>
-  <AddressListToggle v-model="showAll" />
 </template>
-
-<style scoped></style>

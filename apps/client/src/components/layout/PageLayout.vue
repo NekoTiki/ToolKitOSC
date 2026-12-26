@@ -16,6 +16,7 @@ defineSlots<{
   // A non-scrolling strip under the body (e.g. the Controls page's live command line).
   bar?(): unknown
   footer?(): unknown
+  panel?(): unknown
 }>()
 
 // Pages with a draft per item (Presets, Patterns, Profiles) get a fresh instance per path, so their
@@ -36,8 +37,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="grid min-h-0 min-w-0"
-    :class="$slots.sidebar ? 'grid-cols-[16.5rem_minmax(0,1fr)] max-lg:grid-cols-[13.5rem_minmax(0,1fr)]' : 'grid-cols-1'"
+    class="relative grid min-h-0 min-w-0"
+    :class="[
+      $slots.sidebar ? 'grid-cols-[16.5rem_minmax(0,1fr)] max-lg:grid-cols-[13.5rem_minmax(0,1fr)]' : 'grid-cols-1',
+      { 'lg:grid-cols-[16.5rem_minmax(0,1fr)_23.25rem]': $slots.sidebar && $slots.panel }
+    ]"
   >
     <aside
       v-if="$slots.sidebar"
@@ -68,5 +72,7 @@ onBeforeUnmount(() => {
         <slot name="footer" />
       </footer>
     </section>
+
+    <slot name="panel" />
   </div>
 </template>

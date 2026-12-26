@@ -1,1 +1,1 @@
-export const getUUID = (): string => self.crypto.randomUUID()
+export const getUUID = (): string => globalThis.crypto.randomUUID()

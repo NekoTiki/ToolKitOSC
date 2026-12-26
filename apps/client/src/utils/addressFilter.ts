@@ -26,9 +26,7 @@ const NOISY_ADDRESS_PATTERN = /VF\d+_/
 // above (which match the start of the name instead).
 const NOISY_ADDRESS_SUFFIXES = ['_IsGrabbed', '_IsPosed', '_Angle', '_Stretch', '_Squish']
 
-export const isNoisyAddress = (name: string): boolean => {
-  if (NOISY_ADDRESS_PREFIXES.some((prefix) => name.startsWith(prefix))) return true
-  if (NOISY_ADDRESS_SUFFIXES.some((suffix) => name.endsWith(suffix))) return true
+export const isNoisyNamespace = (name: string): boolean =>
+  NOISY_ADDRESS_PREFIXES.some((prefix) => name.startsWith(prefix)) || NOISY_ADDRESS_SUFFIXES.some((suffix) => name.endsWith(suffix))
 
-  return NOISY_ADDRESS_PATTERN.test(name)
-}
+export const isNoisyAddress = (name: string): boolean => isNoisyNamespace(name) || NOISY_ADDRESS_PATTERN.test(name)

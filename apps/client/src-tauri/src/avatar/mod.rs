@@ -84,6 +84,41 @@ pub fn get_avatar_details(avatar_id: &str) -> Option<AvatarDetails> {
 }
 
 #[derive(serde::Deserialize)]
+struct LocalAvatarData {
+    #[serde(default, rename = "animationParameters")]
+    parameters: Vec<SavedParameter>
+}
+
+#[derive(serde::Deserialize)]
+struct SavedParameter {
+    name: String
+}
+
+fn saved_names(data: &str) -> Option<Vec<String>> {
+    let data = serde_json::from_str::<LocalAvatarData>(data.trim().trim_start_matches('\u{FEFF}').trim()).ok()?;
+    Some(data.parameters.into_iter().map(|param| param.name).collect())
+}
+
+#[tauri::command(async)]
+pub fn saved_parameters(avatar_id: String) -> Vec<String> {
+    if !avatar_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Vec::new();
+    }
+    let Some(user_dirs) = data_dir().and_then(|dir| std::fs::read_dir(dir.join("LocalAvatarData")).ok()) else {
+        return Vec::new();
+    };
+    user_dirs
+        .flatten()
+        .filter_map(|user| {
+            let path = user.path().join(&avatar_id);
+            Some((path.metadata().ok()?.modified().ok()?, path))
+        })
+        .max()
+        .and_then(|(_, path)| saved_names(&std::fs::read_to_string(path).ok()?))
+        .unwrap_or_default()
+}
+
+#[derive(serde::Deserialize)]
 struct AvatarConfig {
     id: String,
     name: String,
@@ -119,4 +154,17 @@ pub fn list_avatars(addresses: Vec<String>) -> Vec<AvatarSummary> {
     avatars.dedup_by(|a, b| a.id == b.id);
     avatars.sort_by(|a, b| b.matches.cmp(&a.matches).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     avatars
+}
+
+#[cfg(test)]
+mod tests {
+    use super::saved_names;
+
+    #[test]
+    fn reads_the_names_vrchat_saved() {
+        let data = "\u{FEFF}{\"eyeHeight\":0, \"animationParameters\":[{\"name\":\"VF132_Boots\", \"value\":1}, {\"name\":\"LS\", \"value\":0.5}]}";
+        assert_eq!(saved_names(data), Some(vec!["VF132_Boots".to_string(), "LS".to_string()]));
+        assert_eq!(saved_names("{}"), Some(Vec::new()));
+        assert_eq!(saved_names("not json"), None);
+    }
 }

@@ -31,6 +31,7 @@ export const oscApi = {
   },
   loadPresets: (avatarId: string): Promise<PresetStore> => invoke('load_presets', { avatarId }),
   listAvatars: (addresses: string[]): Promise<{ id: string; name: string; matches: number }[]> => invoke('list_avatars', { addresses }),
+  savedParameters: (avatarId: string): Promise<string[]> => invoke('saved_parameters', { avatarId }),
   savePresets: (avatarId: string, store: PresetStore): Promise<void> =>
     invoke('save_presets', { avatarId, store }),
   // The avatar's values from its first load this session, kept unsaved (see the backend's

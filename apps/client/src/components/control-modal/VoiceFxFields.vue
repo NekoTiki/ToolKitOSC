@@ -89,7 +89,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
       />
     </UFormField>
 
-    <div class="grid gap-x-7 gap-y-4 sm:grid-cols-2">
+    <div class="grid gap-x-7 gap-y-4">
       <UFormField
         :label="kind === 'pick' ? `Strength to start from: ${Math.round(level * 100)}%` : `Strength: ${Math.round(level * 100)}%`"
         :description="kind === 'pick' ? 'The active profile can narrow the range viewers get.' : undefined"
