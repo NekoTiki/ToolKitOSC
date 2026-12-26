@@ -331,7 +331,7 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
 
       <nav
         aria-label="Viewers"
-        class="@container -mr-1.5 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1.5"
+        class="@container relative -mr-1.5 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1.5"
       >
         <UButton
           v-if="shareWaiting.length"
