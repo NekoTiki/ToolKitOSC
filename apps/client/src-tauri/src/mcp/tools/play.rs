@@ -142,7 +142,7 @@ impl Session {
         if guard::parameter_reserved(&name) {
             return Err("That's one of ToolKitOSC's own parameters".to_owned());
         }
-        let address = format!("/avatar/parameters/{name}");
+        let address = format!("/avatar/parameters/{}", name.replace(' ', "_"));
         if crate::setup::with_groups(&self.app, |controls| locked_for_assistants(controls, &address)) {
             return Err("A control the active profile locks for assistants drives that parameter".to_owned());
         }

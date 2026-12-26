@@ -6,7 +6,7 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{schemars, tool, tool_router};
 use serde_json::{json, Value};
 
-use super::json;
+use super::{fix_addresses, json};
 use crate::automations::model::{Action, Automation, Guard, Retrigger, Step, Trigger};
 use crate::mcp::server::Session;
 use crate::types::CreatedBy;
@@ -199,6 +199,7 @@ fn add_drafts(groups: &mut Vec<Value>, requested: Vec<NewGroup>, created_by: &Cr
                 return Err(format!("Control {} of {name} needs a name and a type from tkosc://docs/control-types", at + 1));
             }
             crate::setup::strip_derived(control);
+            fix_addresses(control);
             if let Some(fields) = control.as_object_mut() {
                 fields.remove("ai");
                 fields.insert("id".into(), json!(new_id()));
@@ -269,6 +270,7 @@ fn apply_changes(control: &mut Value, changes: serde_json::Map<String, Value>, b
         fields.insert("ai".into(), json!({ "assistant": by.assistant, "at": by.at, "action": "edited" }));
     }
     crate::setup::strip_derived(control);
+    fix_addresses(control);
     Ok(())
 }
 
@@ -312,7 +314,9 @@ impl Session {
             only_if_any: request.only_if_any,
             created_by: Some(self.created_by())
         };
-        crate::automations::save(&self.app, automation)?;
+        let mut automation = serde_json::to_value(automation).map_err(|err| err.to_string())?;
+        fix_addresses(&mut automation);
+        crate::automations::save(&self.app, serde_json::from_value(automation).map_err(|err| err.to_string())?)?;
         json(json!({ "id": id, "enabled": false }))
     }
 
