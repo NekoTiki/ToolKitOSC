@@ -8,7 +8,7 @@ pub type Angles = [f32; 2];
 const LOOK_AFTER: f32 = 0.15;
 const AWAY_AFTER: f32 = 0.4;
 const FADE_RATE: f32 = 10.0;
-const MARGIN_DEG: f32 = 6.0;
+const MARGIN_DEG: f32 = 4.5;
 const LEAST_MARGIN_DEG: f32 = 2.0;
 const AHEAD_DEG: f32 = 3.0;
 
@@ -181,7 +181,7 @@ mod tests {
             let card = at(0.0, pitch);
             assert!(!toward(0.0, 0.0).on(card, half, [0.0; 2]), "{pitch}");
             assert!(toward(0.0, pitch - half[1] - 1.5).on(card, half, [0.0; 2]), "{pitch}");
-            assert!(toward(0.0, pitch + half[1] + 5.5).on(card, half, [0.0; 2]), "{pitch}");
+            assert!(toward(0.0, pitch + half[1] + 4.0).on(card, half, [0.0; 2]), "{pitch}");
         }
     }
 
