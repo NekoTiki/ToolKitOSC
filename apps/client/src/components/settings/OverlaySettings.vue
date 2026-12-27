@@ -18,6 +18,7 @@ const { getAddon } = useAddons()
 const toast = useToast()
 const { openModal: confirm } = useAreYouSureModal()
 const settings = ref<OverlaySettings | null>(null)
+const dev = import.meta.env.DEV
 
 void api.overlaySettings().then((value) => (settings.value = value))
 
@@ -70,6 +71,8 @@ watch(
 const vrStatus = (where: string): StatusInfo | null => {
   if (!live.value) return null
   if (live.value.gaveUp) return { icon: 'i-lucide-circle-x', class: 'text-error', label: 'Stopped after crashing 3 times. Change a setting to try again.' }
+
+  if (live.value.inWindows) return { icon: 'i-lucide-app-window', class: 'text-warning', label: 'In a test window' }
 
   return live.value.inVr
     ? { icon: 'i-lucide-circle-check', class: 'text-success', label: where }
@@ -131,6 +134,10 @@ const unlisten = api.onOverlaySettings((value) => {
 
 onBeforeUnmount(() => void unlisten.then((stop) => stop()))
 
+const setWindows = (on: boolean): void => {
+  api.overlaySetWindows(on).catch((error) => toast.add({ title: 'Could not switch the test windows', description: String(error), color: 'error' }))
+}
+
 const sendTest = (): void => {
   api.overlayTestToast().catch((error) => toast.add({ title: 'Could not send a test toast', description: String(error), color: 'error' }))
 }
@@ -138,6 +145,36 @@ const sendTest = (): void => {
 
 <template>
   <template v-if="settings">
+    <section
+      v-if="dev && live"
+      class="grid max-w-3xl gap-3 rounded-panel border-2 border-dashed border-warning/60 bg-warning/8 p-4.5"
+    >
+      <div class="flex flex-wrap items-center gap-2.5">
+        <UIcon
+          name="i-lucide-test-tube-diagonal"
+          class="size-5 text-warning"
+        />
+        <h2 class="flex-1 text-[17px] font-semibold text-highlighted">
+          Test windows
+        </h2>
+        <UBadge
+          label="Dev build only"
+          color="warning"
+          variant="solid"
+          class="rounded-full"
+        />
+      </div>
+      <p class="text-[13px] leading-snug text-muted">
+        The wrist panel and the HUD in two windows on your desktop, so you can test without a headset. What you press there really
+        happens, and they don't show in VR meanwhile. Only in development builds: released versions don't include it.
+      </p>
+      <USwitch
+        :model-value="live.inWindows"
+        label="Show the panel and the HUD in windows"
+        @update:model-value="setWindows(!!$event)"
+      />
+    </section>
+
     <div class="flex max-w-3xl flex-wrap items-center justify-between gap-3">
       <SegmentedControl
         v-model="category"

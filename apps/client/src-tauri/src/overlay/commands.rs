@@ -36,6 +36,7 @@ pub struct OverlayStatus {
     in_vr: bool,
     /// The panel process crashed too often and stopped.
     gave_up: bool,
+    in_windows: bool,
     /// Where toasts go now, None while off or nothing runs.
     toasts_to: Option<Target>
 }
@@ -46,7 +47,13 @@ pub fn overlay_status(app: AppHandle) -> OverlayStatus {
         let panel = super::overlay(&app).panel.lock().unwrap();
         (panel.running(), panel.gave_up)
     };
-    OverlayStatus { in_vr, gave_up, toasts_to: super::destination(&app) }
+    OverlayStatus { in_vr, gave_up, in_windows: super::panel::in_windows(&app), toasts_to: super::destination(&app) }
+}
+
+#[tauri::command]
+pub fn overlay_set_windows(app: AppHandle, on: bool) -> Result<(), String> {
+    crate::addons::require(&app, "overlay")?;
+    super::panel::set_windows(&app, on)
 }
 
 /// Sends a toast right away, to check it shows up in the headset.

@@ -95,12 +95,15 @@ pub fn run_overlay() -> Option<std::process::ExitCode> {
     let [_, flag, port, token] = args.as_slice() else {
         return None;
     };
-    if flag != "--overlay" {
-        return None;
-    }
+    let main = match flag.as_str() {
+        "--overlay" => wrist::main,
+        #[cfg(all(debug_assertions, windows))]
+        "--overlay-windows" => wrist::windows::main,
+        _ => return None
+    };
     logging::init();
     let port = port.parse().ok()?;
-    Some(match wrist::main(port, token.clone()) {
+    Some(match main(port, token.clone()) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(err) => {
             tracing::warn!("Panel: {err}");
@@ -288,6 +291,7 @@ pub fn run() {
             overlay::commands::overlay_pinned,
             overlay::commands::overlay_set_pinned,
             overlay::commands::overlay_status,
+            overlay::commands::overlay_set_windows,
             // AI assistants
             mcp::commands::mcp_settings,
             mcp::commands::mcp_tools,

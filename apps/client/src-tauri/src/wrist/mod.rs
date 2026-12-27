@@ -16,6 +16,8 @@ pub mod protocol;
 #[cfg(windows)]
 mod texture;
 mod ui;
+#[cfg(all(debug_assertions, windows))]
+pub mod windows;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;

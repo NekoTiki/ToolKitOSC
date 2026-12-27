@@ -67,6 +67,7 @@ export interface OverlaySettings {
 export interface OverlayStatus {
   inVr: boolean
   gaveUp: boolean
+  inWindows: boolean
   toastsTo: OverlayTarget | null
 }
 
@@ -84,6 +85,7 @@ export const overlayApi = {
   onOverlaySettings: (callback: (settings: OverlaySettings) => void): Promise<UnlistenFn> => listen<OverlaySettings>('overlay-settings', (event) => callback(event.payload)),
   overlayTestToast: (): Promise<void> => invoke('overlay_test_toast'),
   overlayStatus: (): Promise<OverlayStatus> => invoke('overlay_status'),
+  overlaySetWindows: (on: boolean): Promise<void> => invoke('overlay_set_windows', { on }),
   // Your theme colors, for the panel. Rust knows the profiles and viewer groups itself.
   overlaySetTheme: (theme: OverlayTheme | null): Promise<void> => invoke('overlay_set_theme', { theme }),
   // The controls pinned to your wrist on the avatar you're wearing.
