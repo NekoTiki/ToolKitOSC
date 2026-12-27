@@ -369,7 +369,12 @@ pub fn run(app: &AppHandle, avatar: &Avatar, command: &Heard, taken: &mut Vec<Ta
         return tell_device(app, devices::run(app, &avatar.targets[*at], command.act, command.ends_cleanly, confirmed));
     }
     if command.act == Act::Fire {
-        report(app, Outcome::Refused, "Not done: several shockers, say the name of one".into());
+        let name = {
+            let controls = super::voice_commands(app).controls.lock().unwrap();
+            command.controls.iter().find_map(|&at| controls.get(at)?.phrases.first().cloned())
+        };
+        let hint = name.map_or_else(|| "Give each its own name".to_owned(), |name| format!("Say \"fire {name}\""));
+        report(app, Outcome::Refused, format!("Not done: you have several shockers. {hint}"));
         return false;
     }
     let now = |address: &str| {

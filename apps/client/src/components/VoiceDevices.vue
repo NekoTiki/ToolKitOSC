@@ -33,7 +33,7 @@ const lines = computed(() => {
     { say: `turn on ${toy}`, does: 'Goes to your limit.' },
     { say: `play ${patterns?.options.find(Boolean) ?? 'wave'} on ${patterns?.phrases[0] ?? 'patterns'}`, does: 'For a control that plays patterns. Also “next” and “previous”.' },
     { say: `stop ${toy}`, does: 'Always works, even with toys by voice off.' },
-    { say: `fire ${named('shocker', 'shocker')}`, does: 'Or “shock me”, when you have only one shocker.' }
+    { say: `fire ${named('shocker', 'shocker')}`, does: 'Or “shock me”, when you have only one shocker. Ones with the same name get a number.' }
   ]
 })
 </script>
@@ -125,7 +125,7 @@ const lines = computed(() => {
           <label class="flex min-h-11 cursor-pointer items-center gap-3">
             <span class="grid min-w-0 flex-1 gap-0.5">
               <span class="text-sm font-medium text-highlighted">Ask me first</span>
-              <small class="text-xs text-muted">You say “yes” within 8 seconds, or nothing happens.{{ settings.wake ? '' : ' Hold push to talk again to say it.' }}</small>
+              <small class="text-xs text-muted">You say “yes” within 8 seconds, or nothing happens. It also hears “shock me” more easily, as a mistake only costs a question.{{ settings.wake ? '' : ' Hold push to talk again to say it.' }}</small>
             </span>
             <USwitch
               :model-value="devices.ask"

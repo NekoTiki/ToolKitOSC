@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::names::{off_option, Kind, Spoken};
-use super::words::{Language, WORDS};
+use super::words::{number, Language, WORDS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -74,6 +74,8 @@ const TOY: &[(Act, &str)] = &[(Act::On, "turn on {}"), (Act::On, "turn {} on"), 
 const QUIET: &[(Act, &str)] = &[(Act::Off, "turn off {}"), (Act::Off, "turn {} off"), (Act::Off, "stop {}"), (Act::Off, "{} off")];
 const FIRE: &[(Act, &str)] = &[(Act::Fire, "fire {}"), (Act::Fire, "trigger {}"), (Act::Fire, "activate {}"), (Act::Fire, "shock me with {}")];
 const SHOCK_ME: &str = "shock me";
+const MAYBE_SHOCK: &[&str] = &["show me", "shake me", "shut me", "shook me", "shot me", "shocks me", "the shock me"];
+const AFTER_SHOW_ME: &[&str] = &["a", "how", "it", "some", "something", "that", "this", "what", "where", "your"];
 const NOT_SHOCK: &[&str] = &[
     "show", "shop", "shocked", "shocks", "choke", "chalk", "check", "shake", "shut", "shot", "shoot", "sock", "suck", "stop", "watch", "lock", "block", "knock", "rock", "mock", "talk", "walk", "joke",
     "struck", "stuck", "strike", "shove", "shook", "chuck", "truck", "told", "tell", "give", "ask", "let", "for", "to", "with", "trust", "excuse", "call", "touch", "hug", "follow"
@@ -213,7 +215,8 @@ pub struct Phrases {
     families: Vec<u8>,
     with_fillers: Vec<String>,
     targets: Vec<String>,
-    language: Language
+    language: Language,
+    asks_to_fire: bool
 }
 
 impl Phrases {
@@ -240,7 +243,7 @@ impl Phrases {
         }
 
         let targets = spoken.iter().map(|spoken| spoken.target.clone()).collect();
-        let mut phrases = Self { names, commands: HashMap::new(), twins: HashMap::new(), vocabulary: HashSet::new(), families, with_fillers: Vec::new(), targets, language };
+        let mut phrases = Self { names, commands: HashMap::new(), twins: HashMap::new(), vocabulary: HashSet::new(), families, with_fillers: Vec::new(), targets, language, asks_to_fire: false };
         for (at, own) in spoken.iter().enumerate() {
             let family = phrases.families[at];
             if !phrases.of(at).is_empty() {
@@ -251,7 +254,12 @@ impl Phrases {
                 let hint = own.hints.iter().find(|hint| rivals.iter().all(|&rival| rival == at || !spoken[rival].hints.contains(hint)))?;
                 Some(format!("{hint} {name}")).filter(|name| !phrases.names.contains_key(&(family, name.clone())))
             });
-            if let Some(name) = told_apart {
+            let numbered = || {
+                let name = own.exact.first().or(own.general.first()).filter(|_| own.kind.is_device())?;
+                let at = phrases.names.get(&(family, name.clone()))?.iter().position(|&rival| rival == at)?;
+                Some(format!("{name} {}", number(&(at + 1).to_string(), language)?)).filter(|name| !phrases.names.contains_key(&(family, name.clone())))
+            };
+            if let Some(name) = told_apart.or_else(numbered) {
                 phrases.names.insert((family, name), vec![at]);
             }
         }
@@ -291,6 +299,10 @@ impl Phrases {
         phrases
     }
 
+    pub fn asking_to_fire(self, asks_to_fire: bool) -> Self {
+        Self { asks_to_fire, ..self }
+    }
+
     pub fn of(&self, control: usize) -> Vec<&str> {
         let same = |other: usize| other == control || (self.families[other] == self.families[control] && !self.targets[control].is_empty() && self.targets[other] == self.targets[control]);
         let mut names: Vec<&str> = self.names.iter().filter(|(_, controls)| matches!(controls.as_slice(), [only] if same(*only))).map(|((_, name), _)| name.as_str()).collect();
@@ -310,6 +322,7 @@ impl Phrases {
             for word in NOT_SHOCK.iter().filter(|word| known(word)) {
                 lines.extend(["", "that ", "it "].map(|start| format!("{before} {start}{word} me").trim().to_owned()));
             }
+            lines.extend(AFTER_SHOW_ME.iter().filter(|word| known(word)).map(|word| format!("{before} show me {word}").trim().to_owned()));
             let named = self.commands.keys().filter_map(|line| line.strip_prefix("fire ")).filter(|name| name.split(' ').all(known));
             lines.extend(named.flat_map(|name| NOT_FIRE.iter().filter(|word| known(word)).map(move |word| format!("{before} {word} {name}").trim().to_owned())));
         }
@@ -328,6 +341,14 @@ impl Phrases {
                 words.push(Token { word: "mets".into(), confidence: token.confidence });
             } else if !fillers(self.language).contains(&token.word.as_str()) {
                 words.push(token.clone());
+            }
+        }
+        if self.asks_to_fire && words.len() > wake.len() {
+            let (called, rest) = words.split_at(wake.len());
+            let line = rest.iter().map(|token| token.word.as_str()).collect::<Vec<_>>().join(" ");
+            let sure = called.iter().map(|token| token.word.as_str()).eq(wake.iter().copied()) && words.iter().all(|token| token.confidence >= MIN_TWIN_CONFIDENCE);
+            if let Some((act, name, controls)) = self.commands.get(SHOCK_ME).filter(|_| sure && (line == SHOCK_ME || MAYBE_SHOCK.contains(&line.as_str()))) {
+                return Some(Heard { act: *act, name: name.clone(), controls: controls.clone(), ends_cleanly: true });
             }
         }
         let longest = self.commands.keys().map(|command| command.split(' ').count()).max()?;
@@ -461,6 +482,27 @@ mod tests {
         assert!(phrases.hear(&said("fire leg"), None).unwrap().ends_cleanly);
         assert!(!phrases.hear(&said("[unk] fire leg"), None).unwrap().ends_cleanly);
         assert!(!phrases.hear(&said("fire leg leg"), None).unwrap().ends_cleanly);
+    }
+
+    #[test]
+    fn an_unsure_shock_me_only_counts_when_it_asks_first() {
+        let phrases = |asks| Phrases::new(&[Spoken { kind: Kind::Shocker, ..spoken(&["leg"], &[]) }], Language::English).asking_to_fire(asks);
+        let hears = |asks, text: &str, confidence| phrases(asks).hear(&said(text).into_iter().map(|token| Token { confidence, ..token }).collect::<Vec<_>>(), Some("hey claude")).is_some();
+        assert!(hears(true, "hey claude shock me", 0.6) && !hears(false, "hey claude shock me", 0.6));
+        assert!(hears(true, "hey claude show me", 1.0) && !hears(false, "hey claude show me", 1.0));
+        assert!(!hears(true, "hey claude shock me", 0.4));
+        assert!(!hears(true, "hey claude show me [unk]", 1.0) && !hears(true, "hey claude show me your", 1.0));
+        assert!(!hears(true, "show me", 1.0) && !hears(true, "hey claude fire leg", 0.6));
+        assert!(wardrobe().asking_to_fire(true).hear(&said("toolkit show me"), Some("toolkit")).is_none());
+    }
+
+    #[test]
+    fn devices_that_share_a_name_are_numbered() {
+        let shocker = || Spoken { kind: Kind::Shocker, ..spoken(&["open shock"], &[]) };
+        let phrases = Phrases::new(&[shocker(), shocker()], Language::English);
+        assert_eq!((phrases.of(0), phrases.of(1)), (vec!["open shock one"], vec!["open shock two"]));
+        assert_eq!(phrases.hear(&said("fire open shock two"), None).unwrap().controls, [1]);
+        assert_eq!(phrases.hear(&said("fire open shock"), None).unwrap().controls, [0, 1]);
     }
 
     #[test]
