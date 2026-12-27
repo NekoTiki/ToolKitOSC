@@ -18,6 +18,7 @@ import { api } from '@renderer/lib/tauri-bridge'
 import { isNoisyAddress } from '@renderer/utils/addressFilter'
 import { timeAgo } from '@renderer/utils/time'
 import type { Preset, PresetParameter } from '@toolkitosc/shared-ui'
+import { useElementSize } from '@vueuse/core'
 import _ from 'lodash'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
@@ -163,6 +164,12 @@ onMounted(() => {
 })
 
 const tab = ref<'in' | 'available'>('in')
+const { width } = useElementSize(useTemplateRef<InstanceType<typeof FormSection>>('parameterCard'))
+const painted = ref(false)
+
+onMounted(() => requestAnimationFrame(() => setTimeout(() => (painted.value = true))))
+
+const lanes = computed(() => Math.min(3, Math.max(1, Math.floor(width.value / 420))))
 
 const availableCount = computed(() => {
   const inPreset = new Set(draft.value?.parameters.map((param) => param.address) ?? [])
@@ -512,156 +519,164 @@ onBeforeRouteLeave(async (to) => {
 
     <div
       v-else-if="draft"
-      class="grid max-w-4xl grid-cols-1 gap-3.5"
+      class="@container h-full"
     >
-      <FormSection>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <UFormField
-            label="Name"
-            required
-            :error="nameError"
+      <div class="grid grid-cols-1 gap-3.5 @4xl:h-full @4xl:min-h-120 @4xl:grid-cols-[minmax(19rem,26rem)_minmax(0,1fr)]">
+        <div class="grid min-w-0 grid-cols-1 content-start gap-3.5 @4xl:min-h-0 @4xl:overflow-y-auto">
+          <FormSection>
+            <div class="grid gap-3 sm:grid-cols-2 @4xl:grid-cols-1">
+              <UFormField
+                label="Name"
+                required
+                :error="nameError"
+              >
+                <UInput
+                  ref="nameInput"
+                  v-model="draft.name"
+                  placeholder="Default look, Party mode…"
+                  class="w-full"
+                  @update:model-value="nameError = undefined"
+                />
+              </UFormField>
+              <UFormField label="Icon">
+                <IconSelectMenu
+                  v-model="draft.icon"
+                  class="w-full"
+                  @keyup.backspace="draft.icon = ''"
+                />
+              </UFormField>
+            </div>
+          </FormSection>
+
+          <FormSection
+            v-if="!isOriginal"
+            title="Shared with"
+            description="Other avatars that have this preset too. Editing it here changes it for all of them. Applying it only sets the parameters an avatar has."
           >
-            <UInput
-              ref="nameInput"
-              v-model="draft.name"
-              placeholder="Default look, Party mode…"
-              class="w-full"
-              @update:model-value="nameError = undefined"
-            />
-          </UFormField>
-          <UFormField label="Icon">
-            <IconSelectMenu
-              v-model="draft.icon"
-              class="w-full"
-              @keyup.backspace="draft.icon = ''"
-            />
-          </UFormField>
-        </div>
-      </FormSection>
-
-      <FormSection
-        v-if="!isOriginal"
-        title="Shared with"
-        description="Other avatars that have this preset too. Editing it here changes it for all of them. Applying it only sets the parameters an avatar has."
-      >
-        <div
-          v-if="sharedItems.length"
-          class="grid gap-2"
-        >
-          <div
-            v-for="item in sharedItems"
-            :key="item.value"
-            class="flex items-center gap-2.5 rounded-2xl bg-(--aurora-well) px-3 py-2"
-          >
-            <span class="grid size-8.5 shrink-0 place-items-center rounded-xl bg-(--aurora-glass) text-muted">
-              <UIcon
-                name="i-lucide-user-round"
-                class="size-4.5"
-              />
-            </span>
-            <span class="grid min-w-0 flex-1">
-              <b class="truncate font-semibold text-highlighted">{{ item.label }}</b>
-              <small class="truncate text-xs text-muted">{{ item.description ?? 'No matching parameters' }}</small>
-            </span>
-            <UButton
-              icon="i-lucide-x"
-              color="neutral"
-              variant="ghost"
-              :aria-label="`Stop sharing with ${item.label}`"
-              @click="removeAvatar(item.value)"
-            />
-          </div>
-        </div>
-        <p
-          v-else
-          class="text-sm text-muted"
-        >
-          Only this avatar has this preset.
-        </p>
-        <USelectMenu
-          v-model="adding"
-          :items="addableItems"
-          value-key="value"
-          icon="i-lucide-plus"
-          placeholder="Add an avatar…"
-          class="w-full sm:w-80"
-          virtualize
-        />
-      </FormSection>
-
-      <CoverageBanner
-        :captured="coverage.captured"
-        :total="coverage.total"
-      />
-
-      <FormSection
-        title="Parameters"
-        :description="`${draft.parameters.length} in this preset. Capturing adds new ones and refreshes values; it never removes ones you added.`"
-      >
-        <template #actions>
-          <div class="flex flex-wrap justify-end gap-2">
-            <UButton
-              v-if="!isNew && noisyCount"
-              icon="i-lucide-brush-cleaning"
-              color="neutral"
-              variant="subtle"
-              @click="clean"
+            <div
+              v-if="sharedItems.length"
+              class="grid gap-2"
             >
-              Clean · {{ noisyCount }}
-            </UButton>
-            <UButton
-              icon="i-lucide-camera"
-              color="neutral"
-              variant="subtle"
-              :loading="pulling"
-              @click="pullAndCapture"
+              <div
+                v-for="item in sharedItems"
+                :key="item.value"
+                class="flex items-center gap-2.5 rounded-2xl bg-(--aurora-well) px-3 py-2"
+              >
+                <span class="grid size-8.5 shrink-0 place-items-center rounded-xl bg-(--aurora-glass) text-muted">
+                  <UIcon
+                    name="i-lucide-user-round"
+                    class="size-4.5"
+                  />
+                </span>
+                <span class="grid min-w-0 flex-1">
+                  <b class="truncate font-semibold text-highlighted">{{ item.label }}</b>
+                  <small class="truncate text-xs text-muted">{{ item.description ?? 'No matching parameters' }}</small>
+                </span>
+                <UButton
+                  icon="i-lucide-x"
+                  color="neutral"
+                  variant="ghost"
+                  :aria-label="`Stop sharing with ${item.label}`"
+                  @click="removeAvatar(item.value)"
+                />
+              </div>
+            </div>
+            <p
+              v-else
+              class="text-sm text-muted"
             >
-              Capture current state
-            </UButton>
-          </div>
-        </template>
+              Only this avatar has this preset.
+            </p>
+            <USelectMenu
+              v-model="adding"
+              :items="addableItems"
+              value-key="value"
+              icon="i-lucide-plus"
+              placeholder="Add an avatar…"
+              class="w-full sm:w-80"
+              virtualize
+            />
+          </FormSection>
 
-        <SegmentedControl
-          v-model="tab"
-          class="w-fit"
-          aria-label="Parameter list"
-          :items="[
-            { value: 'in', label: `In preset · ${draft.parameters.length}` },
-            { value: 'available', label: `Available · ${availableCount}` }
-          ]"
-        />
+          <CoverageBanner
+            :captured="coverage.captured"
+            :total="coverage.total"
+          />
+        </div>
 
-        <template v-if="tab === 'in'">
-          <p
-            v-if="!draft.parameters.length"
-            class="text-sm text-muted"
-          >
-            No parameters yet. Capture the current state, or add some from Available.
-          </p>
-          <!-- Virtualized: a preset can hold every parameter an avatar declares. Row spacing comes
-          from each item's own padding - virtualized rows are absolutely positioned, so a gap on
-          the container wouldn't apply. -->
-          <UScrollArea
+        <FormSection
+          ref="parameterCard"
+          title="Parameters"
+          class="@4xl:flex @4xl:min-h-0 @4xl:flex-col"
+          :description="`${draft.parameters.length} in this preset. Capturing adds new ones and refreshes values; it never removes ones you added.`"
+        >
+          <template #actions>
+            <div class="flex flex-wrap justify-end gap-2">
+              <UButton
+                v-if="!isNew && noisyCount"
+                icon="i-lucide-brush-cleaning"
+                color="neutral"
+                variant="subtle"
+                @click="clean"
+              >
+                Clean · {{ noisyCount }}
+              </UButton>
+              <UButton
+                icon="i-lucide-camera"
+                color="neutral"
+                variant="subtle"
+                :loading="pulling"
+                @click="pullAndCapture"
+              >
+                Capture current state
+              </UButton>
+            </div>
+          </template>
+
+          <SegmentedControl
+            v-model="tab"
+            class="w-fit"
+            aria-label="Parameter list"
+            :items="[
+              { value: 'in', label: `In preset · ${draft.parameters.length}` },
+              { value: 'available', label: `Available · ${availableCount}` }
+            ]"
+          />
+
+          <template v-if="tab === 'in'">
+            <p
+              v-if="!draft.parameters.length"
+              class="text-sm text-muted"
+            >
+              No parameters yet. Capture the current state, or add some from Available.
+            </p>
+            <!-- Virtualized: a preset can hold every parameter an avatar declares. Row spacing comes
+            from each item's own padding - virtualized rows are absolutely positioned, so a gap on
+            the container wouldn't apply. -->
+            <UScrollArea
+              v-else-if="painted"
+              :items="draft.parameters"
+              :virtualize="{ lanes, estimateSize: 44, skipMeasurement: true, overscan: 6 }"
+              class="h-104 @4xl:h-auto @4xl:min-h-0 @4xl:flex-1"
+              :ui="{ item: lanes > 1 ? 'h-11 pr-6 pb-2' : 'h-11 pb-2' }"
+            >
+              <template #default="{ item: parameter, index }">
+                <ParameterRow
+                  v-model="draft.parameters[index]!"
+                  @remove="removeParameter(parameter.address)"
+                />
+              </template>
+            </UScrollArea>
+          </template>
+
+          <AvailableParametersList
             v-else
-            :items="draft.parameters"
-            virtualize
-            class="h-104"
-            :ui="{ item: 'pb-2 last:pb-0' }"
-          >
-            <template #default="{ item: parameter, index }">
-              <ParameterRow
-                v-model="draft.parameters[index]!"
-                @remove="removeParameter(parameter.address)"
-              />
-            </template>
-          </UScrollArea>
-        </template>
-
-        <AvailableParametersList
-          v-else
-          v-model:parameters="draft.parameters"
-        />
-      </FormSection>
+            v-model:parameters="draft.parameters"
+            :lanes="lanes"
+            class="@4xl:min-h-0 @4xl:flex-1"
+          />
+        </FormSection>
+      </div>
     </div>
 
     <EmptyState

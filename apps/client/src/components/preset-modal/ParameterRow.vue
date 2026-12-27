@@ -45,31 +45,31 @@ const boolValue = computed({
       class="w-28"
     />
 
-    <UTooltip>
-      <UButton
-        :icon="excluded ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-        color="neutral"
-        :variant="excluded ? 'subtle' : 'outline'"
-        size="sm"
-        @click="setExcluded(parameter.address, !excluded)"
+    <button
+      type="button"
+      class="grid size-7 shrink-0 cursor-pointer place-items-center rounded-full border border-default text-default transition-colors hover:bg-(--aurora-glass)"
+      :class="excluded ? 'bg-(--aurora-glass)' : 'bg-(--aurora-well)'"
+      :title="excluded ? 'Excluded avatar-wide - re-include it in future presets' : 'Exclude this address avatar-wide from future presets'"
+      :aria-label="excluded ? `Re-include ${parameter.name}` : `Exclude ${parameter.name}`"
+      @click="setExcluded(parameter.address, !excluded)"
+    >
+      <UIcon
+        :name="excluded ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+        class="size-4"
       />
+    </button>
 
-      <template #content>
-        {{
-          excluded
-            ? 'Excluded avatar-wide - re-include it in future presets'
-            : 'Exclude this address avatar-wide from future presets'
-        }}
-      </template>
-    </UTooltip>
-
-    <UButton
-      icon="i-lucide-trash-2"
-      color="error"
-      variant="outline"
-      size="sm"
+    <button
+      type="button"
+      class="grid size-7 shrink-0 cursor-pointer place-items-center rounded-full border border-error/50 text-error transition-colors hover:bg-error/10"
+      :aria-label="`Remove ${parameter.name}`"
       @click="$emit('remove')"
-    />
+    >
+      <UIcon
+        name="i-lucide-trash-2"
+        class="size-4"
+      />
+    </button>
   </div>
 </template>
 
