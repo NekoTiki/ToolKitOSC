@@ -71,7 +71,7 @@ pub static WORDS: &[Word] = &[
     word(Clothing, "corset", "corset", "corset"),
     word(Clothing, "stockings|stocking|tights|pantyhose|hosiery|nylons", "stockings|tights", "collants|bas"),
     word(Clothing, "thigh highs|thigh high|thighhighs|thighhigh", "thigh highs|stockings", "bas"),
-    word(Clothing, "fishnets|fishnet|mesh", "fishnets", "résille|résilles"),
+    word(Clothing, "fishnets|fishnet|mesh", "fishnets", "résille|bas résille"),
     word(Clothing, "socks|sock", "socks", "chaussettes"),
     word(Clothing, "shoes|shoe|sneakers|sneaker|footwear", "shoes|sneakers", "chaussures|baskets"),
     word(Clothing, "boots|boot", "boots|shoes", "bottes|chaussures"),

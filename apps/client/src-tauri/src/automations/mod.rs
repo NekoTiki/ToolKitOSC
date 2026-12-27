@@ -8,7 +8,7 @@
 //! avatar is worn. Only live changes count: values read when an avatar loads never reach here
 //! (see `osc::udp::handle_message`).
 mod app_steps;
-mod control_runs;
+pub mod control_runs;
 mod engine;
 mod toy_steps;
 pub mod model;

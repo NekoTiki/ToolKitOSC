@@ -109,6 +109,7 @@ pub(super) fn handle_message(app: &AppHandle, raw: rosc::OscMessage, origin: Ori
         crate::haptics::on_parameter(app, &osc_msg);
         crate::leash::on_parameter(app, &osc_msg);
         crate::voicefx::on_parameter(app, &osc_msg);
+        crate::voice_commands::on_parameter(app, &osc_msg);
         crate::bhaptics::on_parameter(app, &osc_msg);
         crate::owo::on_parameter(app, &osc_msg);
         crate::overlay::on_parameter(app, &osc_msg);
@@ -146,6 +147,7 @@ fn on_avatar_change(app: &AppHandle, avatar_id: &str) -> bool {
     crate::haptics::avatar_changed(app, &details);
     crate::leash::avatar_changed(app);
     crate::voicefx::avatar_changed(app, &details);
+    crate::voice_commands::avatar_changed(app);
     crate::bhaptics::avatar_changed(app);
     crate::owo::avatar_changed(app);
     *state.unresolved_avatar.lock().unwrap() = None;

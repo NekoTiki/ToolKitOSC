@@ -37,6 +37,8 @@ const TICK: Duration = Duration::from_millis(50);
 /// Otherwise: the level meter and the devices to keep up. A new hold wakes the loop right away.
 const IDLE: Duration = Duration::from_millis(100);
 const VIEW_EVERY: Duration = Duration::from_millis(100);
+pub use audio::devices;
+
 /// How often a device that couldn't be opened, or a missing VR mic, is tried again.
 const RETRY_EVERY: Duration = Duration::from_secs(3);
 /// A socket counts as empty under this depth.
