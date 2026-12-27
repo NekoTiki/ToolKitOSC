@@ -27,8 +27,10 @@ const TOYS_ROW: f32 = 52.0;
 const TWO_LINES: f32 = 52.0;
 const VOICE_WIDTH: f32 = 270.0;
 const GAP: f32 = 10.0;
-/// Inside a card.
-const PAD: Vec2 = Vec2::new(10.0, 5.0);
+const DISC: f32 = 28.0;
+const RING: f32 = 38.0;
+const TEXT_PAD: f32 = 14.0;
+const TOY_GAP: f32 = 16.0;
 /// The last action stays this long, then fades out over `FADE`.
 const LAST_FOR: Duration = Duration::from_secs(6);
 const FADE: Duration = Duration::from_secs(1);
@@ -160,7 +162,7 @@ impl Hud {
         egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
             let mut top = if spot.is_top() { EDGE } else { HUD_SIZE.y - EDGE - total(&rows) };
             for (height, alpha, row) in &rows {
-                card(ui, &mut cx, top, *height, spot.side(), *alpha, |ui, cx| row.show(ui, cx, state));
+                card(ui, &mut cx, top, *height, spot.side(), *alpha, row.pads(*height, state), |ui, cx| row.show(ui, cx, state));
                 top += height + SPACE;
             }
         });
@@ -185,6 +187,16 @@ enum Row<'a> {
 }
 
 impl Row<'_> {
+    fn pads(&self, height: f32, state: &State) -> [f32; 2] {
+        let around = |shape: f32| (height - shape) / 2.0;
+        match self {
+            Row::Status if status_note(state).is_none() => [around(DISC); 2],
+            Row::Toys(_) => [around(RING), TEXT_PAD],
+            Row::RemoteAway(_) | Row::Warning(..) => [TEXT_PAD; 2],
+            _ => [around(DISC), TEXT_PAD]
+        }
+    }
+
     fn show(&self, ui: &mut Ui, cx: &mut Cx, state: &State) {
         let theme = cx.theme;
         match self {
@@ -193,21 +205,19 @@ impl Row<'_> {
                 let (text, color) = if state.paused { ("Stopped", theme.stop) } else { ("Sharing", theme.ok) };
                 let count = (state.hud.viewers && !state.paused).then(|| home.watching.to_string());
                 pill(ui, theme, text, color, count.as_deref());
-                if state.paused {
-                    label(ui, "Resume on your wrist", SMALL, theme.muted, false, 150.0);
-                } else if state.hud.viewers && home.signed_in > 0 {
-                    label(ui, &format!("{} signed in", home.signed_in), SMALL, theme.muted, false, 90.0);
+                if let Some(note) = status_note(state) {
+                    label(ui, &note, SMALL, theme.muted, false, 150.0);
                 }
             }
             Row::Last(entry, left) => {
-                let disc = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover()).0;
-                widgets::initial(ui, disc.center(), 13.0, &entry.who);
-                who_did(ui, theme, &entry.who, &entry.what, 230.0);
+                let disc = ui.allocate_exact_size(Vec2::splat(DISC), Sense::hover()).0;
+                widgets::initial(ui, disc.center(), DISC / 2.0, &entry.who);
+                who_did(ui, theme, &entry.who, &entry.what, 220.0);
                 label(ui, &widgets::ago(entry.at), SMALL, theme.muted, false, 50.0);
                 time_left(ui, theme, *left);
             }
             Row::Location(location) => {
-                let pin = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover()).0;
+                let pin = ui.allocate_exact_size(Vec2::splat(DISC), Sense::hover()).0;
                 ui.painter().circle_filled(pin.center(), 14.0, theme.secondary.gamma_multiply(0.18));
                 widgets::icon(ui, pin.center(), icon::PIN, 15.0, theme.secondary);
                 label(ui, &time_here(location.minutes), TEXT, theme.fg, true, 90.0);
@@ -228,12 +238,20 @@ impl Row<'_> {
                 }
             }
             Row::Toys(toys) => {
-                for toy in toys.iter().take(MAX_TOYS) {
+                let mut room = HUD_SIZE.x - 2.0 * EDGE - self.pads(TOYS_ROW, state).iter().sum::<f32>();
+                for (at, toy) in toys.iter().take(MAX_TOYS).enumerate() {
+                    room -= toy_width(ui, toy) + if at > 0 { TOY_GAP } else { 0.0 };
+                    if room < 0.0 {
+                        break;
+                    }
+                    if at > 0 {
+                        ui.add_space(TOY_GAP - GAP);
+                    }
                     toy_ring(ui, cx, toy);
                 }
             }
             Row::Radial(folder, slot, last) => {
-                let disc = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover()).0;
+                let disc = ui.allocate_exact_size(Vec2::splat(DISC), Sense::hover()).0;
                 let siblings: Vec<&RemoteSlot> = folder.slots.iter().filter(|other| other.kind == slot.kind).collect();
                 let at = siblings.iter().position(|other| other.key == slot.key).unwrap_or(0);
                 mini_wheel(ui, theme, disc, siblings.len(), at, slot_color(slot.index));
@@ -263,13 +281,13 @@ impl Row<'_> {
                 label(ui, &folder.status, SMALL, theme.muted, false, 150.0);
             }
             Row::Asking(ask) => {
-                let disc = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover()).0;
-                widgets::initial(ui, disc.center(), 13.0, &ask.name);
-                who_did(ui, theme, &ask.name, ask.wants(), 190.0);
+                let disc = ui.allocate_exact_size(Vec2::splat(DISC), Sense::hover()).0;
+                widgets::initial(ui, disc.center(), DISC / 2.0, &ask.name);
+                who_did(ui, theme, &ask.name, ask.wants(), 160.0);
                 label(ui, "Answer on your wrist", SMALL, theme.muted, false, 120.0);
             }
             Row::Listening => {
-                let disc = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover()).0;
+                let disc = ui.allocate_exact_size(Vec2::splat(DISC), Sense::hover()).0;
                 ui.painter().circle_filled(disc.center(), 14.0, theme.primary.gamma_multiply(0.25));
                 for (at, half) in [(-6.0, 3.0), (-2.0, 6.5), (2.0, 4.5), (6.0, 2.5)] {
                     let middle = disc.center() + Vec2::new(at, 0.0);
@@ -286,7 +304,7 @@ impl Row<'_> {
                     Outcome::Asking => (answer.text.as_str(), answer.detail.as_str(), theme.primary),
                     Outcome::NotUnderstood => (answer.text.as_str(), answer.detail.as_str(), theme.muted)
                 };
-                let disc = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover()).0;
+                let disc = ui.allocate_exact_size(Vec2::splat(DISC), Sense::hover()).0;
                 let center = disc.center();
                 ui.painter().circle_filled(center, 14.0, color.gamma_multiply(0.25));
                 if answer.outcome == Outcome::Done {
@@ -324,28 +342,29 @@ impl Row<'_> {
 
 /// A card `height` tall at `top`, as wide as what `add` puts in it, against the HUD's left or
 /// right edge or in the middle (`side` -1, 1 or 0), and faded to `alpha`.
-fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, side: f32, alpha: f32, add: impl Fn(&mut Ui, &mut Cx)) {
-    let room = Rect::from_min_size(Pos2::new(EDGE, top), Vec2::new(HUD_SIZE.x - 2.0 * EDGE, height)).shrink2(PAD);
+fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, side: f32, alpha: f32, [lead, trail]: [f32; 2], add: impl Fn(&mut Ui, &mut Cx)) {
+    let room = Rect::from_min_size(Pos2::new(EDGE, top), Vec2::new(HUD_SIZE.x - 2.0 * EDGE, height));
     let line = |ui: &mut Ui, rect: Rect, builder: UiBuilder| {
         let mut child = ui.new_child(builder.max_rect(rect).layout(Layout::left_to_right(Align::Center)));
         child.spacing_mut().item_spacing = Vec2::splat(GAP);
         child.multiply_opacity(alpha);
+        child.add_space(lead);
         child
     };
     // Laid out once unseen to know its width, then for real where that puts it.
     let mut sizing = line(ui, room, UiBuilder::new().invisible());
     add(&mut sizing, cx);
-    let width = sizing.min_rect().width() + 2.0 * PAD.x;
+    let width = sizing.min_rect().width() + trail;
     let left = EDGE + (HUD_SIZE.x - 2.0 * EDGE - width) * (side + 1.0) / 2.0;
     let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(width, height));
-    let mut inner = line(ui, rect.shrink2(PAD), UiBuilder::new());
+    let mut inner = line(ui, rect, UiBuilder::new());
     widgets::pane(&inner, cx.theme, rect, TILE_ROUND);
     add(&mut inner, cx);
 }
 
 fn time_left(ui: &Ui, theme: &Theme, left: f32) {
     let room = ui.max_rect();
-    let track = Rect::from_min_max(Pos2::new(room.left() + 6.0, room.bottom() + PAD.y - 2.0), Pos2::new(room.right() - 6.0, room.bottom() + PAD.y));
+    let track = Rect::from_min_max(Pos2::new(room.left() + 16.0, room.bottom() - 2.0), Pos2::new(room.right() - 16.0, room.bottom()));
     ui.painter().rect_filled(track, Rounding::ZERO, theme.line);
     ui.painter().rect_filled(track.with_max_x(track.left() + track.width() * left), Rounding::same(1.0), theme.secondary);
 }
@@ -354,13 +373,24 @@ fn mini_wheel(ui: &Ui, theme: &Theme, rect: Rect, count: usize, at: usize, lit: 
     use std::f32::consts::TAU;
     let center = rect.center();
     let radius = rect.width() / 2.0;
-    ui.painter().circle_filled(center, radius, theme.well);
-    let step = TAU / count.max(1) as f32;
-    let start = -TAU / 4.0 + step * at as f32 - step / 2.0;
-    let mut points = vec![center];
-    points.extend((0..=8u8).map(|n| center + Vec2::angled(start + step * f32::from(n) / 8.0) * radius));
-    ui.painter().add(egui::Shape::convex_polygon(points, lit, Stroke::NONE));
+    ui.painter().circle_filled(center, radius, if count > 1 { theme.well } else { lit });
+    if count > 1 {
+        let step = TAU / count as f32;
+        let start = -TAU / 4.0 + step * at as f32 - step / 2.0;
+        let mut points = vec![center];
+        points.extend((0..=8u8).map(|n| center + Vec2::angled(start + step * f32::from(n) / 8.0) * radius));
+        ui.painter().add(egui::Shape::convex_polygon(points, lit, Stroke::NONE));
+    }
     ui.painter().circle_filled(center, radius * 0.3, theme.raised);
+}
+
+fn status_note(state: &State) -> Option<String> {
+    let signed_in = state.home.signed_in;
+    if state.paused {
+        Some("Resume on your wrist".into())
+    } else {
+        (state.hud.viewers && signed_in > 0).then(|| format!("{signed_in} signed in"))
+    }
 }
 
 /// One line of text, as wide as it is (at most `max`), in the row's layout.
@@ -401,7 +431,7 @@ fn who_did(ui: &mut Ui, theme: &Theme, who: &str, what: &str, max: f32) {
 /// viewer count in it.
 fn pill(ui: &mut Ui, theme: &Theme, text: &str, color: Color32, count: Option<&str>) {
     let width = widgets::bold_width(ui, text, 13.0) + count.map_or(0.0, |count| 7.0 + widgets::bold_width(ui, count, 15.0));
-    let rect = ui.allocate_exact_size(Vec2::new(width + 37.0, 30.0), Sense::hover()).0;
+    let rect = ui.allocate_exact_size(Vec2::new(width + 37.0, DISC), Sense::hover()).0;
     ui.painter().rect_filled(rect, Rounding::same(14.0), color.gamma_multiply(0.18));
     let dot = rect.left_center() + Vec2::new(14.0, 0.0);
     ui.painter().circle_filled(dot, 7.0, color.gamma_multiply(0.3));
@@ -415,7 +445,7 @@ fn pill(ui: &mut Ui, theme: &Theme, text: &str, color: Color32, count: Option<&s
 /// An arrow toward where the leash walks you, up is forward, on a tinted disc. A dot while it only
 /// holds you: returns true then.
 fn arrow(ui: &mut Ui, theme: &Theme, right: f32, forward: f32) -> bool {
-    let rect = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover()).0;
+    let rect = ui.allocate_exact_size(Vec2::splat(DISC), Sense::hover()).0;
     let center = rect.center();
     ui.painter().circle_filled(center, 14.0, theme.secondary.gamma_multiply(0.18));
     let length = (right * right + forward * forward).sqrt();
@@ -434,20 +464,32 @@ fn arrow(ui: &mut Ui, theme: &Theme, right: f32, forward: f32) -> bool {
     false
 }
 
+fn toy_note(toy: &ToyRow) -> &'static str {
+    let low = toy.battery.is_some_and(|level| level < widgets::LOW_BATTERY);
+    match (toy.touched, low, toy.level > 0.0) {
+        (true, _, _) => "Touch",
+        (false, true, _) => "Low battery",
+        (false, false, true) => "Running",
+        (false, false, false) => "Idle"
+    }
+}
+
+fn names_width(ui: &Ui, toy: &ToyRow) -> f32 {
+    widgets::bold_width(ui, &toy.name, 12.5).min(NAME_WIDTH).max(widgets::bold_width(ui, toy_note(toy), 11.0))
+}
+
+fn toy_width(ui: &Ui, toy: &ToyRow) -> f32 {
+    RING + GAP + names_width(ui, toy)
+}
+
 fn toy_ring(ui: &mut Ui, cx: &mut Cx, toy: &ToyRow) {
     let theme = cx.theme;
     widgets::toy_rings(ui, cx, toy);
-    let low = toy.battery.is_some_and(|level| level < widgets::LOW_BATTERY);
-    let (sub, sub_color) = match (toy.touched, low, toy.level > 0.0) {
-        (true, _, _) => ("Touch", theme.hot),
-        (false, true, _) => ("Low battery", theme.hot),
-        (false, false, true) => ("Running", theme.muted),
-        (false, false, false) => ("Idle", theme.muted)
-    };
-    let width = widgets::bold_width(ui, &toy.name, 12.5).min(NAME_WIDTH).max(widgets::bold_width(ui, sub, 11.0));
-    let names = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::hover()).0;
+    let note = toy_note(toy);
+    let color = if matches!(note, "Touch" | "Low battery") { theme.hot } else { theme.muted };
+    let names = ui.allocate_exact_size(Vec2::new(names_width(ui, toy), 32.0), Sense::hover()).0;
     widgets::bold(ui, names.left_center() + Vec2::new(0.0, 1.0), Align2::LEFT_BOTTOM, &toy.name, 12.5, theme.fg, NAME_WIDTH);
-    widgets::text(ui, names.left_center() + Vec2::new(0.0, 1.0), Align2::LEFT_TOP, sub, 11.0, sub_color, NAME_WIDTH);
+    widgets::text(ui, names.left_center() + Vec2::new(0.0, 1.0), Align2::LEFT_TOP, note, 11.0, color, NAME_WIDTH);
 }
 
 fn now_ms() -> u64 {
@@ -610,5 +652,32 @@ mod tests {
         assert!(!draw(&mut hud).is_empty());
         hud.state.activity[0].at = now_ms() - (LAST_FOR + FADE).as_millis() as u64 - 10;
         assert!(draw(&mut hud).is_empty());
+    }
+
+    #[test]
+    fn a_round_thing_is_as_far_from_the_side_as_from_the_top() {
+        let mut hud = Hud::default();
+        hud.state.hud = crate::overlay::model::HudSettings { last_action: false, warnings: false, ..Default::default() };
+        hud.state.home.watching = 3;
+        let drawn = draw(&mut hud);
+        let (card, pill) = (drawn[0], drawn.iter().find(|rect| (rect.height() - DISC).abs() < 0.1).unwrap());
+        let gaps = [pill.left() - card.left(), card.right() - pill.right(), pill.top() - card.top(), card.bottom() - pill.bottom()];
+        assert!(gaps.iter().all(|gap| (gap - gaps[0]).abs() < 0.6), "{gaps:?}");
+    }
+
+    #[test]
+    fn long_names_and_many_toys_stay_on_the_hud() {
+        let name = "Somebody with a very long name indeed";
+        for card in [HudCard::ControlledBy, HudCard::LastAction, HudCard::Leash, HudCard::Toys] {
+            let mut hud = Hud::new(Spot::TopLeft);
+            HudCard::ALL.into_iter().for_each(|other| *hud.state.hud.on(other) = other == card);
+            hud.state.hud.put(card, Spot::TopLeft);
+            hud.state.asking = vec![Ask { peer_id: "1".into(), discord_id: "1".into(), name: name.into(), avatar: String::new(), app: true }];
+            hud.state.activity = vec![Entry { at: now_ms(), who: name.into(), what: "turned on Ears".into() }];
+            hud.state.leash = Some(Pull { who: name.into(), stretch: 0.5, right: 0.0, forward: 1.0 });
+            hud.state.toys = (1..=4).map(|i| ToyRow { name: format!("Lovense Gemini {i}"), level: 0.5, touched: false, battery: None }).collect();
+            let bounds = draw(&mut hud).iter().fold(Rect::NOTHING, |all, rect| all.union(*rect));
+            assert!(bounds.width() > 100.0 && bounds.right() <= HUD_SIZE.x, "{card:?} {bounds:?}");
+        }
     }
 }
