@@ -8,7 +8,9 @@ pub type Angles = [f32; 2];
 const LOOK_AFTER: f32 = 0.15;
 const AWAY_AFTER: f32 = 0.4;
 const FADE_RATE: f32 = 10.0;
-const MARGIN_DEG: f32 = 2.0;
+const MARGIN_DEG: f32 = 6.0;
+const LEAST_MARGIN_DEG: f32 = 2.0;
+const AHEAD_DEG: f32 = 3.0;
 
 const START_AFTER: f32 = 5.0;
 const RING_LEAST: f32 = 1.6;
@@ -42,8 +44,13 @@ impl Gaze {
     }
 
     pub fn on(&self, at: Vec3, half_size: Angles, fix: Angles) -> bool {
-        let off = self.off(at);
-        (0..2).all(|axis| (off[axis] - fix[axis]).abs() < half_size[axis] + MARGIN_DEG)
+        let (off, way) = (self.off(at), angles(self.origin, at));
+        let from_ahead = (way[0].abs() - half_size[0]).max(way[1].abs() - half_size[1]);
+        let inward = (from_ahead - AHEAD_DEG).clamp(LEAST_MARGIN_DEG, MARGIN_DEG);
+        (0..2).all(|axis| {
+            let off = off[axis] - fix[axis];
+            off.abs() < half_size[axis] + if off * way[axis] < 0.0 { inward } else { MARGIN_DEG }
+        })
     }
 }
 
@@ -160,11 +167,22 @@ mod tests {
     fn a_spot_is_looked_at_once_the_gaze_is_corrected() {
         let spot = at(23.0, 16.0);
         assert!(toward(23.0, 16.0).on(spot, [7.0, 6.0], [0.0; 2]));
-        assert!(!toward(33.0, 16.0).on(spot, [7.0, 6.0], [0.0; 2]));
-        assert!(toward(33.0, 12.0).on(spot, [7.0, 6.0], [6.0, -4.0]));
+        assert!(toward(33.0, 16.0).on(spot, [7.0, 6.0], [0.0; 2]));
+        assert!(!toward(37.0, 16.0).on(spot, [7.0, 6.0], [0.0; 2]));
+        assert!(toward(37.0, 12.0).on(spot, [7.0, 6.0], [6.0, -4.0]));
         let turned = Matrix34 { m: [[0.0, 0.0, 1.0, 1.0], [0.0, 1.0, 0.0, 2.0], [-1.0, 0.0, 0.0, 3.0]] };
         let ahead = Gaze::new(&turned, [1.0, 2.0, 3.0], [-4.0, 2.0, 3.0]);
         assert!(ahead.off(at(0.0, 0.0)).iter().all(|off| off.abs() < 0.01));
+    }
+
+    #[test]
+    fn looking_straight_ahead_never_brightens_a_big_card() {
+        for (pitch, half) in [(16.2, [6.8, 5.8]), (14.3, [11.3, 9.7]), (12.0, [11.3, 9.7])] {
+            let card = at(0.0, pitch);
+            assert!(!toward(0.0, 0.0).on(card, half, [0.0; 2]), "{pitch}");
+            assert!(toward(0.0, pitch - half[1] - 1.5).on(card, half, [0.0; 2]), "{pitch}");
+            assert!(toward(0.0, pitch + half[1] + 5.5).on(card, half, [0.0; 2]), "{pitch}");
+        }
     }
 
     #[test]
