@@ -6,6 +6,7 @@ import CommandLine from '@renderer/components/controls/CommandLine.vue'
 import EditPanel from '@renderer/components/controls/EditPanel.vue'
 import GroupListItem from '@renderer/components/controls/GroupListItem.vue'
 import GroupPanel from '@renderer/components/controls/GroupPanel.vue'
+import IntifaceBanner from '@renderer/components/controls/IntifaceBanner.vue'
 import ManyPanel from '@renderer/components/controls/ManyPanel.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
@@ -678,7 +679,7 @@ const mode = computed<'use' | 'edit'>({
         <template v-if="!search">
           <form
             v-if="naming"
-            class="well grid shrink-0 gap-2 rounded-field p-2.5"
+            class="grid shrink-0 gap-2 rounded-field well p-2.5"
             @submit.prevent="newGroup"
           >
             <UInput
@@ -849,6 +850,7 @@ const mode = computed<'use' | 'edit'>({
     </template>
 
     <template v-if="ready">
+      <IntifaceBanner />
       <div
         v-if="activeProfile"
         class="mb-3 flex items-center gap-3 rounded-field border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm"
@@ -936,7 +938,7 @@ const mode = computed<'use' | 'edit'>({
               :data-span="controlTileSpan(item.control)"
               :data-control-id="item.control.id"
             >
-              <div class="relative h-full w-full">
+              <div class="relative size-full">
                 <Control
                   :control="item.control"
                   :inert="editMode"

@@ -37,8 +37,8 @@ pub fn intiface_set_auto_launch(app: AppHandle, auto_launch: bool) {
 
 /// Opens the local Intiface Central install.
 #[tauri::command]
-pub fn intiface_launch() -> Result<(), String> {
-    super::launch_now()
+pub fn intiface_launch(app: AppHandle) -> Result<(), String> {
+    super::launch_now(&app)
 }
 
 /// Adds a device listed as found on the network.

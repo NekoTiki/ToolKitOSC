@@ -189,6 +189,12 @@ struct Link {
     last_launch: Option<Instant>
 }
 
+impl Link {
+    fn not_running_here(&self) -> bool {
+        self.status == Status::Error && protocol::target(&self.url).is_some_and(|(host, _)| is_local(&host))
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     loaded: bool,
@@ -205,6 +211,18 @@ struct Inner {
 impl Inner {
     fn current(&mut self, server: &str, generation: u64) -> Option<&mut Link> {
         self.links.get_mut(server).filter(|link| link.generation == generation)
+    }
+
+    fn can_launch(&self) -> bool {
+        self.installed && self.links.values().any(Link::not_running_here)
+    }
+
+    fn launched(&mut self) {
+        for link in self.links.values_mut().filter(|link| link.not_running_here()) {
+            link.status = Status::Launching;
+            link.launch_attempts = 0;
+            link.last_launch = Some(Instant::now());
+        }
     }
 }
 
@@ -444,8 +462,15 @@ pub fn set_auto_launch(app: &AppHandle, auto_launch: bool) {
 }
 
 /// Opens the local install. The connection loop picks it up once its server starts.
-pub fn launch_now() -> Result<(), String> {
-    launch::start()
+pub fn launch_now(app: &AppHandle) -> Result<(), String> {
+    launch::start()?;
+    intiface(app).inner.lock().unwrap().launched();
+    emit_state(app);
+    Ok(())
+}
+
+pub fn can_launch(app: &AppHandle) -> bool {
+    intiface(app).inner.lock().unwrap().can_launch()
 }
 
 fn reset_launch_attempts(app: &AppHandle) {
@@ -999,6 +1024,33 @@ mod tests {
         low.get_mut(&0).unwrap().battery = Some(0.1);
         assert_eq!(toy_events(&before, &low), vec![ToyEvent::BatteryLow]);
         assert!(toy_events(&low, &low).is_empty(), "only once");
+    }
+
+    #[test]
+    fn launching_by_hand_is_for_an_intiface_here_that_is_not_running() {
+        let link = |url: &str, status| Link {
+            generation: 0,
+            url: url.into(),
+            tx: mpsc::unbounded_channel().0,
+            status,
+            devices: BTreeMap::new(),
+            refused_reason: String::new(),
+            launch_attempts: MAX_LAUNCH_ATTEMPTS,
+            last_launch: None
+        };
+        let mut inner = Inner { installed: true, ..Default::default() };
+        inner.links.insert("phone".into(), link("ws://192.168.1.20:12345", Status::Error));
+        inner.links.insert("busy".into(), link("ws://localhost:12346", Status::Busy));
+        assert!(!inner.can_launch());
+
+        inner.links.insert(this_pc(), link("ws://127.0.0.1:12345", Status::Error));
+        assert!(inner.can_launch());
+
+        inner.launched();
+        assert!(!inner.can_launch());
+        let here = &inner.links[THIS_PC];
+        assert!(here.status == Status::Launching && here.launch_attempts == 0 && here.last_launch.is_some());
+        assert!(inner.links["phone"].status == Status::Error && inner.links["busy"].status == Status::Busy);
     }
 
     #[test]

@@ -101,7 +101,7 @@ const statusInfo = (server: IntifaceServer): StatusInfo => {
       return {
         icon: 'i-lucide-rocket',
         class: 'text-muted animate-pulse',
-        label: `Launching Intiface Central (try ${server.launchAttempts} of ${maxLaunchAttempts})…`
+        label: server.launchAttempts ? `Launching Intiface Central (try ${server.launchAttempts} of ${maxLaunchAttempts})…` : 'Launching Intiface Central…'
       }
     case 'connected':
       return { icon: 'i-lucide-circle-check', class: 'text-success', label: `Connected · ${toyCount(server)}` }
@@ -237,7 +237,7 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
             :actions="installed ? [{ label: 'Launch Intiface Central', loading: launching, onClick: () => void launchCentral() }] : []"
           />
           <UAlert
-            v-else-if="server.local && installed && !autoLaunch && (server.status === 'connecting' || server.status === 'error')"
+            v-else-if="server.local && installed && !autoLaunch && server.status === 'error'"
             color="warning"
             variant="subtle"
             icon="i-lucide-triangle-alert"

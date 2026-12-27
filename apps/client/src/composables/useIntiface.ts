@@ -1,7 +1,9 @@
 import type { IntifaceDevice, IntifaceFound, IntifaceNetworkDevice, IntifaceServer, IntifaceState, ToyActuatorRef, ToyTouched } from '@renderer/lib/tauri-bridge'
 import { api, THIS_PC } from '@renderer/lib/tauri-bridge'
+import { intifaceLaunch } from '@renderer/utils/intifaceLaunch'
+import { useLocalStorage } from '@vueuse/core'
 import type { ComputedRef } from 'vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 export type { IntifaceActuator, IntifaceDevice, IntifaceFound, IntifaceNetworkDevice, IntifaceServer, IntifaceStatus } from '@renderer/lib/tauri-bridge'
 export { THIS_PC } from '@renderer/lib/tauri-bridge'
@@ -88,6 +90,19 @@ const knownDevices = computed(() => state.value?.knownDevices ?? [])
 const installed = computed(() => state.value?.installed ?? false)
 const autoLaunch = computed(() => state.value?.autoLaunch ?? false)
 const isAvailable = computed(() => connections.value.some((server) => server.status === 'connected'))
+const launchState = computed(() => intifaceLaunch(connections.value))
+const bannerDismissed = useLocalStorage('intifaceBannerDismissed', false)
+
+watch(launchState, (value) => {
+  if (value === 'running') bannerDismissed.value = false
+})
+
+const launchBanner = computed(() => {
+  const value = launchState.value
+
+  return installed.value && !bannerDismissed.value && (value === 'stopped' || value === 'starting') ? value : null
+})
+
 // Toys only say which server they're on once there's more than one to tell apart.
 const showServers = computed(() => connections.value.length > 1 || new Set(knownDevices.value.map((device) => device.server)).size > 1)
 
@@ -126,6 +141,8 @@ export function useIntiface(): {
   toyServerName: (server: string | undefined) => string
   installed: ComputedRef<boolean>
   launch: () => Promise<void>
+  launchBanner: ComputedRef<'stopped' | 'starting' | null>
+  dismissLaunchBanner: () => void
   autoLaunch: ComputedRef<boolean>
   setAutoLaunch: (value: boolean) => void
   maxLaunchAttempts: number
@@ -163,6 +180,8 @@ export function useIntiface(): {
     toyServerName,
     installed,
     launch,
+    launchBanner,
+    dismissLaunchBanner: () => (bannerDismissed.value = true),
     autoLaunch,
     // Turning it on gives a fresh 5 tries.
     setAutoLaunch: (value) => void api.intifaceSetAutoLaunch(value),
