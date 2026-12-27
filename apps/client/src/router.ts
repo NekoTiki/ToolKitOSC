@@ -65,6 +65,7 @@ export const router = createRouter({
       meta: { addon: 'wardrobe', instance: 'avatars' }
     },
     { path: '/voicefx', name: 'voicefx', component: () => import('@renderer/pages/VoiceFxPage.vue'), meta: { addon: 'voicefx' } },
+    { path: '/voice-commands', name: 'voicecommands', component: () => import('@renderer/pages/VoiceCommandsPage.vue'), meta: { addon: 'voicecommands' } },
     { path: '/leash', name: 'leash', component: () => import('@renderer/pages/LeashPage.vue'), meta: { addon: 'leash' } },
     {
       path: '/leash/setup',

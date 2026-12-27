@@ -22,6 +22,7 @@ export const ADDON_SETUP: Record<string, string> = {
   haptics: '/haptics',
   leash: '/leash',
   voicefx: '/voicefx',
+  voicecommands: '/voice-commands',
   wardrobe: '/avatars',
   remotes: '/remotes'
 }
