@@ -20,6 +20,7 @@ import type { ControlGroup, ControlType } from '@toolkitosc/shared-ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const PAGE = 80
+const MAX_CHANGED = 6
 
 const props = defineProps<{ group: ControlGroup | null }>()
 const emit = defineEmits<{ close: []; add: [controls: ControlType[], newGroup?: string] }>()
@@ -59,11 +60,15 @@ const usedIn = computed(() => {
 })
 
 const settingsCount = computed(() => parameters.value.filter((param) => param.setting).length)
-const changedRows = computed(() => changed.value.flatMap((address) => byAddress.value.get(address) ?? []))
+const inFilter = (param: PickableParameter): boolean => (search.value ? matchesParameter(param, search.value) : scope.value === 'all' || param.setting)
+const changedRows = computed(() =>
+  changed.value
+    .flatMap((address) => byAddress.value.get(address) ?? [])
+    .filter(inFilter)
+    .slice(0, MAX_CHANGED)
+)
 const listed = computed(() => {
-  const matching = parameters.value.filter(
-    (param) => !changed.value.includes(param.address) && (search.value ? matchesParameter(param, search.value) : scope.value === 'all' || param.setting)
-  )
+  const matching = parameters.value.filter((param) => !changedRows.value.includes(param) && inFilter(param))
   const rank = (param: PickableParameter): number => (usedIn.value.has(param.address) ? 2 : 0) + (param.setting ? 0 : 1)
 
   return search.value || scope.value === 'settings' ? matching.sort((a, b) => rank(a) - rank(b)) : matching
@@ -190,7 +195,7 @@ const addOther = (control: ControlType): void => {
           <span
             v-if="search"
             class="text-[13px] text-muted"
-          >{{ listed.length }} found</span>
+          >{{ changedRows.length + listed.length }} found</span>
           <template v-else>
             <UButton
               v-for="item in [
@@ -278,7 +283,7 @@ const addOther = (control: ControlType): void => {
           Show more ({{ listed.length - limit }} left)
         </UButton>
         <p
-          v-if="!listed.length"
+          v-if="!changedRows.length && !listed.length"
           class="py-2 text-[13px] text-muted"
         >
           {{ search ? 'Nothing on this avatar matches.' : 'Nothing here. Look in Everything.' }}
