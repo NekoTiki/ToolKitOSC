@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardColumns from '@renderer/components/ui/CardColumns.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import type { VoiceCommandsInstance, VoiceCommandsUndress } from '@renderer/lib/tauri-bridge'
@@ -53,11 +54,13 @@ const count = (category: string): number => controls.value.filter((control) => c
 </script>
 
 <template>
-  <div
+  <CardColumns
     v-if="settings"
-    class="grid grid-cols-1 items-start gap-3.5 @3xl:grid-cols-2 @7xl:grid-cols-3"
+    :one="['allow', 'ask', 'places', 'phrases', 'clothing']"
+    :two="[['allow', 'ask', 'phrases'], ['places', 'clothing']]"
+    :three="[['allow', 'ask'], ['places'], ['phrases', 'clothing']]"
   >
-    <div class="grid min-w-0 gap-3.5">
+    <template #allow>
       <FormSection
         title="Allow undressing by voice"
         description="While it's off, a command that would undress you is refused. Dressing still works."
@@ -77,9 +80,13 @@ const count = (category: string): number => controls.value.filter((control) => c
           {{ undress.allow ? 'On. Anyone your mic picks up could say it too, so choose where it works.' : 'Off. “Take off my pants” does nothing.' }}
         </p>
       </FormSection>
+    </template>
 
+    <template
+      v-if="undress.allow"
+      #ask
+    >
       <FormSection
-        v-if="undress.allow"
         title="Ask me first"
         description="You say “yes” within 8 seconds, or nothing happens."
       >
@@ -98,55 +105,56 @@ const count = (category: string): number => controls.value.filter((control) => c
           The question shows under Last heard.{{ settings.wake ? '' : ' Hold push to talk again to say “yes”.' }}
         </p>
       </FormSection>
-    </div>
+    </template>
 
-    <FormSection
+    <template
       v-if="undress.allow"
-      title="Where it works"
-      description="Anywhere else, and when the app can't tell where you are, it's refused."
+      #places
     >
-      <div
-        v-for="group in PLACES"
-        :key="group.label"
-        class="grid gap-2"
+      <FormSection
+        title="Where it works"
+        description="Anywhere else, and when the app can't tell where you are, it's refused."
       >
-        <span class="text-[13px] text-toned">{{ group.label }}</span>
-        <div class="flex flex-wrap gap-2">
-          <UButton
-            v-for="place in group.items"
-            :key="place.value"
-            size="lg"
-            class="min-h-11"
-            :icon="works(place.value) ? 'i-lucide-check' : undefined"
-            :color="works(place.value) ? 'primary' : 'neutral'"
-            :variant="works(place.value) ? 'solid' : 'subtle'"
-            :aria-pressed="works(place.value)"
-            @click="flip(place.value)"
-          >
-            {{ place.label }}
-          </UButton>
+        <div
+          v-for="group in PLACES"
+          :key="group.label"
+          class="grid gap-2"
+        >
+          <span class="text-[13px] text-toned">{{ group.label }}</span>
+          <div class="flex flex-wrap gap-2">
+            <UButton
+              v-for="place in group.items"
+              :key="place.value"
+              size="lg"
+              class="min-h-11"
+              :icon="works(place.value) ? 'i-lucide-check' : undefined"
+              :color="works(place.value) ? 'primary' : 'neutral'"
+              :variant="works(place.value) ? 'solid' : 'subtle'"
+              :aria-pressed="works(place.value)"
+              @click="flip(place.value)"
+            >
+              {{ place.label }}
+            </UButton>
+          </div>
         </div>
-      </div>
-      <div
-        class="flex min-h-15 items-center gap-3 rounded-field bg-(--aurora-well) px-3.5 py-2"
-        role="status"
-      >
-        <UIcon
-          :name="here.works ? 'i-lucide-check' : 'i-lucide-lock'"
-          class="size-5 shrink-0"
-          :class="here.works ? 'text-success' : 'text-muted'"
-        />
-        <span class="grid min-w-0 gap-0.5">
-          <b class="text-sm font-medium text-highlighted">{{ here.title }}</b>
-          <small class="text-xs text-muted">{{ here.text }}</small>
-        </span>
-      </div>
-    </FormSection>
+        <div
+          class="flex min-h-15 items-center gap-3 rounded-field bg-(--aurora-well) px-3.5 py-2"
+          role="status"
+        >
+          <UIcon
+            :name="here.works ? 'i-lucide-check' : 'i-lucide-lock'"
+            class="size-5 shrink-0"
+            :class="here.works ? 'text-success' : 'text-muted'"
+          />
+          <span class="grid min-w-0 gap-0.5">
+            <b class="text-sm font-medium text-highlighted">{{ here.title }}</b>
+            <small class="text-xs text-muted">{{ here.text }}</small>
+          </span>
+        </div>
+      </FormSection>
+    </template>
 
-    <div
-      class="grid min-w-0 items-start gap-3.5"
-      :class="{ '@3xl:col-span-2 @3xl:grid-cols-2 @7xl:col-span-1 @7xl:grid-cols-1': undress.allow }"
-    >
+    <template #phrases>
       <FormSection title="What you can say">
         <div class="grid gap-2">
           <div
@@ -159,7 +167,9 @@ const count = (category: string): number => controls.value.filter((control) => c
           </div>
         </div>
       </FormSection>
+    </template>
 
+    <template #clothing>
       <FormSection
         title="What counts as clothing"
         :description="`${count('clothing')} clothing and ${count('intimate')} intimate controls on this avatar.`"
@@ -177,6 +187,6 @@ const count = (category: string): number => controls.value.filter((control) => c
           Check the list
         </UButton>
       </FormSection>
-    </div>
-  </div>
+    </template>
+  </CardColumns>
 </template>

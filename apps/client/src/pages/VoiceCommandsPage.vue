@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import HotkeyButton from '@renderer/components/settings/HotkeyButton.vue'
+import CardColumns from '@renderer/components/ui/CardColumns.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
@@ -208,7 +209,7 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
       <div class="grid gap-3.5">
         <SegmentedControl
           v-model="tab"
-          class="w-full *:flex-1 @5xl:max-w-2xl"
+          class="w-full *:flex-1 @4xl:max-w-2xl"
           :items="TABS"
           accent
           aria-label="Voice commands sections"
@@ -231,11 +232,13 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
           description="Turn on the wake word or push to talk."
         />
 
-        <div
+        <CardColumns
           v-if="tab === 'listening'"
-          class="grid grid-cols-1 items-start gap-3.5 @3xl:grid-cols-2 @7xl:grid-cols-3"
+          :one="['now', 'wake', 'talk', 'mic', 'tell', 'sounds', 'parameters']"
+          :two="[['now', 'tell', 'mic'], ['wake', 'talk', 'sounds', 'parameters']]"
+          :three="[['now', 'tell'], ['wake', 'talk', 'parameters'], ['mic', 'sounds']]"
         >
-          <div class="grid min-w-0 gap-3.5">
+          <template #now>
             <FormSection title="Right now">
               <div class="flex items-center gap-4">
                 <span
@@ -304,7 +307,9 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                 </p>
               </div>
             </FormSection>
+          </template>
 
+          <template #sounds>
             <FormSection
               title="Short sounds"
               description="Know what happened without looking. Press one to hear it."
@@ -354,9 +359,9 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                 </p>
               </template>
             </FormSection>
-          </div>
+          </template>
 
-          <div class="grid min-w-0 gap-3.5">
+          <template #wake>
             <FormSection
               title="Wake word"
               description="Say it first, then the command, in one breath."
@@ -429,7 +434,9 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                 Off. Nothing you say does anything until you push to talk.
               </p>
             </FormSection>
+          </template>
 
+          <template #talk>
             <FormSection
               title="Push to talk"
               description="Hold, say the command without the wake word, let go."
@@ -475,7 +482,9 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                 </p>
               </template>
             </FormSection>
+          </template>
 
+          <template #parameters>
             <FormSection
               title="Avatar parameters"
               description="Optional. Add them to your avatar to talk from a gesture or a menu."
@@ -501,9 +510,9 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                 </div>
               </div>
             </FormSection>
-          </div>
+          </template>
 
-          <div class="grid min-w-0 items-start gap-3.5 @3xl:col-span-2 @3xl:grid-cols-2 @7xl:col-span-1 @7xl:grid-cols-1">
+          <template #mic>
             <FormSection
               title="Microphone and language"
               description="Everything is understood on this PC. Your voice is never sent or saved."
@@ -541,7 +550,9 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                 <small class="text-xs text-muted">English only for now. French comes later.</small>
               </div>
             </FormSection>
+          </template>
 
+          <template #tell>
             <FormSection
               title="Tell me what happened"
               description="So you know it heard you without looking at this page."
@@ -581,8 +592,8 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                 </UButton>
               </div>
             </FormSection>
-          </div>
-        </div>
+          </template>
+        </CardColumns>
 
         <VoiceUndressing
           v-else-if="tab === 'undressing'"
