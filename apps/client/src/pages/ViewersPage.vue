@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import type { ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
+import AssistantHistory from '@renderer/components/AssistantHistory.vue'
 import ViewerPatternValue, { stopViewerPatternPreview } from '@renderer/components/patterns/ViewerPatternValue.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
+import { useAssistants } from '@renderer/composables/useAssistants'
 import { useBannedClientsDb } from '@renderer/composables/useBannedClientsDb'
 import { useBanViewerModal } from '@renderer/composables/useBanViewerModal'
 import { useClientsDb } from '@renderer/composables/useClientsDb'
 import { useClientType } from '@renderer/composables/useClientType'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
-import { useMcpClients } from '@renderer/composables/useMcpBridge'
 import { centerOpen } from '@renderer/composables/useNotifications'
 import { viewersSetup } from '@renderer/composables/useSetup'
 import { MEMBERSHIP_DURATIONS, useViewerGroups } from '@renderer/composables/useViewerGroups'
@@ -47,7 +48,7 @@ const SOURCES: Record<ViewerSource, { label: string; icon: string }> = {
 }
 
 const route = useRoute()
-const assistants = useMcpClients()
+const assistants = useAssistants()
 const router = useRouter()
 const toast = useToast()
 const { isOnline, sourcesOf, clearViewerActivity, deleteViewer } = useClientsDb()
@@ -101,15 +102,17 @@ const sections = computed(() => [
 ])
 
 const selectedId = computed(() => Number(route.params.clientId) || null)
+const assistantName = computed(() => (typeof route.params.assistant === 'string' ? route.params.assistant : null))
+const assistantOnline = computed(() => assistants.value.some((assistant) => assistant.name === assistantName.value && assistant.connected))
 const selected = computed(() => clients.value.find((client) => client.id === selectedId.value) ?? null)
 
 onBeforeUnmount(stopViewerPatternPreview)
 
 // /viewers alone opens the first viewer (online ones first). One that a filter hides stays open.
 watch(
-  [sections, selectedId],
+  [sections, selectedId, assistantName],
   () => {
-    if (selected.value || !clients.value.length) return
+    if (assistantName.value || selected.value || !clients.value.length) return
     const first = sections.value.flatMap((section) => section.clients)[0]
     if (first?.id !== undefined) void router.replace({ path: `/viewers/${first.id}`, query: route.query })
   },
@@ -328,7 +331,7 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
 
       <nav
         aria-label="Viewers"
-        class="@container -mr-1.5 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1.5"
+        class="@container relative -mr-1.5 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-1.5"
       >
         <UButton
           v-if="shareWaiting.length"
@@ -340,8 +343,6 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
         >
           {{ shareWaiting.length }} waiting to join
         </UButton>
-        <!-- AI assistants connected now (Settings > Assistants). Not viewers of the share page:
-        never counted online, and they can't be put in groups or banned. -->
         <template v-if="assistants.length">
           <div class="flex justify-between px-2.5 pt-2 font-mono text-[10.5px] tracking-widest text-muted uppercase">
             <span>Assistants</span>
@@ -349,18 +350,27 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
           </div>
           <RouterLink
             v-for="assistant in assistants"
-            :key="assistant.id"
-            to="/settings/assistants"
-            class="grid min-h-14.5 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 rounded-2xl border border-transparent px-2.5 py-2 transition-colors hover:bg-(--aurora-glass)"
+            :key="assistant.name"
+            :to="{ name: 'viewer-assistant', params: { assistant: assistant.name }, query: route.query }"
+            class="grid min-h-14.5 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 rounded-2xl border px-2.5 py-2 transition-colors"
+            :class="assistant.name === assistantName ? 'border-primary/50 bg-primary/14' : 'border-transparent hover:bg-(--aurora-glass)'"
           >
-            <span class="row-span-2 grid size-10 place-items-center rounded-full bg-primary/15 text-primary">
-              <UIcon
-                name="i-lucide-bot"
-                class="size-5"
-              />
-            </span>
+            <UChip
+              :show="!!assistant.connected"
+              color="success"
+              position="bottom-right"
+              inset
+              class="row-span-2"
+            >
+              <span class="grid size-10 place-items-center rounded-full bg-primary/15 text-primary">
+                <UIcon
+                  name="i-lucide-bot"
+                  class="size-5"
+                />
+              </span>
+            </UChip>
             <b class="truncate text-[14.5px] font-semibold text-highlighted">{{ assistant.name }}</b>
-            <small class="truncate text-xs text-muted">{{ assistant.calls }} {{ assistant.calls === 1 ? 'call' : 'calls' }}</small>
+            <small class="truncate text-xs text-muted">{{ assistant.calls }} {{ assistant.calls === 1 ? 'call' : 'calls' }}<template v-if="!assistant.connected"> · last {{ timeAgo(assistant.lastAt, now) }}</template></small>
           </RouterLink>
         </template>
         <template
@@ -429,7 +439,43 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
     </template>
 
     <template
-      v-if="selected"
+      v-if="assistantName"
+      #header
+    >
+      <div class="flex min-w-0 flex-1 items-center gap-3.5">
+        <span class="grid size-12 shrink-0 place-items-center rounded-full bg-primary/15 text-primary">
+          <UIcon
+            name="i-lucide-bot"
+            class="size-6"
+          />
+        </span>
+        <div class="grid min-w-0 gap-1">
+          <h1
+            class="truncate text-[28px] leading-tight font-semibold text-highlighted"
+            :title="assistantName"
+          >
+            {{ assistantName }}
+          </h1>
+          <div class="flex flex-wrap gap-1.5 text-xs font-medium">
+            <span
+              class="rounded-full px-2.5 py-0.5"
+              :class="assistantOnline ? 'bg-success/15 text-success' : 'bg-(--aurora-well) text-muted'"
+            >{{ assistantOnline ? 'Connected' : 'Not connected' }}</span>
+            <span class="rounded-full bg-(--aurora-well) px-2.5 py-0.5 text-muted">AI assistant</span>
+          </div>
+        </div>
+      </div>
+      <UButton
+        to="/settings/assistants"
+        icon="i-lucide-settings-2"
+        color="neutral"
+        variant="subtle"
+      >
+        Permissions
+      </UButton>
+    </template>
+    <template
+      v-else-if="selected"
       #header
     >
       <div class="flex min-w-0 flex-1 items-center gap-3.5">
@@ -510,7 +556,13 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
     </template>
 
     <div
-      v-if="selected"
+      v-if="assistantName"
+      class="@container"
+    >
+      <AssistantHistory :name="assistantName" />
+    </div>
+    <div
+      v-else-if="selected"
       class="grid grid-cols-1 gap-3.5"
     >
       <div

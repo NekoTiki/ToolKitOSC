@@ -1,3 +1,4 @@
+import { db as callsDb } from '@renderer/db/assistantCalls.db'
 import type { Command } from '@renderer/db/commands.db'
 import { db } from '@renderer/db/commands.db'
 import { useLocalStorage } from '@vueuse/core'
@@ -15,15 +16,14 @@ export const logRetentionDays = useLocalStorage<number>('logRetentionDays', 7)
 // this (once at app startup, then on a recurring interval so it also catches logs that cross the
 // retention window mid-session, not just at the moment some particular component happens to
 // mount).
-export const purgeOldCommands = (): Promise<number> =>
-  db.commands
-    .where('createdAt')
-    .below(Date.now() - logRetentionDays.value * DAY_MS)
-    .delete()
-    .catch((error) => {
-      console.error('Failed to purge old command logs:', error)
-      return 0
-    })
+export const purgeOldCommands = async (): Promise<void> => {
+  const oldest = Date.now() - logRetentionDays.value * DAY_MS
+  const results = await Promise.allSettled([db.commands, callsDb.calls].map((table) => table.where('createdAt').below(oldest).delete()))
+
+  results.forEach((result) => {
+    if (result.status === 'rejected') console.error('Failed to purge old logs:', result.reason)
+  })
+}
 
 // Continuous controls (a slider being dragged) can fire dozens of commands a second. Logging
 // every single one would flood a client's history, so writes for these types are debounced per

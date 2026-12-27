@@ -94,6 +94,12 @@ export const router = createRouter({
     { path: '/profiles/:profileId', name: 'profile', component: () => import('@renderer/pages/ProfilesPage.vue') },
     { path: '/viewers/groups', name: 'viewer-groups', component: () => import('@renderer/pages/ViewerGroupsPage.vue') },
     {
+      path: '/viewers/assistant/:assistant',
+      name: 'viewer-assistant',
+      component: () => import('@renderer/pages/ViewersPage.vue'),
+      meta: { instance: 'viewers' }
+    },
+    {
       path: '/viewers/:clientId?',
       name: 'viewers',
       component: () => import('@renderer/pages/ViewersPage.vue'),

@@ -59,7 +59,7 @@ onBeforeUnmount(() => {
         <slot name="header" />
       </header>
 
-      <div class="min-h-0 flex-1 overflow-auto px-5.5 pb-5.5">
+      <div class="relative min-h-0 flex-1 overflow-auto px-5.5 pb-5.5">
         <slot />
       </div>
 

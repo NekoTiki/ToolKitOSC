@@ -1,5 +1,7 @@
 import { useClientsDb } from '@renderer/composables/useClientsDb'
+import { useToolRecap } from '@renderer/composables/useToolRecap'
 import { useViewerGroups } from '@renderer/composables/useViewerGroups'
+import { db as callsDb } from '@renderer/db/assistantCalls.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
 import { db as commandsDb } from '@renderer/db/commands.db'
 import type { McpClient, McpRequest } from '@renderer/lib/tauri-bridge'
@@ -50,6 +52,15 @@ const MAX_ACTIVITY = 500
 export function useMcpBridge(): void {
   const { membershipsOf } = useViewerGroups()
   const { isOnline } = useClientsDb()
+  const { summaryOf } = useToolRecap()
+
+  api.onMcpCall((call) => {
+    const summary = summaryOf(call.tool, call.arguments ?? {})
+    const name = call.tool === 'delete_draft' && summary?.name === call.arguments?.id ? '' : summary?.name
+    const recap = summary ? `${summary.before} ${name}${summary.after ?? ''}`.trim() : (call.title ?? call.tool)
+
+    callsDb.calls.add({ ...call, recap, createdAt: Date.now() }).catch((error) => console.error('Failed to record an assistant call:', error))
+  })
 
   const viewers = async (): Promise<unknown[]> =>
     (await clientsDb.clients.toArray()).map((client) => ({
