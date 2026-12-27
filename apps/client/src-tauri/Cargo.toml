@@ -59,6 +59,7 @@ tokio-util = "0.7"
 schemars = "1"
 # The wrist panel's UI (see src/wrist), drawn on the CPU into a SteamVR overlay.
 egui = "0.29"
+png = "0.18"
 # Its own crate so it can be built optimized in dev too: unoptimized, a frame takes half a second.
 toolkitosc-raster = { path = "crates/raster" }
 # The microphone and the virtual cable of Voice effects (see src/voicefx/audio.rs). On Linux it

@@ -11,7 +11,7 @@ use egui::epaint::{tessellator::path, Mesh, RectShape, Vertex, WHITE_UV};
 use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, UiBuilder, Vec2};
 
 use super::theme::*;
-use super::Cx;
+use super::{pictures, Cx};
 use crate::wrist::protocol::{Battery, BatteryKind, Entry};
 
 /// Pressed this frame on `rect`: a poke going in or a trigger pull. Only for Stop: everything else
@@ -495,11 +495,23 @@ pub fn battery_color(theme: &Theme, battery: &Battery) -> Color32 {
     if battery.level < LOW_BATTERY { theme.hot } else { theme.ok }
 }
 
-pub fn battery_icon(kind: BatteryKind) -> &'static str {
-    match kind {
-        BatteryKind::Toy => icon::TOY,
-        BatteryKind::Controller => icon::CONTROLLER,
-        BatteryKind::Tracker => icon::TRACKER
+pub fn battery_icon(ui: &Ui, center: Pos2, battery: &Battery, size: f32, color: Color32) {
+    if battery.icon.as_ref().is_some_and(|path| pictures::file(ui, center, size, path)) {
+        return;
+    }
+    match battery.kind {
+        BatteryKind::Headset => {
+            pictures::headset(ui, center, size, color);
+        }
+        BatteryKind::Toy => toy_icon(ui, center, &battery.name, size, color),
+        BatteryKind::Controller => icon(ui, center, icon::CONTROLLER, size * 0.8, color),
+        BatteryKind::Tracker => icon(ui, center, icon::TRACKER, size * 0.8, color)
+    }
+}
+
+pub fn toy_icon(ui: &Ui, center: Pos2, name: &str, size: f32, color: Color32) {
+    if !pictures::toy(ui, center, size, color, name) {
+        icon(ui, center, icon::TOY, size * 0.8, color);
     }
 }
 

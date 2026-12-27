@@ -220,7 +220,7 @@ const sendTest = (): void => {
             </div>
             <USwitch
               :model-value="settings.panel.vrBatteries"
-              label="Controller and tracker batteries"
+              label="Headset, controller and tracker batteries"
               description="Shown on the panel with your toys' batteries."
               @update:model-value="change((s) => (s.panel.vrBatteries = !!$event))"
             />

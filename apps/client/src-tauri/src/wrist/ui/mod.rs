@@ -4,6 +4,7 @@
 //! with egui's layout; colors and sizes come from `theme`.
 mod hud;
 mod pages;
+mod pictures;
 pub mod theme;
 mod widgets;
 
@@ -421,7 +422,7 @@ fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     for battery in state.batteries.iter().take(STRIP_BATTERIES).rev() {
         let center = Pos2::new(right - 18.0, inner.center().y);
         widgets::arc(ui, cx, center, 16.0, 3.0, battery.level, widgets::battery_color(theme, battery));
-        widgets::icon(ui, center, widgets::battery_icon(battery.kind), 15.0, theme.fg);
+        widgets::battery_icon(ui, center, battery, 18.0, theme.fg);
         right -= 42.0;
     }
     let last = inner.with_min_x(pill.right() + 14.0).with_max_x(right - 4.0);
@@ -1082,7 +1083,7 @@ mod tests {
     #[test]
     fn batteries_come_from_both_sides_lowest_first() {
         use crate::wrist::protocol::BatteryKind;
-        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level, charging: false };
+        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level, charging: false, icon: None };
         let mut panel = Panel::default();
         panel.set_batteries(vec![battery("Waist", BatteryKind::Tracker, 0.5), battery("Left foot", BatteryKind::Tracker, 0.1)]);
         panel.set_state(State { batteries: vec![battery("Lush", BatteryKind::Toy, 0.3)], ..Default::default() });
@@ -1092,6 +1093,21 @@ mod tests {
         assert_eq!(names(&panel), ["Left foot", "Waist"]);
         panel.set_batteries(Vec::new());
         assert!(names(&panel).is_empty());
+    }
+
+    #[test]
+    fn devices_list_the_headset_first_and_each_toy_once() {
+        use crate::wrist::protocol::{BatteryKind, ToyRow};
+        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level, charging: false, icon: None };
+        let ctx = context();
+        let mut panel = on_page("Devices");
+        panel.set_batteries(vec![battery("Waist", BatteryKind::Tracker, 0.1), battery("Left controller", BatteryKind::Controller, 0.2), battery("Headset", BatteryKind::Headset, 0.9)]);
+        let toy = ToyRow { name: "Lovense Lush".into(), level: 0.0, touched: false, battery: Some(0.5) };
+        panel.set_state(State { batteries: vec![battery(&toy.name, BatteryKind::Toy, 0.5)], toys: vec![toy], ..Default::default() });
+        frame(&ctx, &mut panel, Vec::new());
+        let known = ["Headset", "Left controller", "Waist", "Lovense Lush"];
+        let listed: Vec<_> = panel.touch.rects.iter().map(|(name, _)| name.as_str()).filter(|name| known.contains(name)).collect();
+        assert_eq!(listed, known);
     }
 
     #[test]

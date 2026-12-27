@@ -124,6 +124,7 @@ pub struct ToyRow {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BatteryKind {
+    Headset,
     Toy,
     Controller,
     Tracker
@@ -134,7 +135,9 @@ pub struct Battery {
     pub name: String,
     pub kind: BatteryKind,
     pub level: f64,
-    pub charging: bool
+    pub charging: bool,
+    #[serde(default)]
+    pub icon: Option<String>
 }
 
 /// The app's primary and secondary colors, as the panel draws them.

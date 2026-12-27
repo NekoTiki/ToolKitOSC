@@ -92,7 +92,7 @@ fn wrist(ui: &mut Ui, cx: &mut Cx, panel: &mut PanelSettings) {
     fader(ui, cx, size, "Size", &mut panel.dock_width_cm, PANEL_WIDTH_CM, 1.0, |cm| format!("{cm:.0} cm"));
     fader(ui, cx, opacity, "Opacity", &mut panel.opacity, PANEL_OPACITY, 0.05, percent);
     let [batteries, movable] = widgets::columns(ui, ROW_HEIGHT);
-    switch(ui, cx, batteries, "Batteries", "Controllers and trackers", &mut panel.vr_batteries);
+    switch(ui, cx, batteries, "Batteries", "SteamVR devices", &mut panel.vr_batteries);
     switch(ui, cx, movable, "Move the panel", "Point at it, hold grip", &mut panel.movable);
     if !panel.movable && !cx.floating {
         return;
