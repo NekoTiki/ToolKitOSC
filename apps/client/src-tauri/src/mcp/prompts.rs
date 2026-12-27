@@ -20,7 +20,8 @@ const TEMPLATES: &[Template] = &[
 get_avatar already leaves out most internal parameters: don't ask for raw unless my wishes need one of those, and skip any others that aren't a setting (contacts, states) and anything a control already drives. \
 Propose named groups, with an icon for each control (search_icons), and ask me before you call create_controls once with every group. \
 Use each parameter's address, not its name. Leave the names of an Int's options empty unless I tell you what they are. Then ask me to try the drafts and tell you what to change. Once I say they're fine, ask whether \
-viewers may use them now, and call keep_drafts for those groups, with show only if I said yes. My wishes: {}"
+viewers may use them now. If I said yes, put the ones that belong in a group viewers already see there with move_to_shown_groups. \
+Then call keep_drafts for every group that has them, with show only if I said yes. My wishes: {}"
     },
     Template {
         name: "new-automation",

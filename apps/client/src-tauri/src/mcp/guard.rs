@@ -26,7 +26,7 @@ pub fn level_of(tool: &str) -> Option<Level> {
         "stop_everything" => Level::Always,
         "get_status" | "get_avatar" | "list_presets" | "list_patterns" | "list_automations" | "list_boards" | "list_controls" | "get_control" | "list_profiles" | "list_viewer_groups" | "list_viewers" | "get_activity" | "search_icons" => Level::Read,
         "run_control" | "send_chatbox" | "set_parameter" | "switch_profile" => Level::Play,
-        "save_automation" | "test_automation" | "save_pattern" | "create_controls" | "move_drafts" | "show_groups" | "keep_drafts" | "update_control" | "save_profile" | "delete_draft" => Level::Edit,
+        "save_automation" | "test_automation" | "save_pattern" | "create_controls" | "move_drafts" | "move_to_shown_groups" | "show_groups" | "keep_drafts" | "update_control" | "save_profile" | "delete_draft" => Level::Edit,
         "fire_shocker" => Level::Shock,
         _ => return None
     })
@@ -55,7 +55,7 @@ pub fn listed(settings: &McpSettings, tool: &str) -> bool {
     permission(settings, tool) != Permission::Off
 }
 
-const ASK_BY_DEFAULT: [&str; 2] = ["show_groups", "keep_drafts"];
+const ASK_BY_DEFAULT: [&str; 3] = ["show_groups", "keep_drafts", "move_to_shown_groups"];
 
 pub fn asks_by_default(tool: &str) -> bool {
     ASK_BY_DEFAULT.contains(&tool)
