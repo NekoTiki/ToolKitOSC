@@ -73,7 +73,7 @@ pub fn targets(groups: &[Value]) -> Vec<Target> {
 
 pub fn all_targets(app: &AppHandle) -> Vec<Target> {
     let mut targets = crate::setup::with_groups(app, targets);
-    let presets = crate::setup::avatar_id(app).and_then(|id| crate::presets::load(app, &id).ok()).map(|store| store.presets);
+    let presets = crate::setup::avatar_id(app).and_then(|id| crate::presets::with_original(app, &id).ok());
     targets.extend(presets.into_iter().flatten().map(|preset| Target {
         group_id: PRESETS.into(),
         control_id: preset.id,

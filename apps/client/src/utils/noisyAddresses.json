@@ -1,0 +1,4 @@
+{
+  "prefixes": ["TKOSC/", "VF_", "VF ", "VF/", "VFH/", "pcs/", "WH Lollipop/", "OGB/", "bOSC/", "bOSC_v1_", "bHapticsOSC_", "bHaptics_", "owo_suit_", "owo_intensity", "Go/", "FT/", "_ShockButton", "Cam/", "Dor/"],
+  "suffixes": ["_IsGrabbed", "_IsPosed", "_Angle", "_Stretch", "_Squish"]
+}

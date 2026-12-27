@@ -6,6 +6,7 @@
 //! OSC-receive loop).
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -15,6 +16,23 @@ use crate::types::{OscArg, OscMessage};
 
 /// The id of the session's "Original state" preset (see `keep_original_state`).
 pub const ORIGINAL_STATE_ID: &str = "original";
+
+#[derive(Deserialize)]
+struct Noisy {
+    prefixes: Vec<String>,
+    suffixes: Vec<String>
+}
+
+static NOISY: LazyLock<Noisy> = LazyLock::new(|| serde_json::from_str(include_str!("../../src/utils/noisyAddresses.json")).expect("noisyAddresses.json"));
+
+fn is_noisy(name: &str) -> bool {
+    let build_prefix = name.match_indices("VF").any(|(at, _)| {
+        let rest = &name[at + 2..];
+        let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        after.len() < rest.len() && after.starts_with('_')
+    });
+    build_prefix || NOISY.prefixes.iter().any(|prefix| name.starts_with(prefix.as_str())) || NOISY.suffixes.iter().any(|suffix| name.ends_with(suffix.as_str()))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -160,6 +178,7 @@ pub fn keep_original_state(app: &AppHandle, avatar_id: &str, values: &HashMap<St
     let parameters: Vec<PresetParameter> = details
         .parameters
         .iter()
+        .filter(|param| !is_noisy(&param.name))
         .filter_map(|param| {
             let input = param.input.as_ref()?;
             let value = values.get(&input.address)?.args.first()?.clone();
@@ -181,6 +200,16 @@ pub fn keep_original_state(app: &AppHandle, avatar_id: &str, values: &HashMap<St
 
     state.original_states.lock().unwrap().insert(avatar_id.to_owned(), preset.clone());
     let _ = app.emit("original-state", &preset);
+    crate::voice_commands::controls_changed(app);
+}
+
+pub fn with_original(app: &AppHandle, avatar_id: &str) -> Result<Vec<Preset>, String> {
+    let store = load(app, avatar_id)?;
+    let original = original_state(app.clone(), avatar_id.to_owned()).map(|mut preset| {
+        preset.parameters.retain(|parameter| !store.excluded_addresses.contains(&parameter.address));
+        preset
+    });
+    Ok(original.into_iter().chain(store.presets).collect())
 }
 
 #[tauri::command]
@@ -208,6 +237,16 @@ mod tests {
 
     fn ids(presets: &[Preset]) -> Vec<(String, Vec<String>)> {
         presets.iter().map(|p| (p.id.clone(), p.shared_with.clone())).collect()
+    }
+
+    #[test]
+    fn original_state_leaves_out_what_isnt_yours_to_set() {
+        for name in ["FT/v2/JawOpen", "OGB/Orf/x", "Tail_IsGrabbed", "VF_abc/Latched", "Menu/VF12_Coat"] {
+            assert!(is_noisy(name), "{name}");
+        }
+        for name in ["Tops", "Bottom", "Hair Back", "MyVFX_On"] {
+            assert!(!is_noisy(name), "{name}");
+        }
     }
 
     #[test]

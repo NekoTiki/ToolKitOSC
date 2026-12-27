@@ -194,10 +194,10 @@ pub fn preset_writes(app: &AppHandle, preset_id: &str) -> Vec<(String, Value)> {
     let Some(avatar_id) = state.avatar_details.lock().unwrap().as_ref().map(|d| d.id.clone()) else {
         return Vec::new();
     };
-    let Ok(store) = crate::presets::load(app, &avatar_id) else {
+    let Ok(presets) = crate::presets::with_original(app, &avatar_id) else {
         return Vec::new();
     };
-    let Some(preset) = store.presets.iter().find(|preset| preset.id == preset_id) else {
+    let Some(preset) = presets.iter().find(|preset| preset.id == preset_id) else {
         return Vec::new();
     };
     preset.parameters.iter().map(|parameter| (parameter.address.clone(), json!(parameter.value))).collect()
