@@ -13,12 +13,14 @@ struct Template {
 
 const TEMPLATES: &[Template] = &[
     Template {
-        name: "set-up-this-avatar",
+        name: "setup-this-avatar",
         description: "Make controls for the avatar you're wearing",
         argument: Some(("wishes", "Anything to group, skip or name a certain way")),
         text: "Set up ToolKitOSC controls for the avatar I'm wearing. Read get_avatar, list_controls and tkosc://docs/control-types. \
 Skip parameters that are internal to the avatar (VRCFury, PhysBone states, contacts, anything a control already drives). \
-Propose groups with names and icons and ask me before you call create_controls. My wishes: {}"
+Propose named groups, with an icon for each control, and ask me before you call create_controls once with every group. \
+Use each parameter's address, not its name. Then ask me to try the drafts and tell you what to change. Once I say they're fine, ask whether \
+viewers may use them now, and call keep_drafts for those groups, with show only if I said yes. My wishes: {}"
     },
     Template {
         name: "new-automation",

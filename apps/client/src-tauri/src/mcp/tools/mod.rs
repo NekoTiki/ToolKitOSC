@@ -16,8 +16,24 @@ fn json(value: impl serde::Serialize) -> Result<String, String> {
     serde_json::to_string(&value).map_err(|err| err.to_string())
 }
 
+fn fix_addresses(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) if text.starts_with("/avatar/parameters/") => *text = text.replace(' ', "_"),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(fix_addresses),
+        serde_json::Value::Object(fields) => fields.values_mut().for_each(fix_addresses),
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn addresses_are_written_as_vrchat_does() {
+        let mut control = serde_json::json!({ "name": "Elf Ears", "inputAddress": "/avatar/parameters/Elf Ears", "inputs": [{ "inputAddress": { "true": ["/avatar/parameters/A b/C d"] } }] });
+        super::fix_addresses(&mut control);
+        assert_eq!(control, serde_json::json!({ "name": "Elf Ears", "inputAddress": "/avatar/parameters/Elf_Ears", "inputs": [{ "inputAddress": { "true": ["/avatar/parameters/A_b/C_d"] } }] }));
+    }
+
     #[test]
     fn docs_describe_the_shapes() {
         let automations = super::automation_docs();

@@ -98,6 +98,10 @@ export interface CreatedBy {
   at: number
 }
 
+export interface AiMark extends CreatedBy {
+  action: 'created' | 'edited'
+}
+
 export interface BaseControl {
   id: string
   name: string
@@ -134,6 +138,7 @@ export interface BaseControl {
   pinned?: boolean
   // Set while it's an assistant's draft. Viewers never see drafts: they sit in a hidden group.
   createdBy?: CreatedBy
+  ai?: AiMark
 }
 
 export type ControlSize = 'normal' | 'wide'

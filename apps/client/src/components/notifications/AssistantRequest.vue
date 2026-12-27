@@ -6,11 +6,13 @@ import type { Approval, ApprovalAnswer } from '@renderer/composables/useMcpBridg
 import { useSavedPatterns } from '@renderer/composables/useSavedPatterns'
 import { computed } from 'vue'
 
+const ALWAYS_ASK = ['show_groups', 'keep_drafts']
+
 const props = defineProps<{ approval: Approval }>()
 
 const emit = defineEmits<{ answer: [answer: ApprovalAnswer] }>()
 
-const { getControl } = useControls()
+const { controls, getControl } = useControls()
 const { automations } = useAutomations()
 const { getLockedControlGroup } = useLockedControls()
 const { getSavedPattern } = useSavedPatterns()
@@ -42,6 +44,34 @@ const draftName = (): string => {
   return String(id)
 }
 
+const findControlName = (id: string): string => controls.value.flatMap((group) => group.controls).find((control) => control.id === id)?.name ?? id
+
+const sections = computed((): { name: string; items: string[] }[] => {
+  const { tool } = props.approval
+  if ((tool === 'show_groups' || tool === 'keep_drafts') && Array.isArray(args.value.groupIds)) {
+    const draftsOnly = tool === 'keep_drafts' && !args.value.show
+
+    return args.value.groupIds.map((id) => {
+      const group = controls.value.find((entry) => entry.id === id)
+
+      return { name: group?.name ?? String(id), items: group?.controls.filter((control) => !draftsOnly || control.createdBy).map((control) => control.name) ?? [] }
+    })
+  }
+  if ((tool !== 'create_controls' && tool !== 'move_drafts') || !Array.isArray(args.value.groups)) return []
+
+  return (args.value.groups as { name?: unknown; controls?: { name?: unknown }[]; controlIds?: unknown[] }[]).map((group) => ({
+    name: String(group?.name ?? 'Unnamed'),
+    items: tool === 'move_drafts' ? (group?.controlIds ?? []).map((id) => findControlName(String(id))) : (group?.controls ?? []).map((control) => String(control?.name ?? 'Unnamed'))
+  }))
+})
+
+const groupedCount = (what: string): string => {
+  const count = sections.value.reduce((total, section) => total + section.items.length, 0)
+  const groups = sections.value.length
+
+  return `${count} ${what}${count === 1 ? '' : 's'} in ${groups} ${groups === 1 ? 'group' : 'groups'}`
+}
+
 const summary = computed((): { before: string; name: string; after?: string } => {
   const a = args.value
   switch (props.approval.tool) {
@@ -63,10 +93,14 @@ const summary = computed((): { before: string; name: string; after?: string } =>
       return { before: 'Save the toy pattern', name: String(a.name), after: ' as a draft' }
     case 'save_profile':
       return { before: 'Save the profile', name: String(a.name), after: ' as a draft' }
-    case 'create_controls': {
-      const count = Array.isArray(a.controls) ? a.controls.length : 0
-      return { before: 'Add', name: `${count} draft control${count === 1 ? '' : 's'}` }
-    }
+    case 'create_controls':
+      return { before: 'Add', name: groupedCount('draft control') }
+    case 'move_drafts':
+      return { before: 'Sort', name: groupedCount('draft control') }
+    case 'show_groups':
+      return { before: 'Let viewers see and use', name: groupedCount('control') }
+    case 'keep_drafts':
+      return a.show ? { before: 'Keep its drafts, and let viewers see and use', name: groupedCount('control') } : { before: 'Keep', name: groupedCount('draft control') }
     case 'update_control':
       return { before: 'Change', name: controlName() }
     case 'delete_draft':
@@ -78,9 +112,6 @@ const summary = computed((): { before: string; name: string; after?: string } =>
 
 const lines = computed((): string[] => {
   const a = args.value
-  if (props.approval.tool === 'create_controls' && Array.isArray(a.controls)) {
-    return a.controls.map((control) => String((control as Record<string, unknown>)?.name ?? 'Unnamed'))
-  }
   if (props.approval.tool === 'update_control' && a.changes && typeof a.changes === 'object') {
     const control = getControl(String(a.groupId), String(a.controlId)) as Record<string, unknown> | undefined
     return Object.entries(a.changes).map(([key, value]) => `${key}: ${show(control?.[key])} → ${show(value)}`)
@@ -121,6 +152,22 @@ const lines = computed((): string[] => {
         {{ line }}
       </li>
     </ul>
+    <dl
+      v-if="sections.length"
+      class="grid max-h-60 gap-2 overflow-auto text-sm"
+    >
+      <div
+        v-for="(section, index) in sections"
+        :key="index"
+      >
+        <dt class="font-semibold text-highlighted">
+          {{ section.name }} ({{ section.items.length }})
+        </dt>
+        <dd class="wrap-anywhere text-muted">
+          {{ section.items.join(', ') }}
+        </dd>
+      </div>
+    </dl>
     <UAccordion
       v-if="details"
       :items="[{ label: 'Show details', slot: 'json' }]"
@@ -140,6 +187,7 @@ const lines = computed((): string[] => {
         Allow
       </UButton>
       <UButton
+        v-if="!ALWAYS_ASK.includes(approval.tool)"
         color="neutral"
         variant="subtle"
         title="Allow this tool for 10 minutes"

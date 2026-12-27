@@ -25,7 +25,7 @@ pub fn level_of(tool: &str) -> Option<Level> {
         "stop_everything" => Level::Always,
         "get_status" | "get_avatar" | "list_presets" | "list_patterns" | "list_automations" | "list_boards" | "list_controls" | "get_control" | "list_profiles" | "list_viewer_groups" | "list_viewers" | "get_activity" => Level::Read,
         "run_control" | "send_chatbox" | "set_parameter" | "switch_profile" => Level::Play,
-        "save_automation" | "test_automation" | "save_pattern" | "create_controls" | "update_control" | "save_profile" | "delete_draft" => Level::Edit,
+        "save_automation" | "test_automation" | "save_pattern" | "create_controls" | "move_drafts" | "show_groups" | "keep_drafts" | "update_control" | "save_profile" | "delete_draft" => Level::Edit,
         "fire_shocker" => Level::Shock,
         _ => return None
     })
@@ -51,6 +51,8 @@ pub fn listed(settings: &McpSettings, tool: &str) -> bool {
     permission(settings, tool) != Permission::Off
 }
 
+const ALWAYS_ASK: [&str; 2] = ["show_groups", "keep_drafts"];
+
 /// What else holds tools back right now.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Blocks {
@@ -68,6 +70,7 @@ pub fn decide(settings: &McpSettings, tool: &str, blocks: Blocks) -> Result<Perm
         Permission::Off => Err("This tool is turned off in ToolKitOSC"),
         _ if acts && blocks.paused => Err("Stopped by host: Stop everything is on, and only the host can resume"),
         _ if acts && blocks.muted => Err("The host turned assistants off from their avatar"),
+        Permission::On if ALWAYS_ASK.contains(&tool) => Ok(Permission::Ask),
         permission => Ok(permission)
     }
 }
@@ -129,6 +132,16 @@ mod tests {
         assert_eq!(decide(&settings, "get_status", Blocks::default()), Ok(Permission::Ask));
         assert_eq!(decide(&McpSettings::default(), "get_status", Blocks::default()), Ok(Permission::On));
         assert_eq!(decide(&McpSettings::default(), "save_automation", Blocks::default()), Ok(Permission::Ask), "Edit starts on Ask");
+    }
+
+    #[test]
+    fn showing_and_keeping_always_ask() {
+        let edit = |edit| with(Levels { edit, ..Levels::default() });
+        assert_eq!(decide(&edit(Permission::On), "create_controls", Blocks::default()), Ok(Permission::On));
+        for tool in ALWAYS_ASK {
+            assert_eq!(decide(&edit(Permission::On), tool, Blocks::default()), Ok(Permission::Ask));
+        }
+        assert!(!listed(&edit(Permission::Off), "show_groups"));
     }
 
     #[test]

@@ -37,7 +37,7 @@ const LEVELS: { key: keyof McpLevels; label: string; description: string }[] = [
   {
     key: 'edit',
     label: 'Edit',
-    description: 'Drafts of controls, profiles, automations and patterns'
+    description: 'Drafts of controls, profiles, automations and patterns. Keeping drafts and showing groups to viewers always asks.'
   },
   { key: 'shock', label: 'Shock', description: 'OpenShock controls, with their usual limits' }
 ]

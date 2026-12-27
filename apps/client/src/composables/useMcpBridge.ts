@@ -4,7 +4,7 @@ import { db as clientsDb } from '@renderer/db/clients.db'
 import { db as commandsDb } from '@renderer/db/commands.db'
 import type { McpClient, McpRequest } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
-import { ownsCommand, viewerLookup } from '@renderer/utils/viewers'
+import { assistantName, ownsCommand, viewerLookup } from '@renderer/utils/viewers'
 import type { Ref } from 'vue'
 import { ref } from 'vue'
 
@@ -76,7 +76,7 @@ export function useMcpBridge(): void {
 
     return rows.map((command) => ({
       at: new Date(command.createdAt).toISOString(),
-      untrustedViewer: viewerOf(command)?.displayName ?? 'Guest',
+      untrustedViewer: assistantName(command.peerId) ?? viewerOf(command)?.displayName ?? 'Guest',
       groupId: command.groupId,
       controlId: command.controlId,
       control: command.controlName,

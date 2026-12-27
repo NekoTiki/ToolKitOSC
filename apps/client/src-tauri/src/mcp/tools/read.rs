@@ -72,6 +72,7 @@ fn avatar_page(details: &crate::types::AvatarDetails, messages: &std::collection
             let address = parameter.output.as_ref().or(parameter.input.as_ref());
             let mut entry = json!({
                 "name": parameter.name,
+                "address": address.map(|address| address.address.as_str()),
                 "type": address.map(|address| address.kind.as_str()),
                 "value": address.and_then(|address| messages.get(&address.address)).and_then(|message| message.args.first())
             });
@@ -139,7 +140,7 @@ impl Session {
         }))
     }
 
-    #[tool(description = "The avatar you're wearing: its id, name, and its parameters with their type and last known value, 100 at a time. Avatars often have hundreds: search by name, using the prefixes the first call lists (VRCFury, face tracking, OGB...) to narrow it down.")]
+    #[tool(description = "The avatar you're wearing: its id, name, and its parameters with their OSC address, type and last known value, 100 at a time. Controls and automations take the address, which isn't always the name (spaces become _). Avatars often have hundreds: search by name, using the prefixes the first call lists (VRCFury, face tracking, OGB...) to narrow it down.")]
     fn get_avatar(&self, Parameters(request): Parameters<AvatarRequest>) -> Result<String, String> {
         self.avatar(&request, AVATAR_PAGE_MAX)
     }
@@ -235,6 +236,7 @@ mod tests {
 
         let first = avatar_page(&details, &messages, &AvatarRequest::default(), AVATAR_PAGE_MAX);
         assert_eq!(first["parameters"].as_array().unwrap().len(), 100);
+        assert_eq!(first["parameters"][0]["address"], "/avatar/parameters/FT/v2/P0");
         assert_eq!(first["nextOffset"], 100);
         assert_eq!(first["prefixes"][0]["prefix"], "FT");
 
