@@ -134,7 +134,7 @@ pub enum BatteryKind {
 pub struct Battery {
     pub name: String,
     pub kind: BatteryKind,
-    pub level: f64,
+    pub level: Option<f64>,
     pub charging: bool,
     #[serde(default)]
     pub icon: Option<String>

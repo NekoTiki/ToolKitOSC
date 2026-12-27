@@ -238,12 +238,11 @@ impl OpenVr {
                     CLASS_TRACKER => BatteryKind::Tracker,
                     _ => return None
                 };
-                if !unsafe { (self.system.is_tracked_device_connected)(device) } || !self.flag(device, PROP_HAS_BATTERY) {
+                if !unsafe { (self.system.is_tracked_device_connected)(device) } {
                     return None;
                 }
-                let mut error = 0;
-                let level = unsafe { (self.system.get_float_tracked_device_property)(device, PROP_BATTERY, &mut error) };
-                if error != 0 {
+                let level = self.battery(device);
+                if level.is_none() && kind == BatteryKind::Headset {
                     return None;
                 }
                 let name = match hands.iter().find(|(hand, _)| *hand == device) {
@@ -252,9 +251,18 @@ impl OpenVr {
                     None if kind == BatteryKind::Headset => "Headset".to_owned(),
                     None => "Controller".to_owned()
                 };
-                Some(Battery { name, kind, level: f64::from(level), charging: self.flag(device, PROP_IS_CHARGING), icon: self.icon(device) })
+                Some(Battery { name, kind, level, charging: self.flag(device, PROP_IS_CHARGING), icon: self.icon(device) })
             })
             .collect()
+    }
+
+    fn battery(&self, device: u32) -> Option<f64> {
+        if !self.flag(device, PROP_HAS_BATTERY) {
+            return None;
+        }
+        let mut error = 0;
+        let level = unsafe { (self.system.get_float_tracked_device_property)(device, PROP_BATTERY, &mut error) };
+        (error == 0).then_some(f64::from(level))
     }
 
     fn icon(&self, device: u32) -> Option<String> {

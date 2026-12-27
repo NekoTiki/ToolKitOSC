@@ -269,7 +269,7 @@ impl Panel {
 
     fn merge_batteries(&mut self) {
         let mut all: Vec<Battery> = self.toy_batteries.iter().chain(&self.vr_batteries).cloned().collect();
-        all.sort_by(|a, b| a.level.total_cmp(&b.level).then_with(|| a.name.cmp(&b.name)));
+        all.sort_by(|a, b| a.level.unwrap_or(f64::MAX).total_cmp(&b.level.unwrap_or(f64::MAX)).then_with(|| a.name.cmp(&b.name)));
         self.state.batteries = all;
     }
 
@@ -407,9 +407,9 @@ const TAB_GAP: f32 = 6.0;
 const STOP_GAP: f32 = 14.0;
 const STRIP_BATTERIES: usize = 4;
 
-fn strip_batteries(lowest_first: &[Battery]) -> Vec<&Battery> {
-    let mut shown: Vec<_> = lowest_first.iter().take(STRIP_BATTERIES).collect();
-    shown.sort_by_key(|battery| battery.kind as u8);
+fn strip_batteries(lowest_first: &[Battery]) -> Vec<(&Battery, f64)> {
+    let mut shown: Vec<_> = lowest_first.iter().filter_map(|battery| Some((battery, battery.level?))).take(STRIP_BATTERIES).collect();
+    shown.sort_by_key(|(battery, _)| battery.kind as u8);
     shown
 }
 
@@ -425,9 +425,9 @@ fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
     widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
     let mut right = inner.right() - 4.0;
-    for battery in strip_batteries(&state.batteries).into_iter().rev() {
+    for (battery, level) in strip_batteries(&state.batteries).into_iter().rev() {
         let center = Pos2::new(right - 18.0, inner.center().y);
-        widgets::arc(ui, cx, center, 16.0, 3.0, battery.level, widgets::battery_color(theme, battery));
+        widgets::arc(ui, cx, center, 16.0, 3.0, level, widgets::battery_color(theme, level));
         widgets::battery_icon(ui, center, battery, 18.0, theme.fg);
         right -= 42.0;
     }
@@ -1089,7 +1089,7 @@ mod tests {
     #[test]
     fn batteries_come_from_both_sides_lowest_first() {
         use crate::wrist::protocol::BatteryKind;
-        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level, charging: false, icon: None };
+        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level: Some(level), charging: false, icon: None };
         let mut panel = Panel::default();
         panel.set_batteries(vec![battery("Waist", BatteryKind::Tracker, 0.5), battery("Left foot", BatteryKind::Tracker, 0.1)]);
         panel.set_state(State { batteries: vec![battery("Lush", BatteryKind::Toy, 0.3)], ..Default::default() });
@@ -1104,21 +1104,22 @@ mod tests {
     #[test]
     fn the_strip_shows_the_lowest_batteries_in_a_set_order() {
         use crate::wrist::protocol::BatteryKind;
-        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level, charging: false, icon: None };
+        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level: Some(level), charging: false, icon: None };
         let mut panel = Panel::default();
         panel.set_batteries(vec![battery("Headset", BatteryKind::Headset, 0.6), battery("Left", BatteryKind::Controller, 0.1), battery("Waist", BatteryKind::Tracker, 0.5), battery("Foot", BatteryKind::Tracker, 0.9)]);
         panel.set_state(State { batteries: vec![battery("Lush", BatteryKind::Toy, 0.3)], ..Default::default() });
-        let names: Vec<_> = strip_batteries(&panel.state.batteries).iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(strip_batteries(&[Battery { level: None, ..battery("Full", BatteryKind::Tracker, 1.0) }]).len(), 0);
+        let names: Vec<_> = strip_batteries(&panel.state.batteries).iter().map(|(b, _)| b.name.as_str()).collect();
         assert_eq!(names, ["Headset", "Left", "Waist", "Lush"]);
     }
 
     #[test]
     fn devices_list_the_headset_first_and_each_toy_once() {
         use crate::wrist::protocol::{BatteryKind, ToyRow};
-        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level, charging: false, icon: None };
+        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level: Some(level), charging: false, icon: None };
         let ctx = context();
         let mut panel = on_page("Devices");
-        panel.set_batteries(vec![battery("Waist", BatteryKind::Tracker, 0.1), battery("Left controller", BatteryKind::Controller, 0.2), battery("Headset", BatteryKind::Headset, 0.9)]);
+        panel.set_batteries(vec![Battery { level: None, ..battery("Waist", BatteryKind::Tracker, 0.0) }, battery("Left controller", BatteryKind::Controller, 0.2), battery("Headset", BatteryKind::Headset, 0.9)]);
         let toy = ToyRow { name: "Lovense Lush".into(), level: 0.0, touched: false, battery: Some(0.5) };
         panel.set_state(State { batteries: vec![battery(&toy.name, BatteryKind::Toy, 0.5)], toys: vec![toy], ..Default::default() });
         frame(&ctx, &mut panel, Vec::new());

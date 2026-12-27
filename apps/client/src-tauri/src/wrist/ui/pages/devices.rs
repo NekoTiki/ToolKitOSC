@@ -67,12 +67,18 @@ impl Page for Devices {
 fn device_card(ui: &mut Ui, cx: &mut Cx, rect: Rect, battery: &Battery) {
     let sub = if battery.charging {
         "Charging"
-    } else if battery.level < widgets::LOW_BATTERY {
-        "Low battery"
     } else {
-        "On battery"
+        match battery.level {
+            None => "Battery not reported",
+            Some(level) if level < widgets::LOW_BATTERY => "Low battery",
+            Some(_) => "On battery"
+        }
     };
-    widgets::row_in(ui, cx, rect, ICON_INDENT, &battery.name, sub, |ui, cx| widgets::ring(ui, cx, battery.level, widgets::battery_color(cx.theme, battery)));
+    widgets::row_in(ui, cx, rect, ICON_INDENT, &battery.name, sub, |ui, cx| {
+        if let Some(level) = battery.level {
+            widgets::ring(ui, cx, level, widgets::battery_color(cx.theme, level));
+        }
+    });
     widgets::battery_icon(ui, rect.left_center() + ICON_AT, battery, ICON_SIZE, cx.theme.fg);
 }
 

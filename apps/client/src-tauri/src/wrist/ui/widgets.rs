@@ -501,8 +501,8 @@ pub fn toy_rings(ui: &mut Ui, cx: &Cx, toy: &ToyRow) {
 
 pub const LOW_BATTERY: f64 = 0.25;
 
-pub fn battery_color(theme: &Theme, battery: &Battery) -> Color32 {
-    if battery.level < LOW_BATTERY { theme.hot } else { theme.ok }
+pub fn battery_color(theme: &Theme, level: f64) -> Color32 {
+    if level < LOW_BATTERY { theme.hot } else { theme.ok }
 }
 
 pub fn battery_icon(ui: &Ui, center: Pos2, battery: &Battery, size: f32, color: Color32) {
