@@ -145,6 +145,10 @@ pub fn resolve_control_for_viewer(control: &Value, group_ids: &[String]) -> Valu
     base
 }
 
+pub fn is_unnamed(option: &Value) -> bool {
+    option.get("name").and_then(Value::as_str).is_some_and(|name| name.trim().is_empty())
+}
+
 /// Checks a viewer's command against the control it targets (locks, availability and limits
 /// included). Returns the command to run, with slider and toy values clamped into range, or `None`
 /// to drop it.
@@ -173,7 +177,7 @@ pub fn sanitize_command(control: &Value, command: &Value) -> Option<Value> {
         }
         "enum" | "step-enum" => {
             let at = index(value)?;
-            let option = control.get("options")?.as_array()?.get(at)?;
+            let option = control.get("options")?.as_array()?.get(at).filter(|option| !is_unnamed(option))?;
             let key = option.get("value").cloned().unwrap_or(Value::Null);
             (!is_option_disabled(limits, &key)).then(|| json!({ "type": kind, "value": value }))
         }

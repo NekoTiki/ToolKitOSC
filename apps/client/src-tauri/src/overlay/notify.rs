@@ -195,7 +195,7 @@ pub fn describe(control: Option<&serde_json::Value>, kind: &str, name: &str, val
     let number = value.and_then(serde_json::Value::as_f64);
     let label = |list: &str, key: &str| -> Option<String> {
         let index = number? as usize;
-        control?.get(list)?.get(index)?.get(key)?.as_str().map(str::to_owned)
+        control?.get(list)?.get(index)?.get(key)?.as_str().filter(|label| !label.trim().is_empty()).map(str::to_owned)
     };
     let set = |to: String| (format!("set {name} to {to}"), String::new());
     match kind {

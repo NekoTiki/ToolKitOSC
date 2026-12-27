@@ -2,6 +2,7 @@ import type { ControlType, ControlTypes } from '../types/controls'
 import { INTIFACE_PATTERN_OFF_ID, isOpenShockControl, OWO_SENSATIONS, VIEWER_PATTERN_ID } from '../types/controls'
 import type { OpenShockCommandResult } from '../types/openShock'
 import type { CommandValue } from '../types/protocol'
+import { optionLabel } from './optionNames'
 
 // Shared by every place that renders a logged command (the desktop app's Activity and Viewers
 // pages and its Controls page log line, and the share page's last-action bar).
@@ -38,7 +39,7 @@ export const describeCommand = (control: ControlType | undefined, type: ControlT
     case 'enum':
     case 'step-enum':
       if ((control?.type === 'enum' || control?.type === 'step-enum') && typeof value === 'number' && control.options[value]) {
-        return `set to ${control.options[value].name}`
+        return `set to ${optionLabel(control.options[value])}`
       }
       break
 

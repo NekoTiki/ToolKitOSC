@@ -164,7 +164,11 @@ fn choices(live: &dyn Live, control: &Value) -> (Vec<String>, Option<usize>) {
         Some("boolean-enum") => ("inputs", current_input(control, |address| live.value(address).is_some_and(|v| v >= 0.5))),
         _ => ("options", current_option(live, control))
     };
-    let names = control.get(list).and_then(Value::as_array).into_iter().flatten().map(|item| text(item, "name").unwrap_or_default().to_owned()).collect();
+    let name = |item: &Value| match text(item, "name").filter(|name| !name.trim().is_empty()) {
+        Some(name) => name.to_owned(),
+        None => item.get("value").map(Value::to_string).unwrap_or_default()
+    };
+    let names = control.get(list).and_then(Value::as_array).into_iter().flatten().map(name).collect();
     (names, current)
 }
 

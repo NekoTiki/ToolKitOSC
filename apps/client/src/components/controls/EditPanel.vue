@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ControlSettings from '@renderer/components/controls/ControlSettings.vue'
+import NameValuesPanel from '@renderer/components/controls/NameValuesPanel.vue'
 import SidePanel from '@renderer/components/controls/SidePanel.vue'
 import DraftNotice from '@renderer/components/DraftNotice.vue'
 import IconSelectMenu from '@renderer/components/IconSelectMenu.vue'
@@ -8,8 +9,8 @@ import { useControlEditor } from '@renderer/composables/useControlEditor'
 import { useControls } from '@renderer/composables/useControls'
 import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import { aiMarkOf, keptControl } from '@renderer/utils/aiMark'
-import type { ControlType } from '@toolkitosc/shared-ui'
-import { isOpenShockType } from '@toolkitosc/shared-ui'
+import type { ControlType, EnumControl } from '@toolkitosc/shared-ui'
+import { isOpenShockType, isUnnamed } from '@toolkitosc/shared-ui'
 import _ from 'lodash'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
@@ -23,6 +24,12 @@ const { controls, updateControl } = useControls()
 const editor = useControlEditor(props.control)
 const { model, type, problem } = editor
 const controlId = props.control.id
+
+const options = computed<EnumControl['options']>({
+  get: () => model.value.options ?? [],
+  set: (value) => (model.value.options = value)
+})
+const naming = ref((type.value === 'enum' || type.value === 'step-enum') && !!model.value.inputAddress && options.value.every(isUnnamed))
 
 const save = (): void => {
   const control = editor.finished()
@@ -56,7 +63,16 @@ const count = computed(() => controls.value.find((group) => group.id === props.g
 </script>
 
 <template>
+  <NameValuesPanel
+    v-if="naming"
+    v-model="options"
+    :name="model.name ?? ''"
+    :address="model.inputAddress ?? ''"
+    @back="naming = false"
+    @close="emit('close')"
+  />
   <SidePanel
+    v-else
     title="Control"
     close-label="Done"
     @close="emit('close')"
@@ -95,7 +111,10 @@ const count = computed(() => controls.value.find((group) => group.id === props.g
       />
     </UFormField>
 
-    <ControlSettings :editor="editor" />
+    <ControlSettings
+      :editor="editor"
+      @name-values="naming = true"
+    />
 
     <div
       v-if="voice"

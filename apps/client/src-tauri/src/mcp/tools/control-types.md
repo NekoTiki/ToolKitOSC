@@ -24,6 +24,8 @@ If something is wrong, create_controls saves nothing and lists every problem. Th
 
 `enum` and `step-enum` also take a Float that only means something at a few values.
 
+VRChat doesn't say how many values an Int has or what they are. Don't guess: leave an option's `name` empty (`""`) until the host tells you. Viewers don't see options without a name, and the host can name them in the app. With set_parameter you can put on one value at a time and ask the host what they see. Ask first, since everyone around them sees it too, and put the first value back at the end.
+
 ```json
 { "type": "boolean", "name": "Ears", "icon": "mdi:paw", "inputAddress": "/avatar/parameters/Ears" }
 { "type": "button", "name": "Wiggle", "inputAddress": "/avatar/parameters/Ears" }

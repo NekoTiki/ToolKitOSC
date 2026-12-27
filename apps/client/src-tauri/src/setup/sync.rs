@@ -30,11 +30,17 @@ fn visible(app: &AppHandle, groups: &[Value]) -> Vec<Value> {
             let mut group = group.clone();
             if let Some(controls) = group.get_mut("controls").and_then(Value::as_array_mut) {
                 controls.retain(|control| control.get("type").and_then(Value::as_str).is_none_or(|kind| crate::addons::control_type_live(app, kind)));
+                controls.retain(has_choice);
                 controls.iter_mut().for_each(without_ai_marks);
             }
             group
         })
         .collect()
+}
+
+fn has_choice(control: &Value) -> bool {
+    let picks = matches!(control.get("type").and_then(Value::as_str), Some("enum" | "step-enum"));
+    !picks || control.get("options").and_then(Value::as_array).is_some_and(|options| !options.iter().all(crate::server::limits::is_unnamed))
 }
 
 fn without_ai_marks(control: &mut Value) {
@@ -120,6 +126,14 @@ mod tests {
         let mut control = json!({ "id": "a", "ai": { "assistant": "x" }, "createdBy": { "assistant": "x" } });
         without_ai_marks(&mut control);
         assert_eq!(control, json!({ "id": "a" }));
+    }
+
+    #[test]
+    fn viewers_get_options_once_one_has_a_name() {
+        let options = |names: [&str; 2]| json!({ "type": "enum", "options": names.map(|name| json!({ "name": name, "value": 0 })) });
+        assert!(!has_choice(&options(["", " "])));
+        assert!(has_choice(&options(["", "Skirt"])));
+        assert!(has_choice(&json!({ "type": "slider" })));
     }
 
     #[test]

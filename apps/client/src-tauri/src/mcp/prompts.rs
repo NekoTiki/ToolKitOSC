@@ -19,7 +19,7 @@ const TEMPLATES: &[Template] = &[
         text: "Set up ToolKitOSC controls for the avatar I'm wearing. Read get_avatar, list_controls and tkosc://docs/control-types. \
 get_avatar already leaves out most internal parameters: don't ask for raw unless my wishes need one of those, and skip any others that aren't a setting (contacts, states) and anything a control already drives. \
 Propose named groups, with an icon for each control (search_icons), and ask me before you call create_controls once with every group. \
-Use each parameter's address, not its name. Then ask me to try the drafts and tell you what to change. Once I say they're fine, ask whether \
+Use each parameter's address, not its name. Leave the names of an Int's options empty unless I tell you what they are. Then ask me to try the drafts and tell you what to change. Once I say they're fine, ask whether \
 viewers may use them now, and call keep_drafts for those groups, with show only if I said yes. My wishes: {}"
     },
     Template {
