@@ -14,7 +14,9 @@ pub enum Act {
     Next,
     Previous,
     Level(u8),
-    Load
+    Load,
+    Fire,
+    Stop
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +54,8 @@ const ENGLISH: &[(Act, &str)] = &[
 ];
 
 const WHOLE: &[(Act, &str)] = &[
+    (Act::Stop, "stop everything"),
+    (Act::Stop, "emergency stop"),
     (Act::Naked, "get me naked"),
     (Act::Naked, "get naked"),
     (Act::Naked, "take off everything"),
@@ -66,6 +70,15 @@ const WHOLE: &[(Act, &str)] = &[
 const PICK: &[&str] = &["set {} to", "change {} to", "switch {} to", "{} to", "{}"];
 const LEVEL: &[&str] = &["set {} to", "{} to", "{}"];
 const LOAD: &[&str] = &["load {}", "load preset {}", "preset {}", "{} preset", "apply {}", "wear {}", "put on {}", "change to {}", "switch to {}"];
+const TOY: &[(Act, &str)] = &[(Act::On, "turn on {}"), (Act::On, "turn {} on"), (Act::On, "start {}"), (Act::On, "{} on")];
+const QUIET: &[(Act, &str)] = &[(Act::Off, "turn off {}"), (Act::Off, "turn {} off"), (Act::Off, "stop {}"), (Act::Off, "{} off")];
+const FIRE: &[(Act, &str)] = &[(Act::Fire, "fire {}"), (Act::Fire, "trigger {}"), (Act::Fire, "activate {}"), (Act::Fire, "shock me with {}")];
+const SHOCK_ME: &str = "shock me";
+const NOT_SHOCK: &[&str] = &[
+    "show", "shop", "shocked", "shocks", "choke", "chalk", "check", "shake", "shut", "shot", "shoot", "sock", "suck", "stop", "watch", "lock", "block", "knock", "rock", "mock", "talk", "walk", "joke",
+    "struck", "stuck", "strike", "shove", "shook", "chuck", "truck", "told", "tell", "give", "ask", "let", "for", "to", "with", "trust", "excuse", "call", "touch", "hug", "follow"
+];
+const NOT_FIRE: &[&str] = &["fired", "find", "fight", "five", "far", "fine", "hire", "higher", "wire", "tire", "buy", "triggered", "activated", "inactivate"];
 const LEVELS: &[(u8, &str)] = &[
     (0, "zero"),
     (0, "minimum"),
@@ -117,7 +130,12 @@ fn fillers(language: Language) -> &'static [&'static str] {
     }
 }
 
+fn levels() -> impl Iterator<Item = (Act, String)> {
+    LEVELS.iter().flat_map(|(level, word)| LEVEL.iter().flat_map(move |verb| ["", " percent"].map(|end| (Act::Level(*level), format!("{verb} {word}{end}")))))
+}
+
 fn wordings(spoken: &Spoken, language: Language) -> Vec<(Act, String)> {
+    let own = |list: &[(Act, &str)]| list.iter().map(|(act, verb)| (*act, (*verb).to_owned())).collect::<Vec<_>>();
     let offs = |on: bool| verbs(language).iter().filter(move |(act, _)| on || *act == Act::Off).map(|(act, verb)| (*act, (*verb).to_owned()));
     match &spoken.kind {
         Kind::Toggle => offs(true).collect(),
@@ -133,11 +151,23 @@ fn wordings(spoken: &Spoken, language: Language) -> Vec<(Act, String)> {
             wordings.extend(off_option(names).into_iter().flat_map(|_| offs(false)));
             wordings
         }
-        Kind::Slider => LEVELS
-            .iter()
-            .flat_map(|(level, word)| LEVEL.iter().flat_map(move |verb| ["", " percent"].map(|end| (Act::Level(*level), format!("{verb} {word}{end}")))))
-            .collect(),
-        Kind::Preset => LOAD.iter().map(|verb| (Act::Load, (*verb).to_owned())).collect()
+        Kind::Slider => levels().collect(),
+        Kind::Preset => LOAD.iter().map(|verb| (Act::Load, (*verb).to_owned())).collect(),
+        Kind::Toy => levels().chain(own(TOY)).chain(own(QUIET)).collect(),
+        Kind::Patterns(_) => {
+            let mut wordings = own(QUIET);
+            if !spoken.options.is_empty() {
+                wordings.extend([(Act::Next, "next {}".to_owned()), (Act::Previous, "previous {}".to_owned())]);
+            }
+            for (at, option) in spoken.options.iter().enumerate() {
+                for name in option {
+                    wordings.push((Act::Pick(at), format!("play {name} on {{}}")));
+                    wordings.extend(PICK.iter().map(|verb| (Act::Pick(at), format!("{verb} {name}"))));
+                }
+            }
+            wordings
+        }
+        Kind::Shocker => own(FIRE)
     }
 }
 
@@ -146,9 +176,14 @@ fn family(kind: &Kind) -> u8 {
         Kind::Toggle => 0,
         Kind::Options(_) => 1,
         Kind::Slider => 2,
-        Kind::Preset => 3
+        Kind::Preset => 3,
+        Kind::Toy => DEVICES,
+        Kind::Patterns(_) => DEVICES + 1,
+        Kind::Shocker => DEVICES + 2
     }
 }
+
+const DEVICES: u8 = 4;
 
 type Name = (u8, String);
 type Command = (Act, String, Vec<usize>);
@@ -220,17 +255,30 @@ impl Phrases {
                 phrases.names.insert((family, name), vec![at]);
             }
         }
-        for ((_, name), controls) in &phrases.names {
+        for ((family, name), controls) in &phrases.names {
             for (at, (act, wording)) in wordings(&spoken[controls[0]], language).into_iter().enumerate() {
                 if !wording.starts_with("{}") && (at < PICK.len() || !matches!(act, Act::Pick(_) | Act::Level(_))) {
                     phrases.with_fillers.extend(fillers(language).iter().map(|filler| wording.replace("{}", &format!("{filler} {name}"))));
                 }
-                phrases.commands.entry(wording.replace("{}", name)).or_insert_with(|| (act, name.clone(), controls.clone()));
+                let same = phrases.commands.entry(wording.replace("{}", name)).or_insert_with(|| (act, name.clone(), Vec::new()));
+                let also_off = *family >= DEVICES && act == Act::Off && same.0 == Act::Off;
+                if same.2.is_empty() || also_off {
+                    same.2.extend(controls);
+                }
             }
+        }
+        let shockers: Vec<usize> = (0..spoken.len()).filter(|&at| spoken[at].kind == Kind::Shocker && !(spoken[at].exact.is_empty() && spoken[at].general.is_empty())).collect();
+        if !shockers.is_empty() && language == Language::English {
+            phrases.commands.insert(SHOCK_ME.to_owned(), (Act::Fire, "a shocker".to_owned(), shockers));
         }
         for (act, line) in whole(language) {
             let words: Vec<&str> = line.split(' ').filter(|word| !fillers(language).contains(word)).collect();
-            phrases.commands.entry(words.join(" ")).or_insert_with(|| (*act, String::new(), Vec::new()));
+            let command = (*act, String::new(), Vec::new());
+            if *act == Act::Stop {
+                phrases.commands.insert(words.join(" "), command);
+            } else {
+                phrases.commands.entry(words.join(" ")).or_insert(command);
+            }
         }
         phrases.vocabulary = WORDS.iter().flat_map(|word| word.spoken(language)).flat_map(|line| line.split(' ')).map(str::to_owned).collect();
         for (line, command) in &phrases.commands {
@@ -258,6 +306,13 @@ impl Phrases {
         }
         let whole = whole(self.language).iter().filter(|(_, line)| line.split(' ').all(known));
         lines.extend(whole.map(|(_, line)| format!("{before} {line}").trim().to_owned()));
+        if self.commands.contains_key(SHOCK_ME) {
+            for word in NOT_SHOCK.iter().filter(|word| known(word)) {
+                lines.extend(["", "that ", "it "].map(|start| format!("{before} {start}{word} me").trim().to_owned()));
+            }
+            let named = self.commands.keys().filter_map(|line| line.strip_prefix("fire ")).filter(|name| name.split(' ').all(known));
+            lines.extend(named.flat_map(|name| NOT_FIRE.iter().filter(|word| known(word)).map(move |word| format!("{before} {word} {name}").trim().to_owned())));
+        }
         let mut said: Vec<&String> = self.commands.keys().chain(&self.with_fillers).filter(|line| line.split(' ').all(known)).collect();
         said.sort_unstable();
         lines.extend(said.into_iter().map(|line| format!("{before} {line}").trim().to_owned()));
@@ -286,13 +341,13 @@ impl Phrases {
                 let command = words[after..end].iter().map(|token| token.word.as_str()).collect::<Vec<_>>().join(" ");
                 let only = self.twins.get(&plain(&command))?.as_ref();
                 let (act, name, controls) = only.or_else(|| self.commands.get(&command))?;
-                let needed = |token: &Token| if only.is_some() && self.vocabulary.contains(&twin(&token.word)) { MIN_TWIN_CONFIDENCE } else { MIN_CONFIDENCE };
+                let needed = |token: &Token| if *act == Act::Stop || only.is_some() && *act != Act::Fire && self.vocabulary.contains(&twin(&token.word)) { MIN_TWIN_CONFIDENCE } else { MIN_CONFIDENCE };
                 let sure = words[start..end].iter().all(|token| token.confidence >= needed(token));
                 sure.then(|| Heard {
                     act: *act,
                     name: name.clone(),
                     controls: controls.clone(),
-                    ends_cleanly: words.get(end).is_none_or(|token| token.word == UNKNOWN)
+                    ends_cleanly: words.get(end).is_none_or(|token| token.word == UNKNOWN) && !(*act == Act::Fire && wake.is_empty() && start > 0)
                 })
             })
         })
@@ -368,6 +423,44 @@ mod tests {
         assert_eq!(heard("wear bikini"), Some((Act::On, vec![4])));
         assert_eq!(heard("load bikini"), Some((Act::Load, vec![3])));
         assert!(phrases.grammar("toolkit", &|_| true).contains(&"toolkit set my tail to zero".to_owned()));
+    }
+
+    #[test]
+    fn toys_patterns_and_shockers_have_their_own_wordings() {
+        let of = |name: &str, kind: Kind, options: &[&str]| Spoken { kind, options: options.iter().map(|option| vec![(*option).to_owned()]).collect(), ..spoken(&[name], &[]) };
+        let all = [of("plug", Kind::Toggle, &[]), of("plug", Kind::Toy, &[]), of("plug", Kind::Patterns(vec!["Wave".into()]), &["wave"]), of("leg", Kind::Shocker, &[])];
+        let phrases = Phrases::new(&all, Language::English);
+        let heard = |text: &str| phrases.hear(&said(text), Some("toolkit")).map(|heard| (heard.act, heard.controls));
+        assert_eq!(heard("toolkit set my plug to fifty percent"), Some((Act::Level(50), vec![1])));
+        assert_eq!(heard("toolkit play wave on my plug"), Some((Act::Pick(0), vec![2])));
+        assert_eq!(heard("toolkit turn on plug"), Some((Act::On, vec![0])), "the avatar's own plug, not the toy");
+        assert_eq!(heard("toolkit plug off"), Some((Act::Off, vec![0, 1, 2])), "off reaches everything with that name");
+        assert_eq!(heard("toolkit stop plug"), Some((Act::Off, vec![1, 2])));
+        assert_eq!(heard("toolkit fire leg"), Some((Act::Fire, vec![3])));
+        assert_eq!(heard("toolkit shock me"), Some((Act::Fire, vec![3])));
+        assert_eq!(heard("toolkit leg on"), None);
+        let grammar = phrases.grammar("toolkit", &|word| word != "chalk");
+        for decoy in ["toolkit show me", "toolkit that shocked me", "toolkit fired leg"] {
+            assert!(grammar.contains(&decoy.to_owned()) && heard(decoy).is_none(), "{decoy}");
+        }
+        assert!(!grammar.contains(&"toolkit chalk me".to_owned()) && !wardrobe().grammar("toolkit", &|_| true).contains(&"toolkit show me".to_owned()));
+        assert_eq!(wardrobe().hear(&said("toolkit shock me"), Some("toolkit")), None);
+        let left_out = Phrases::new(&[Spoken { kind: Kind::Shocker, ..Default::default() }], Language::English);
+        assert_eq!(left_out.hear(&said("shock me"), None), None);
+    }
+
+    #[test]
+    fn stopping_forgives_a_mumble_and_firing_doesnt() {
+        let phrases = Phrases::new(&[Spoken { kind: Kind::Shocker, ..spoken(&["leg"], &[]) }], Language::English);
+        let act = |text: &str, confidence| phrases.hear(&said(text).into_iter().map(|token| Token { confidence, ..token }).collect::<Vec<_>>(), None).map(|heard| heard.act);
+        assert_eq!(act("stop everything", 0.5), Some(Act::Stop));
+        let everything = Phrases::new(&[Spoken { kind: Kind::Toy, ..spoken(&["everything"], &[]) }], Language::English);
+        assert_eq!(everything.hear(&said("stop everything"), None).unwrap().act, Act::Stop);
+        assert_eq!(act("fire legs", 1.0), Some(Act::Fire));
+        assert_eq!(act("fire legs", 0.7), None);
+        assert!(phrases.hear(&said("fire leg"), None).unwrap().ends_cleanly);
+        assert!(!phrases.hear(&said("[unk] fire leg"), None).unwrap().ends_cleanly);
+        assert!(!phrases.hear(&said("fire leg leg"), None).unwrap().ends_cleanly);
     }
 
     #[test]

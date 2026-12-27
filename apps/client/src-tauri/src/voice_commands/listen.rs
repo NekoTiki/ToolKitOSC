@@ -113,7 +113,7 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
     let wake_word = (settings.wake && unknown.is_empty()).then_some(wake_word);
     show(app, |view| view.unknown_wake_words = if settings.wake { unknown } else { Vec::new() });
 
-    let asks = settings.undress.allow && settings.undress.ask;
+    let asks = (settings.undress.allow && settings.undress.ask) || (settings.devices.shocks && settings.devices.ask);
     let targets = run::all_targets(app);
     let avatar_id = crate::setup::avatar_id(app).unwrap_or_default();
     let choices: Vec<Option<Choice>> = targets.iter().map(|target| settings.choice(&avatar_id, &target.control_id, &target.control.parameters).cloned()).collect();

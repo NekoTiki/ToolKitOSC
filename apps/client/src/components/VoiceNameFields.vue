@@ -3,7 +3,7 @@ import ChoiceCard from '@renderer/components/ui/ChoiceCard.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { AUTOMATIC, useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import type { VoiceCommandsControl } from '@renderer/lib/tauri-bridge'
-import { CATEGORIES, sayings } from '@renderer/utils/voiceCommands'
+import { CATEGORIES, isDevice, sayings } from '@renderer/utils/voiceCommands'
 import { computed } from 'vue'
 
 const props = defineProps<{ control: VoiceCommandsControl }>()
@@ -87,7 +87,7 @@ const saveNames = (event: Event): void => {
 
       <template v-if="!choice.ignored">
         <div
-          v-if="control.kind !== 'preset'"
+          v-if="control.kind !== 'preset' && !isDevice(control)"
           class="grid min-w-0 content-start gap-2"
         >
           <span class="text-sm font-medium text-highlighted">What it is</span>
@@ -104,7 +104,7 @@ const saveNames = (event: Event): void => {
         </div>
 
         <div
-          v-if="control.kind !== 'preset'"
+          v-if="control.kind !== 'preset' && !isDevice(control)"
           class="grid min-w-0 content-start gap-5"
         >
           <p

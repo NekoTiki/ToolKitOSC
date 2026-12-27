@@ -4,6 +4,7 @@ import CardColumns from '@renderer/components/ui/CardColumns.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
+import VoiceDevices from '@renderer/components/VoiceDevices.vue'
 import VoiceUndressing from '@renderer/components/VoiceUndressing.vue'
 import { useAddons } from '@renderer/composables/useAddons'
 import { useControls } from '@renderer/composables/useControls'
@@ -18,11 +19,12 @@ const toast = useToast()
 const { settings, state, controls, hotkeyError, change, correct, talk } = useVoiceCommands()
 
 const route = useRoute()
-const tab = ref<'listening' | 'phrases' | 'undressing'>(route.query.tab === 'phrases' ? 'phrases' : 'listening')
+const tab = ref<'listening' | 'phrases' | 'undressing' | 'devices'>(route.query.tab === 'phrases' ? 'phrases' : 'listening')
 const TABS = [
   { value: 'listening' as const, label: 'Listening', icon: 'i-lucide-mic' },
   { value: 'phrases' as const, label: 'What you can say', icon: 'i-lucide-message-square' },
-  { value: 'undressing' as const, label: 'Undressing', icon: 'i-lucide-shirt' }
+  { value: 'undressing' as const, label: 'Undressing', icon: 'i-lucide-shirt' },
+  { value: 'devices' as const, label: 'Toys and shocks', icon: 'i-lucide-zap' }
 ]
 
 const failed = (title: string) => (error: unknown) => toast.add({ title, description: String(error), color: 'error', icon: 'i-lucide-circle-x' })
@@ -209,7 +211,7 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
       <div class="grid gap-3.5">
         <SegmentedControl
           v-model="tab"
-          class="w-full *:flex-1 @4xl:max-w-2xl"
+          class="w-full *:flex-1 @4xl:max-w-4xl"
           :items="TABS"
           accent
           aria-label="Voice commands sections"
@@ -598,6 +600,12 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
         <VoiceUndressing
           v-else-if="tab === 'undressing'"
           @change="save({ undress: $event })"
+          @list="tab = 'phrases'"
+        />
+
+        <VoiceDevices
+          v-else-if="tab === 'devices'"
+          @change="save({ devices: $event })"
           @list="tab = 'phrases'"
         />
 
