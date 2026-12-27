@@ -732,10 +732,14 @@ mod tests {
     fn the_overlay_page_shows_and_hides_the_hud() {
         let ctx = context();
         let mut panel = on_page("Overlay");
-        scroll_to(&ctx, &mut panel, "HUD");
-        assert_eq!(press(&ctx, &mut panel, "HUD"), settings(&panel, |s| s.hud.enabled = true));
+        assert!(press(&ctx, &mut panel, "HUD").is_empty());
+        assert_eq!(press(&ctx, &mut panel, "Show the HUD"), settings(&panel, |s| s.hud.enabled = true));
+        press(&ctx, &mut panel, "Cards");
+        assert_eq!(press(&ctx, &mut panel, "Show the HUD"), settings(&panel, |s| s.hud.enabled = true));
         panel.state.hud.enabled = true;
-        assert_eq!(press(&ctx, &mut panel, "HUD"), settings(&panel, |s| s.hud.enabled = false));
+        assert!(!drawn(&ctx, &mut panel, "Show the HUD"), "the cards instead");
+        press(&ctx, &mut panel, "HUD");
+        assert_eq!(press(&ctx, &mut panel, "Show the HUD"), settings(&panel, |s| s.hud.enabled = false));
     }
 
     fn grouped() -> Panel {
@@ -776,30 +780,37 @@ mod tests {
         assert_eq!(press(&ctx, &mut panel, "Ears"), vec![ToApp::Control { group_id: "a".into(), control_id: "Ears".into(), level: None, pick: None, time: None }]);
     }
 
+    fn long_list() -> Panel {
+        let mut panel = on_page("Controls");
+        panel.state.pinned.tiles = (1..=60).map(|i| tile(&format!("c{i}"), TileKind::Press, false)).collect();
+        panel
+    }
+
     #[test]
     fn the_stick_scrolls_the_list_under_the_pointer() {
         let ctx = context();
-        let mut panel = on_page("Overlay");
-        let before = find(&ctx, &mut panel, "Panel size");
+        let mut panel = long_list();
+        let before = find(&ctx, &mut panel, "c1");
         let wheel = |dy: f32| egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, dy), modifiers: Default::default() };
         assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(before.center()), wheel(-100.0)]).is_empty());
-        assert_eq!(find(&ctx, &mut panel, "Panel size").top(), before.top() - 100.0);
+        assert_eq!(find(&ctx, &mut panel, "c1").top(), before.top() - 100.0);
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(Pos2::new(PANE.x / 2.0, PANE.y + 30.0)), wheel(100.0)]);
-        assert_eq!(find(&ctx, &mut panel, "Panel size").top(), before.top() - 100.0, "only while pointing at it");
+        assert_eq!(find(&ctx, &mut panel, "c1").top(), before.top() - 100.0, "only while pointing at it");
     }
 
     #[test]
     fn a_slider_dragged_up_and_down_doesnt_scroll_the_list() {
         let ctx = context();
-        let mut panel = on_page("Overlay");
-        let size = find(&ctx, &mut panel, "Panel size");
-        let fader = find(&ctx, &mut panel, "Panel opacity");
-        press_down(&ctx, &mut panel, fader.center());
+        let mut panel = long_list();
+        panel.state.pinned.tiles[0].kind = TileKind::Level { value: 0.5 };
+        let below = find(&ctx, &mut panel, "c30");
+        let slider = find(&ctx, &mut panel, "c1").center();
+        press_down(&ctx, &mut panel, slider);
         for step in 1..=4 {
-            frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(fader.left_center() + Vec2::new(2.0, -40.0 * step as f32))]);
+            frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(slider - Vec2::new(0.0, 40.0 * step as f32))]);
         }
-        assert_eq!(frame(&ctx, &mut panel, vec![button(fader.left_center() + Vec2::new(2.0, -160.0), false)]), settings(&panel, |s| s.panel.opacity = 0.3));
-        assert_eq!(find(&ctx, &mut panel, "Panel size"), size);
+        frame(&ctx, &mut panel, vec![button(slider - Vec2::new(0.0, 160.0), false)]);
+        assert_eq!(find(&ctx, &mut panel, "c30"), below);
     }
 
     #[test]
@@ -807,9 +818,12 @@ mod tests {
         let ctx = context();
         let mut panel = on_page("Overlay");
         panel.state.hud.enabled = true;
-        scroll_to(&ctx, &mut panel, "Off");
+        panel.state.panel.movable = true;
+        for (tab, last) in [("Wrist", "Reset on wrist"), ("HUD", "How fast it catches up"), ("Cards", "Warnings"), ("Toasts", "Send a test toast")] {
+            press(&ctx, &mut panel, tab);
+            assert!(find(&ctx, &mut panel, last).bottom() <= PANE.y - MARGIN, "{tab} fits without scrolling");
+        }
         assert_eq!(press(&ctx, &mut panel, "Off"), settings(&panel, |s| s.notify.to = crate::overlay::model::Target::Off));
-        scroll_to(&ctx, &mut panel, "Send a test toast");
         assert_eq!(press(&ctx, &mut panel, "Send a test toast"), vec![ToApp::TestToast]);
     }
 
@@ -819,7 +833,7 @@ mod tests {
         let ctx = context();
         let mut panel = on_page("Overlay");
         panel.state.hud.enabled = true;
-        scroll_to(&ctx, &mut panel, "Last action");
+        press(&ctx, &mut panel, "Cards");
         assert!(press(&ctx, &mut panel, "Last action").is_empty());
         assert_eq!(press(&ctx, &mut panel, "Top center"), settings(&panel, |s| s.hud.put(HudCard::LastAction, Spot::TopCenter)));
         assert!(press(&ctx, &mut panel, "Bottom left").is_empty());
@@ -837,8 +851,7 @@ mod tests {
     fn controller_batteries_are_off_until_switched_on() {
         let ctx = context();
         let mut panel = on_page("Overlay");
-        let switch = "Controller and tracker batteries";
-        scroll_to(&ctx, &mut panel, switch);
+        let switch = "Batteries";
         assert_eq!(press(&ctx, &mut panel, switch), settings(&panel, |s| s.panel.vr_batteries = true));
         panel.state.panel.vr_batteries = true;
         assert_eq!(press(&ctx, &mut panel, switch), settings(&panel, |s| s.panel.vr_batteries = false));
@@ -848,14 +861,14 @@ mod tests {
     fn the_panel_size_goes_out_once_its_let_go() {
         let ctx = context();
         let mut panel = on_page("Overlay");
-        let fader = find(&ctx, &mut panel, "Panel size");
+        let fader = find(&ctx, &mut panel, "Size");
         assert!(press_down(&ctx, &mut panel, fader.center()).is_empty());
         let end = fader.right_center() - Vec2::new(2.0, 0.0);
         assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(end)]).is_empty(), "nothing while it's dragged");
         assert_eq!(frame(&ctx, &mut panel, vec![button(end, false)]), settings(&panel, |s| s.panel.dock_width_cm = 45.0));
         assert!(frame(&ctx, &mut panel, Vec::new()).is_empty());
 
-        let fader = find(&ctx, &mut panel, "Panel opacity");
+        let fader = find(&ctx, &mut panel, "Opacity");
         press_down(&ctx, &mut panel, fader.center());
         let start = fader.left_center() + Vec2::new(2.0, 0.0);
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start)]);
@@ -1121,8 +1134,8 @@ mod tests {
     #[test]
     fn scrolling_with_the_stick_doesnt_buzz() {
         let ctx = context();
-        let mut panel = on_page("Overlay");
-        let size = find(&ctx, &mut panel, "Panel size");
+        let mut panel = long_list();
+        let size = find(&ctx, &mut panel, "c1");
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(size.center())]);
         panel.take_buzz();
         let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, -20.0), modifiers: Default::default() };

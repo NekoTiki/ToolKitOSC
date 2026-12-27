@@ -186,11 +186,18 @@ pub fn line(ui: &mut Ui, cx: &mut Cx, label: &str, right: &str, on: bool) -> boo
 
 /// `items` side by side in two columns, in a row `height` tall.
 pub fn halves<T>(ui: &mut Ui, cx: &mut Cx, height: f32, items: &[T], mut card: impl FnMut(&mut Ui, &mut Cx, Rect, &T)) {
-    let rect = take(ui, ui.available_width(), height);
-    let width = (rect.width() - GAP) / 2.0;
-    for (i, item) in items.iter().enumerate() {
-        card(ui, cx, Rect::from_min_size(rect.min + Vec2::new(i as f32 * (width + GAP), 0.0), Vec2::new(width, height)), item);
+    for (item, rect) in items.iter().zip(columns::<2>(ui, height)) {
+        card(ui, cx, rect, item);
     }
+}
+
+pub fn split<const N: usize>(rect: Rect) -> [Rect; N] {
+    let width = (rect.width() - (N - 1) as f32 * GAP) / N as f32;
+    std::array::from_fn(|i| Rect::from_min_size(rect.min + Vec2::new(i as f32 * (width + GAP), 0.0), Vec2::new(width, rect.height())))
+}
+
+pub fn columns<const N: usize>(ui: &mut Ui, height: f32) -> [Rect; N] {
+    split(take(ui, ui.available_width(), height))
 }
 
 pub fn line_in(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, right: &str, on: bool) -> bool {
@@ -244,6 +251,24 @@ pub fn tab(ui: &mut Ui, cx: &mut Cx, label: &str, on: bool) -> bool {
     cx.clicked(rect)
 }
 
+pub fn tabs<const N: usize>(ui: &mut Ui, cx: &mut Cx, labels: &[&str; N], current: usize) -> Option<usize> {
+    let area = take(ui, ui.available_width(), HEADER_HEIGHT);
+    well(ui, cx.theme, area);
+    let mut picked = None;
+    for (i, (label, rect)) in labels.iter().zip(split::<N>(area)).enumerate() {
+        let on = i == current;
+        if on {
+            lit(ui, cx.theme, rect, TILE_ROUND, cx.theme.primary);
+        }
+        bold(ui, rect.center(), Align2::CENTER_CENTER, label, TEXT, if on { cx.theme.fg } else { cx.theme.muted }, rect.width() - 20.0);
+        cx.mark(label, rect);
+        if cx.clicked(rect) && !on {
+            picked = Some(i);
+        }
+    }
+    picked
+}
+
 pub fn icon_button(ui: &mut Ui, cx: &mut Cx, name: &str, symbol: &str, label: &str, max: f32) -> bool {
     let galley = egui::WidgetText::from(label).into_galley(ui, Some(egui::TextWrapMode::Truncate), max, FontId::proportional(14.0));
     let indent = if symbol.is_empty() { 16.0 } else { 38.0 };
@@ -256,8 +281,7 @@ pub fn icon_button(ui: &mut Ui, cx: &mut Cx, name: &str, symbol: &str, label: &s
     cx.clicked(rect)
 }
 
-pub fn switch(ui: &mut Ui, cx: &mut Cx, title: &str, sub: &str, on: bool) -> bool {
-    let rect = take(ui, ui.available_width(), ROW_HEIGHT);
+pub fn switch_in(ui: &mut Ui, cx: &mut Cx, rect: Rect, title: &str, sub: &str, on: bool) -> bool {
     let theme = cx.theme;
     row_in(ui, cx, rect, 14.0, title, sub, |ui, _| {
         let track = take(ui, 58.0, 32.0);
@@ -327,6 +351,11 @@ fn two_lines(ui: &Ui, theme: &Theme, rect: Rect, label: &str, hint: &str, color:
 
 pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::RangeInclusive<f32>, step: f32, show: impl Fn(f32) -> String) -> Option<f32> {
     let rect = take(ui, ui.available_width(), FADER_HEIGHT);
+    fader_in(ui, cx, rect, name, value, range, step, show)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn fader_in(ui: &Ui, cx: &mut Cx, rect: Rect, name: &str, value: f32, range: std::ops::RangeInclusive<f32>, step: f32, show: impl Fn(f32) -> String) -> Option<f32> {
     let (least, most) = (*range.start(), *range.end());
     let at = |level: f64| ((least + (most - least) * level as f32) / step).round() * step;
     let held = cx.held(ui, rect, false).filter(|_| !cx.scrolling()).map(|pos| track_level(rect, pos.x));
@@ -339,8 +368,8 @@ pub fn fader(ui: &mut Ui, cx: &mut Cx, name: &str, value: f32, range: std::ops::
     };
     let shown = held.map(at).or(picked).unwrap_or(value);
     well(ui, cx.theme, rect);
-    text(ui, rect.left_top() + Vec2::new(14.0, 10.0), Align2::LEFT_TOP, name, TEXT, cx.theme.fg, rect.width() - 120.0);
-    bold(ui, rect.right_top() + Vec2::new(-14.0, 10.0), Align2::RIGHT_TOP, &show(shown), TEXT, cx.theme.fg, 100.0);
+    let amount = bold(ui, rect.right_top() + Vec2::new(-14.0, 10.0), Align2::RIGHT_TOP, &show(shown), TEXT, cx.theme.fg, 100.0);
+    text(ui, rect.left_top() + Vec2::new(14.0, 10.0), Align2::LEFT_TOP, name, TEXT, cx.theme.fg, amount.left() - GAP - rect.left() - 14.0);
     track(ui, cx, rect, rect.bottom() - 22.0, f64::from((shown - least) / (most - least).max(f32::EPSILON)));
     cx.mark(name, rect);
     cx.pressable(rect);
