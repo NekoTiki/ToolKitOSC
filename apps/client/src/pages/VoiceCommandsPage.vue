@@ -472,7 +472,7 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
             v-if="!controls.length"
             icon="i-lucide-message-square"
             title="Nothing to say yet"
-            description="Your avatar's toggles show up here once they're on the Controls page and Voice commands is ready."
+            description="Your avatar's controls and presets show up here once they're on the Controls page and Voice commands is ready."
           />
           <template v-else>
             <FormSection
@@ -604,7 +604,7 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                       <span
                         v-else-if="control.phrases.length"
                         class="text-[13px] wrap-break-word text-muted"
-                      >“{{ control.phrases.join('”, “') }}”</span>
+                      >“{{ control.phrases.join('”, “') }}”<template v-if="control.kind === 'slider'">, 0 to 100 percent</template><template v-else-if="control.options.length">: {{ control.options.filter(Boolean).slice(0, 4).join(', ') }}{{ control.options.length > 4 ? '…' : '' }}</template></span>
                       <span
                         v-else
                         class="text-[13px] text-warning"

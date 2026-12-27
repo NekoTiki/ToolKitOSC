@@ -138,6 +138,7 @@ pub fn load_presets(app: AppHandle, avatar_id: String) -> Result<PresetStore, St
 #[tauri::command]
 pub fn save_presets(app: AppHandle, avatar_id: String, store: PresetStore) -> Result<(), String> {
     save(&app, &avatar_id, &store)?;
+    crate::voice_commands::controls_changed(&app);
     // A preset control is unavailable without its preset.
     crate::setup::refresh(&app);
     Ok(())

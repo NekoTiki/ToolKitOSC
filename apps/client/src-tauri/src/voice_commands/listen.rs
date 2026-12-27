@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::audio::{self, Microphone};
 use super::model::{Choice, Settings};
-use super::names::{self, guess, spoken, Clue, Guess, Spoken};
+use super::names::{self, guess, spoken, Clue, Guess, Kind, Spoken};
 use super::phrases::{Heard, Phrases, Token, MIN_CONFIDENCE, UNKNOWN};
 use super::run::{self, Avatar, Taken, Target};
 use super::vosk::{Model, Recognizer};
@@ -111,7 +111,7 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
     show(app, |view| view.unknown_wake_words = if settings.wake { unknown } else { Vec::new() });
 
     let asks = settings.undress.allow && settings.undress.ask;
-    let targets = crate::setup::with_groups(app, run::targets);
+    let targets = run::all_targets(app);
     let avatar_id = crate::setup::avatar_id(app).unwrap_or_default();
     let choices: Vec<Option<Choice>> = targets.iter().map(|target| settings.choice(&avatar_id, &target.control_id, &target.control.parameters).cloned()).collect();
     if let Some(before) = before {
@@ -140,11 +140,11 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
         .map(|((target, guess), choice)| {
             let choice = choice.clone().unwrap_or_default();
             if choice.ignored {
-                return (Spoken::default(), Vec::new());
+                return (Spoken::default().with_kind(&target.control, settings.language, &known), Vec::new());
             }
             let (own, unknown) = names::chosen(&choice.names, &target.control, settings.language, &known);
             let own = if own.exact.is_empty() { spoken(&target.control, guess, settings.language, &known) } else { own };
-            (own, unknown)
+            (own.with_kind(&target.control, settings.language, &known), unknown)
         })
         .unzip();
     let phrases = Phrases::new(&names, settings.language);
@@ -162,11 +162,13 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
         .enumerate()
         .map(|(at, (target, guess))| {
             let own = phrases.of(at);
-            let ask = ask(guess, choices[at].as_ref(), &own, &names[at]);
+            let ask = ask(guess, choices[at].as_ref(), &own, &names[at]).filter(|_| target.control.kind == Kind::Toggle);
             ControlView {
                 group_id: target.group_id.clone(),
                 control_id: target.control_id.clone(),
                 name: target.control.name.clone(),
+                kind: target.control.kind.label(),
+                options: names[at].options.iter().map(|option| option.first().cloned().unwrap_or_default()).collect(),
                 shared: names[at].exact.iter().chain(&names[at].general).next().filter(|_| ask == Some(Ask::Shared)).cloned(),
                 phrases: own.into_iter().map(str::to_owned).collect(),
                 category: guess.category,
@@ -326,7 +328,7 @@ mod tests {
     use super::*;
 
     fn asked(name: &str, group: &str, choice: Option<&Choice>, phrases: &[&str]) -> Option<Ask> {
-        let control = Control { name: name.into(), group: group.into(), toggle: true, ..Default::default() };
+        let control = Control { name: name.into(), group: group.into(), ..Default::default() };
         let guess = guess(&control);
         ask(&guess, choice, phrases, &spoken(&control, &guess, Language::English, &|word| word != "sfx"))
     }
