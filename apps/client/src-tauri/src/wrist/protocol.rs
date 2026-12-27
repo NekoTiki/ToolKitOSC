@@ -125,9 +125,9 @@ pub struct ToyRow {
 #[serde(rename_all = "kebab-case")]
 pub enum BatteryKind {
     Headset,
-    Toy,
     Controller,
-    Tracker
+    Tracker,
+    Toy
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

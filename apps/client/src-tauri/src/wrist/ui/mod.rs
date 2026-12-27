@@ -407,6 +407,12 @@ const TAB_GAP: f32 = 6.0;
 const STOP_GAP: f32 = 14.0;
 const STRIP_BATTERIES: usize = 4;
 
+fn strip_batteries(lowest_first: &[Battery]) -> Vec<&Battery> {
+    let mut shown: Vec<_> = lowest_first.iter().take(STRIP_BATTERIES).collect();
+    shown.sort_by_key(|battery| battery.kind as u8);
+    shown
+}
+
 fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     let theme = cx.theme;
     let inner = card.shrink(8.0);
@@ -419,7 +425,7 @@ fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
     widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
     let mut right = inner.right() - 4.0;
-    for battery in state.batteries.iter().take(STRIP_BATTERIES).rev() {
+    for battery in strip_batteries(&state.batteries).into_iter().rev() {
         let center = Pos2::new(right - 18.0, inner.center().y);
         widgets::arc(ui, cx, center, 16.0, 3.0, battery.level, widgets::battery_color(theme, battery));
         widgets::battery_icon(ui, center, battery, 18.0, theme.fg);
@@ -1093,6 +1099,17 @@ mod tests {
         assert_eq!(names(&panel), ["Left foot", "Waist"]);
         panel.set_batteries(Vec::new());
         assert!(names(&panel).is_empty());
+    }
+
+    #[test]
+    fn the_strip_shows_the_lowest_batteries_in_a_set_order() {
+        use crate::wrist::protocol::BatteryKind;
+        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level, charging: false, icon: None };
+        let mut panel = Panel::default();
+        panel.set_batteries(vec![battery("Headset", BatteryKind::Headset, 0.6), battery("Left", BatteryKind::Controller, 0.1), battery("Waist", BatteryKind::Tracker, 0.5), battery("Foot", BatteryKind::Tracker, 0.9)]);
+        panel.set_state(State { batteries: vec![battery("Lush", BatteryKind::Toy, 0.3)], ..Default::default() });
+        let names: Vec<_> = strip_batteries(&panel.state.batteries).iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["Headset", "Left", "Waist", "Lush"]);
     }
 
     #[test]
