@@ -177,6 +177,9 @@ pub struct HudSettings {
     pub catch_up: f32,
     /// Hidden while the wrist panel shows: it shows the same things.
     pub hide_with_panel: bool,
+    pub gaze: bool,
+    pub away_opacity: f32,
+    pub gaze_fix: Option<[f32; 2]>,
     /// What's on it.
     pub status: bool,
     pub viewers: bool,
@@ -203,6 +206,9 @@ impl Default for HudSettings {
             follow: Follow::Lazy,
             catch_up: 0.5,
             hide_with_panel: true,
+            gaze: false,
+            away_opacity: 0.25,
+            gaze_fix: None,
             status: true,
             viewers: true,
             last_action: true,

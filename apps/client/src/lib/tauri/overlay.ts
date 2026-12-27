@@ -43,6 +43,9 @@ export interface OverlayHud {
   // 0.1-1.
   catchUp: number
   hideWithPanel: boolean
+  gaze: boolean
+  awayOpacity: number
+  gazeFix: [number, number] | null
   status: boolean
   viewers: boolean
   lastAction: boolean
@@ -86,6 +89,7 @@ export const overlayApi = {
   onOverlaySettings: (callback: (settings: OverlaySettings) => void): Promise<UnlistenFn> => listen<OverlaySettings>('overlay-settings', (event) => callback(event.payload)),
   overlayTestToast: (): Promise<void> => invoke('overlay_test_toast'),
   overlayStatus: (): Promise<OverlayStatus> => invoke('overlay_status'),
+  overlayCalibrateEyes: (): Promise<void> => invoke('overlay_calibrate_eyes'),
   overlaySetWindows: (on: boolean): Promise<void> => invoke('overlay_set_windows', { on }),
   // Your theme colors, for the panel. Rust knows the profiles and viewer groups itself.
   overlaySetTheme: (theme: OverlayTheme | null): Promise<void> => invoke('overlay_set_theme', { theme }),

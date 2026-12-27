@@ -40,6 +40,7 @@ pub struct Panel {
     /// Newest first.
     activity: VecDeque<Entry>,
     recent: VecDeque<Instant>,
+    pub calibrations: u32,
     /// Control id -> what a press on its tile made it, and its parameters' values from before the
     /// press (see `pinned`).
     expected: HashMap<String, (TileKind, Vec<Option<OscMessage>>)>

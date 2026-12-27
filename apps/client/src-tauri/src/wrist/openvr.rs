@@ -1,12 +1,13 @@
 //! The OpenVR calls the wrist panel needs, from SteamVR's own `openvr_api.dll` loaded at runtime,
 //! the same way `crate::steamvr` does. The function tables mirror `openvr_capi.h` for
-//! `IVRSystem_026`, `IVROverlay_028` and `IVRInput_011`: only the members called here have real signatures, the
+//! `IVRSystem_026`, `IVROverlay_028` and `IVRInput_012` (or `011`, without eye tracking): only the members called here have real signatures, the
 //! rest are pointer-sized filler that keeps the offsets right (counted from the header, where each
 //! member's index is its line in the struct).
 use std::ffi::{c_char, c_void, CString};
 
 use libloading::{Library, Symbol};
 
+use super::gaze::Gaze;
 use super::protocol::{Battery, BatteryKind};
 
 const APP_TYPE_OVERLAY: i32 = 2; // EVRApplicationType_VRApplication_Overlay
@@ -20,6 +21,7 @@ pub const EVENT_QUIT: u32 = 700; // EVREventType_VREvent_Quit
 const BUZZ_SECONDS: f32 = 0.02;
 const BUZZ_HZ: f32 = 160.0;
 const BUZZ_AMPLITUDE: f32 = 0.2;
+const EYES_CLOSED: f32 = 0.3;
 const CLASS_HMD: i32 = 1;
 const CLASS_CONTROLLER: i32 = 2;
 const CLASS_TRACKER: i32 = 3;
@@ -84,6 +86,18 @@ struct ActiveActionSet {
     secondary: u64,
     padding: u32,
     priority: i32
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct EyeTrackingData {
+    active: bool,
+    valid: bool,
+    tracked: bool,
+    origin: [f32; 3],
+    target: [f32; 3],
+    openness: [f32; 2],
+    openness_valid: bool
 }
 
 /// `VREvent_t`: three 32-bit fields, then the data union, whose largest member is 6 × u64.
@@ -161,7 +175,9 @@ struct InputFnTable {
     get_digital_action_data: unsafe extern "system" fn(u64, *mut DigitalActionData, u32, u64) -> i32,
     get_analog_action_data: unsafe extern "system" fn(u64, *mut AnalogActionData, u32, u64) -> i32,
     get_pose_action_data_relative_to_now: unsafe extern "system" fn(u64, i32, f32, *mut PoseActionData, u32, u64) -> i32,
-    _b: [*const c_void; 15],
+    _b: [*const c_void; 4],
+    get_eye_tracking_data_relative_to_now: unsafe extern "system" fn(u64, i32, f32, *mut EyeTrackingData, u32) -> i32,
+    _c: [*const c_void; 10],
     trigger_haptic_vibration_action: unsafe extern "system" fn(u64, f32, f32, f32, f32, u64) -> i32
 }
 
@@ -180,6 +196,7 @@ pub struct OpenVr {
     system: &'static SystemFnTable,
     overlay: &'static OverlayFnTable,
     input: &'static InputFnTable,
+    reads_eyes: bool,
     resources: Option<&'static ResourcesFnTable>
 }
 
@@ -191,6 +208,7 @@ pub struct Actions {
     push: u64,
     pointer: u64,
     haptic: u64,
+    gaze: Option<u64>,
     /// `/user/hand/left` and `/user/hand/right`.
     hands: [u64; 2]
 }
@@ -211,9 +229,11 @@ impl OpenVr {
             }
             let system = interface::<SystemFnTable>(&lib, "IVRSystem_026")?;
             let overlay = interface::<OverlayFnTable>(&lib, "IVROverlay_028")?;
-            let input = interface::<InputFnTable>(&lib, "IVRInput_011")?;
+            let newer = interface::<InputFnTable>(&lib, "IVRInput_012");
+            let reads_eyes = newer.is_ok();
+            let input = newer.or_else(|_| interface::<InputFnTable>(&lib, "IVRInput_011"))?;
             let resources = interface::<ResourcesFnTable>(&lib, "IVRResources_001").ok();
-            Ok(Self { lib, system, overlay, input, resources })
+            Ok(Self { lib, system, overlay, input, reads_eyes, resources })
         }
     }
 
@@ -313,6 +333,7 @@ impl OpenVr {
                 push: handle(self.input.get_action_handle, "/actions/wrist/in/push")?,
                 pointer: handle(self.input.get_action_handle, "/actions/wrist/in/pointer")?,
                 haptic: handle(self.input.get_action_handle, "/actions/wrist/out/haptic")?,
+                gaze: self.reads_eyes.then(|| handle(self.input.get_action_handle, "/actions/wrist/in/gaze").ok()).flatten(),
                 hands: [
                     handle(self.input.get_input_source_handle, "/user/hand/left")?,
                     handle(self.input.get_input_source_handle, "/user/hand/right")?
@@ -361,6 +382,19 @@ impl OpenVr {
         let size = std::mem::size_of::<PoseActionData>() as u32;
         let error = unsafe { (self.input.get_pose_action_data_relative_to_now)(actions.pointer, ORIGIN_STANDING, 0.0, &mut data, size, hand) };
         (error == 0 && data.active && data.pose.valid).then_some(data.pose.device_to_absolute)
+    }
+
+    pub fn eye_tracked_headset(&self) -> Option<String> {
+        self.reads_eyes.then(|| self.text(HMD, PROP_CONTROLLER_TYPE))
+    }
+
+    pub fn gaze(&self, actions: &Actions, head: &Matrix34) -> Option<Gaze> {
+        let mut data = EyeTrackingData::default();
+        let size = std::mem::size_of::<EyeTrackingData>() as u32;
+        let error = unsafe { (self.input.get_eye_tracking_data_relative_to_now)(actions.gaze?, ORIGIN_STANDING, 0.0, &mut data, size) };
+        let closed = data.openness_valid && data.openness.iter().all(|open| *open < EYES_CLOSED);
+        let ahead = data.origin != data.target;
+        (error == 0 && data.active && data.valid && data.tracked && !closed && ahead).then(|| Gaze::new(head, data.origin, data.target))
     }
 
     pub fn buzz(&self, actions: &Actions, left: bool) {
@@ -527,6 +561,8 @@ mod tests {
         assert_eq!(std::mem::size_of::<TrackedDevicePose>(), 80);
         assert_eq!(std::mem::offset_of!(InputFnTable, get_analog_action_data), 6 * ptr);
         assert_eq!(std::mem::offset_of!(InputFnTable, get_pose_action_data_relative_to_now), 7 * ptr);
+        assert_eq!(std::mem::offset_of!(InputFnTable, get_eye_tracking_data_relative_to_now), 12 * ptr);
+        assert_eq!(std::mem::size_of::<EyeTrackingData>(), 40);
         assert_eq!(std::mem::offset_of!(InputFnTable, trigger_haptic_vibration_action), 23 * ptr);
         assert_eq!(std::mem::size_of::<DigitalActionData>(), 24);
         assert_eq!(std::mem::size_of::<AnalogActionData>(), 48);

@@ -20,6 +20,7 @@ pub fn overlay_save(app: AppHandle, mut settings: OverlaySettings) -> Result<(),
         if settings.panel.hand != current.panel.hand {
             settings.panel.wrist_at = None;
         }
+        settings.hud.gaze_fix = current.hud.gaze_fix;
         let changed = *current != settings;
         *current = settings;
         ((), changed)
@@ -54,6 +55,12 @@ pub fn overlay_status(app: AppHandle) -> OverlayStatus {
 pub fn overlay_set_windows(app: AppHandle, on: bool) -> Result<(), String> {
     crate::addons::require(&app, "overlay")?;
     super::panel::set_windows(&app, on)
+}
+
+#[tauri::command]
+pub async fn overlay_calibrate_eyes(app: AppHandle) -> Result<(), String> {
+    crate::addons::require(&app, "overlay")?;
+    super::calibrate(&app).await
 }
 
 /// Sends a toast right away, to check it shows up in the headset.

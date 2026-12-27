@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::state::AppState;
 use crate::types::{OscArg, OscMessage};
@@ -23,6 +23,8 @@ use notify::{Kind, Toast};
 
 /// Shows or hides the HUD, from the avatar's menu.
 const HUD_PARAMETER: &str = "/avatar/parameters/TKOSC/Hud";
+
+const CALIBRATION_MOST: Duration = Duration::from_secs(75);
 
 /// How often it looks for XSOverlay, OVR Toolkit and SteamVR.
 const SCAN_EVERY: Duration = Duration::from_secs(3);
@@ -38,7 +40,8 @@ pub struct Overlay {
     found: Mutex<Option<Target>>,
     /// The last Stop everything state. The first one is restored at launch, not a change.
     paused: Mutex<Option<bool>>,
-    panel: Mutex<panel::Panel>
+    panel: Mutex<panel::Panel>,
+    calibrating: Mutex<Option<oneshot::Sender<Result<(), String>>>>
 }
 
 pub use notify::capitalize;
@@ -233,7 +236,7 @@ pub fn set_settings(app: &AppHandle, panel: &model::PanelSettings, hud: &model::
             wrist_at,
             ..panel.clone()
         };
-        settings.hud = hud.clone();
+        settings.hud = model::HudSettings { gaze_fix: settings.hud.gaze_fix, ..hud.clone() };
         settings.hud.complete();
         settings.notify = notify.clone();
         let changed = (&settings.panel, &settings.hud, &settings.notify) != (&before.0, &before.1, &before.2);
@@ -251,6 +254,42 @@ pub fn set_place(app: &AppHandle, at: Option<[[f32; 4]; 3]>, wrist_at: Option<[[
         settings.panel.wrist_at = wrist_at;
         ((), changed)
     });
+}
+
+pub async fn calibrate(app: &AppHandle) -> Result<(), String> {
+    let (done, result) = oneshot::channel();
+    {
+        let mut panel = overlay(app).panel.lock().unwrap();
+        if !panel.running() || panel::in_windows(app) {
+            return Err("The HUD has to be showing in your headset first. Start SteamVR, then try again.".into());
+        }
+        panel.calibrations = panel.calibrations.wrapping_add(1);
+        *overlay(app).calibrating.lock().unwrap() = Some(done);
+    }
+    panel::refresh(app);
+    match tokio::time::timeout(CALIBRATION_MOST, result).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err("It was started again.".into()),
+        Err(_) => Err("The headset didn't answer. Try again.".into())
+    }
+}
+
+fn calibrated(app: &AppHandle, fix: Option<[f32; 2]>, seen: bool) {
+    let result = match (fix, seen) {
+        (Some(fix), _) => {
+            store::with(app, |settings| {
+                settings.hud.gaze_fix = Some(fix);
+                ((), true)
+            });
+            settings_changed(app);
+            Ok(())
+        }
+        (None, true) => Err("Your eyes didn't settle on enough rings. Try again, and move only your eyes.".into()),
+        (None, false) => Err("No eye tracking came from your headset. It has to support it and share it with other apps on this PC, in SteamVR's settings.".into())
+    };
+    if let Some(done) = overlay(app).calibrating.lock().unwrap().take() {
+        let _ = done.send(result);
+    }
 }
 
 /// The settings changed: the panel gets them, and may start again after crashing.
