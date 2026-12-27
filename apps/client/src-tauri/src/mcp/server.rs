@@ -161,6 +161,7 @@ const AVATAR: &str = "tkosc://avatar/current";
 const ACTIVITY: &str = "tkosc://activity/live";
 const AUTOMATION_DOCS: &str = "tkosc://docs/automations";
 const CONTROL_DOCS: &str = "tkosc://docs/control-types";
+const CONTROL_SCHEMA: &str = "tkosc://docs/control-types/schema";
 
 fn resource_tool(uri: &str) -> Option<&'static str> {
     match uri {
@@ -236,7 +237,8 @@ impl ServerHandler for Session {
             resource(AVATAR, "Current avatar", "The avatar you're wearing, its parameters and their last values"),
             resource(ACTIVITY, "Activity", "The last 50 things viewers and assistants did"),
             resource(AUTOMATION_DOCS, "Automation shapes", "JSON Schema of what save_automation takes: every kind of when, only if and then"),
-            resource(CONTROL_DOCS, "Control shapes", "JSON Schema of every control type, for create_controls")
+            resource(CONTROL_DOCS, "Control types", "Which control type fits which parameter, with an example of each, for create_controls").with_mime_type("text/markdown"),
+            resource(CONTROL_SCHEMA, "Control schema", "The full JSON Schema of every control type. Long: Control types is enough for most controls")
         ];
         resources.retain(|resource| resource_tool(&resource.uri).is_none_or(|tool| self.runs_freely(tool)));
         Ok(ListResourcesResult::with_all_items(resources))
@@ -251,10 +253,12 @@ impl ServerHandler for Session {
             ACTIVITY => self.ask_webview("get_activity", serde_json::json!({ "limit": 50 })).await.map(|value| value.to_string()),
             AUTOMATION_DOCS => Ok(super::tools::automation_docs()),
             CONTROL_DOCS => Ok(super::tools::CONTROL_TYPES_DOCS.to_owned()),
+            CONTROL_SCHEMA => Ok(super::tools::CONTROL_TYPES_SCHEMA.to_owned()),
             _ => return Err(ErrorData::resource_not_found(format!("No resource {}", request.uri), None))
         };
         let text = text.map_err(|err| ErrorData::internal_error(err, None))?;
-        Ok(ReadResourceResult::new(vec![ResourceContents::text(text, request.uri).with_mime_type("application/json")]).into())
+        let mime_type = if request.uri == CONTROL_DOCS { "text/markdown" } else { "application/json" };
+        Ok(ReadResourceResult::new(vec![ResourceContents::text(text, request.uri).with_mime_type(mime_type)]).into())
     }
 }
 

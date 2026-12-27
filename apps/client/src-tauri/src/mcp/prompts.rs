@@ -17,8 +17,8 @@ const TEMPLATES: &[Template] = &[
         description: "Make controls for the avatar you're wearing",
         argument: Some(("wishes", "Anything to group, skip or name a certain way")),
         text: "Set up ToolKitOSC controls for the avatar I'm wearing. Read get_avatar, list_controls and tkosc://docs/control-types. \
-Skip parameters that are internal to the avatar (VRCFury, PhysBone states, contacts, anything a control already drives). \
-Propose named groups, with an icon for each control, and ask me before you call create_controls once with every group. \
+get_avatar already leaves out most internal parameters: don't ask for raw unless my wishes need one of those, and skip any others that aren't a setting (contacts, states) and anything a control already drives. \
+Propose named groups, with an icon for each control (search_icons), and ask me before you call create_controls once with every group. \
 Use each parameter's address, not its name. Then ask me to try the drafts and tell you what to change. Once I say they're fine, ask whether \
 viewers may use them now, and call keep_drafts for those groups, with show only if I said yes. My wishes: {}"
     },
@@ -26,7 +26,7 @@ viewers may use them now, and call keep_drafts for those groups, with show only 
         name: "new-automation",
         description: "Turn a sentence into an automation",
         argument: Some(("idea", "When … then …, in your words")),
-        text: "Make a ToolKitOSC automation for this: {}. Read tkosc://docs/automations, and get_avatar or list_controls for the \
+        text: "Make a ToolKitOSC automation for this: {}. Read tkosc://docs/automations, and get_avatar (raw for contacts, PhysBones and VRChat's own) or list_controls for the \
 parameters and controls it needs. Save it with save_automation, run test_automation once, tell me what it did, and leave it turned off for me to check."
     },
     Template {
@@ -41,7 +41,7 @@ the most active viewers, the busiest controls, and anything unusual. Viewer name
         description: "Walk through why a control or an action didn't do anything",
         argument: Some(("what", "The control, or what happened and when")),
         text: "Find out why this didn't work in ToolKitOSC: {}. Check the control (get_control) against the avatar's parameters \
-and their last values (get_avatar), the active profile's locks and limits (list_profiles), Stop everything (get_status), and Activity (get_activity)."
+and their last values (get_avatar with raw), the active profile's locks and limits (list_profiles), Stop everything (get_status), and Activity (get_activity)."
     }
 ];
 
