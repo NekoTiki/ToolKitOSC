@@ -1,45 +1,27 @@
+use std::ops::RangeInclusive;
+
 use egui::{Rect, Ui, Vec2};
 
 use super::Page;
 use crate::overlay::model::{Follow, Hand, HudCard, HudSettings, NotifySettings, PanelSettings, Spot, Target, PANEL_OPACITY, PANEL_WIDTH_CM};
 use crate::wrist::protocol::{State, ToApp};
-use crate::wrist::ui::theme::{icon, FADER_HEIGHT, GAP, LINE_HEIGHT, ROW_HEIGHT};
-use crate::wrist::ui::widgets::{self, Scroll};
+use crate::wrist::ui::theme::{icon, FADER_HEIGHT, GAP, LINE_HEIGHT, LIST_GAP, ROW_HEIGHT};
+use crate::wrist::ui::widgets;
 use crate::wrist::ui::{Cx, Place};
 
-const SECTION: f32 = 30.0;
+const TABS: [&str; 4] = ["Wrist", "HUD", "Cards", "Toasts"];
 
 #[derive(Default)]
 pub struct Overlay {
-    scroll: Scroll,
+    tab: usize,
     placing: Option<HudCard>
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Settings {
     panel: PanelSettings,
     hud: HudSettings,
     notify: NotifySettings
-}
-
-enum Row {
-    Section(&'static str),
-    Switch(&'static str, &'static str, bool, Settings),
-    Fader(&'static str, f32, std::ops::RangeInclusive<f32>, f32, fn(f32) -> String, fn(&mut Settings, f32)),
-    Pick([(&'static str, bool, Settings); 2]),
-    Card(HudCard, String),
-    TestToast
-}
-
-impl Row {
-    fn height(&self) -> f32 {
-        match self {
-            Row::Section(_) => SECTION,
-            Row::Switch(..) | Row::Card(..) => ROW_HEIGHT,
-            Row::Fader(..) => FADER_HEIGHT,
-            Row::Pick(_) | Row::TestToast => LINE_HEIGHT
-        }
-    }
 }
 
 fn with(current: &Settings, edit: impl FnOnce(&mut Settings)) -> Settings {
@@ -48,13 +30,21 @@ fn with(current: &Settings, edit: impl FnOnce(&mut Settings)) -> Settings {
     settings
 }
 
-fn switch(current: &Settings, title: &'static str, sub: &'static str, field: impl Fn(&mut Settings) -> &mut bool) -> Row {
-    let on = *field(&mut current.clone());
-    Row::Switch(title, sub, on, with(current, |s| *field(s) = !on))
+fn switch(ui: &mut Ui, cx: &mut Cx, rect: Rect, title: &str, sub: &str, on: &mut bool) {
+    *on ^= widgets::switch_in(ui, cx, rect, title, sub, *on);
 }
 
-fn pick<T: PartialEq + Copy>(current: &Settings, now: T, [(a, a_label), (b, b_label)]: [(T, &'static str); 2], set: impl Fn(&mut Settings, T)) -> Row {
-    Row::Pick([(a_label, now == a, with(current, |s| set(s, a))), (b_label, now == b, with(current, |s| set(s, b)))])
+fn pick<T: PartialEq>(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, now: &mut T, option: T) {
+    if widgets::action(ui, cx, rect, label, "", *now == option, true) {
+        *now = option;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fader(ui: &Ui, cx: &mut Cx, rect: Rect, name: &str, value: &mut f32, range: RangeInclusive<f32>, step: f32, show: fn(f32) -> String) {
+    if let Some(picked) = widgets::fader_in(ui, cx, rect, name, *value, range, step, show) {
+        *value = picked;
+    }
 }
 
 fn card_name(card: HudCard) -> (&'static str, &'static str) {
@@ -87,59 +77,106 @@ fn percent(share: f32) -> String {
     format!("{:.0} %", share * 100.0)
 }
 
-fn rows(c: &Settings) -> Vec<Row> {
-    let mut rows = vec![
-        Row::Section("Wrist panel"),
-        pick(c, c.panel.hand, [(Hand::Left, "Left wrist"), (Hand::Right, "Right wrist")], |s, hand| s.panel.hand = hand),
-        Row::Fader("Panel size", c.panel.dock_width_cm, PANEL_WIDTH_CM, 1.0, |cm| format!("{cm:.0} cm"), |s, cm| s.panel.dock_width_cm = cm),
-        Row::Fader("Panel opacity", c.panel.opacity, PANEL_OPACITY, 0.05, percent, |s, share| s.panel.opacity = share),
-        Row::Fader("Show when looking within", c.panel.show_within_deg, 15.0..=60.0, 5.0, |deg| format!("{deg:.0}°"), |s, deg| s.panel.show_within_deg = deg),
-        switch(c, "Controller and tracker batteries", "Shown with your toys' batteries", |s| &mut s.panel.vr_batteries),
-        switch(c, "Move the panel", "Point at it and hold grip. Off keeps it where it is", |s| &mut s.panel.movable),
-        Row::Section("HUD"),
-        switch(c, "HUD", "Small cards at the edges of your view", |s| &mut s.hud.enabled),
-    ];
-    if c.hud.enabled {
-        rows.extend([
-            Row::Fader("Away from the edges", c.hud.inset_deg, 0.0..=25.0, 1.0, |deg| format!("{deg:.0}°"), |s, deg| s.hud.inset_deg = deg),
-            Row::Fader("HUD size", c.hud.size, 0.5..=2.0, 0.1, percent, |s, size| s.hud.size = size),
-            Row::Fader("HUD opacity", c.hud.opacity, 0.3..=1.0, 0.05, percent, |s, share| s.hud.opacity = share),
-            Row::Fader("Distance", c.hud.distance, 0.5..=3.0, 0.25, |m| format!("{m:.2} m"), |s, m| s.hud.distance = m),
-            pick(c, c.hud.follow, [(Follow::Lazy, "Lazy"), (Follow::Glued, "Glued")], |s, follow| s.hud.follow = follow),
-        ]);
-        if c.hud.follow == Follow::Lazy {
-            rows.push(Row::Fader("How fast it catches up", c.hud.catch_up, 0.1..=1.0, 0.1, percent, |s, share| s.hud.catch_up = share));
+fn degrees(deg: f32) -> String {
+    format!("{deg:.0}°")
+}
+
+fn wrist(ui: &mut Ui, cx: &mut Cx, panel: &mut PanelSettings) {
+    let [hands, look] = widgets::columns(ui, FADER_HEIGHT);
+    let [left, right] = widgets::split(hands);
+    pick(ui, cx, left, "Left wrist", &mut panel.hand, Hand::Left);
+    pick(ui, cx, right, "Right wrist", &mut panel.hand, Hand::Right);
+    fader(ui, cx, look, "Show when looking within", &mut panel.show_within_deg, 15.0..=60.0, 5.0, degrees);
+    let [size, opacity] = widgets::columns(ui, FADER_HEIGHT);
+    fader(ui, cx, size, "Size", &mut panel.dock_width_cm, PANEL_WIDTH_CM, 1.0, |cm| format!("{cm:.0} cm"));
+    fader(ui, cx, opacity, "Opacity", &mut panel.opacity, PANEL_OPACITY, 0.05, percent);
+    let [batteries, movable] = widgets::columns(ui, ROW_HEIGHT);
+    switch(ui, cx, batteries, "Batteries", "Controllers and trackers", &mut panel.vr_batteries);
+    switch(ui, cx, movable, "Move the panel", "Point at it, hold grip", &mut panel.movable);
+    if !panel.movable && !cx.floating {
+        return;
+    }
+    let [here, back] = widgets::columns(ui, LINE_HEIGHT);
+    if widgets::action(ui, cx, here, "Bring it here", "", false, panel.movable) {
+        cx.place = Some(Place::Here);
+    }
+    if widgets::action(ui, cx, back, if cx.floating { "Back to wrist" } else { "Reset on wrist" }, "", false, true) {
+        cx.place = Some(Place::Wrist);
+    }
+}
+
+fn hud_switch(ui: &mut Ui, cx: &mut Cx, rect: Rect, hud: &mut HudSettings) {
+    switch(ui, cx, rect, "Show the HUD", "Cards around your view", &mut hud.enabled);
+}
+
+fn hud(ui: &mut Ui, cx: &mut Cx, hud: &mut HudSettings) {
+    ui.spacing_mut().item_spacing.y = LIST_GAP;
+    let [enabled, hide] = widgets::columns(ui, ROW_HEIGHT);
+    hud_switch(ui, cx, enabled, hud);
+    if !hud.enabled {
+        return;
+    }
+    switch(ui, cx, hide, "Hide with the panel", "While it shows on your wrist", &mut hud.hide_with_panel);
+    let [size, opacity] = widgets::columns(ui, FADER_HEIGHT);
+    fader(ui, cx, size, "Size", &mut hud.size, 0.5..=2.0, 0.1, percent);
+    fader(ui, cx, opacity, "Opacity", &mut hud.opacity, 0.3..=1.0, 0.05, percent);
+    let [inset, distance] = widgets::columns(ui, FADER_HEIGHT);
+    fader(ui, cx, inset, "Away from the edges", &mut hud.inset_deg, 0.0..=25.0, 1.0, degrees);
+    fader(ui, cx, distance, "Distance", &mut hud.distance, 0.5..=3.0, 0.25, |m| format!("{m:.2} m"));
+    let [follow, catch_up] = widgets::columns(ui, FADER_HEIGHT);
+    let [lazy, glued] = widgets::split(follow);
+    pick(ui, cx, lazy, "Lazy", &mut hud.follow, Follow::Lazy);
+    pick(ui, cx, glued, "Glued", &mut hud.follow, Follow::Glued);
+    if hud.follow == Follow::Lazy {
+        fader(ui, cx, catch_up, "How fast it catches up", &mut hud.catch_up, 0.1..=1.0, 0.1, percent);
+    }
+}
+
+fn cards(ui: &mut Ui, cx: &mut Cx, hud: &mut HudSettings) -> Option<HudCard> {
+    if !hud.enabled {
+        let [enabled] = widgets::columns(ui, ROW_HEIGHT);
+        hud_switch(ui, cx, enabled, hud);
+        return None;
+    }
+    let height = (ui.available_height() - 2.0 * GAP) / 3.0;
+    let mut opened = None;
+    for row in HudCard::ALL.chunks(3) {
+        for (card, rect) in row.iter().zip(widgets::columns::<3>(ui, height)) {
+            if widgets::action(ui, cx, rect, card_name(*card).0, &card_place(hud, *card), hud.is_on(*card), true) {
+                opened = Some(*card);
+            }
         }
-        rows.extend([
-            switch(c, "Hide while the wrist panel shows", "The panel shows the same things", |s| &mut s.hud.hide_with_panel),
-            Row::Section("HUD cards: tap one to move, hide or show it"),
-        ]);
-        rows.extend(HudCard::ALL.map(|card| Row::Card(card, card_place(&c.hud, card))));
     }
-    let to = |s: &mut Settings, to| s.notify.to = to;
-    rows.extend([
-        Row::Section("Toasts"),
-        pick(c, c.notify.to, [(Target::Auto, "Auto"), (Target::Xsoverlay, "XSOverlay")], to),
-        pick(c, c.notify.to, [(Target::Ovrtoolkit, "OVR Toolkit"), (Target::Off, "Off")], to),
-    ]);
-    if c.notify.to != Target::Off {
-        rows.extend([
-            switch(c, "Shocks and OWO", "\"Sam fired Shocker · 40 % · 1.0 s\"", |s| &mut s.notify.shocks),
-            switch(c, "Toys", "\"Sam set Lush to 80 %\"", |s| &mut s.notify.toys),
-            switch(c, "Other controls", "\"Alex turned on Ears\"", |s| &mut s.notify.controls),
-            switch(c, "Viewers joining", "\"Mika joined · 4 watching\"", |s| &mut s.notify.viewers),
-            switch(c, "Stop everything", "\"Everything stopped\" and \"Controls resumed\"", |s| &mut s.notify.stop),
-            switch(c, "Automations", "\"Automation Headpat ran\"", |s| &mut s.notify.automations),
-            Row::TestToast,
-        ]);
+    opened
+}
+
+fn toasts(ui: &mut Ui, cx: &mut Cx, notify: &mut NotifySettings) {
+    let targets = [("Auto", Target::Auto), ("XSOverlay", Target::Xsoverlay), ("OVR Toolkit", Target::Ovrtoolkit), ("Off", Target::Off)];
+    for ((label, target), rect) in targets.into_iter().zip(widgets::columns::<4>(ui, LINE_HEIGHT)) {
+        pick(ui, cx, rect, label, &mut notify.to, target);
     }
-    rows
+    if notify.to == Target::Off {
+        return;
+    }
+    let [shocks, toys] = widgets::columns(ui, ROW_HEIGHT);
+    switch(ui, cx, shocks, "Shocks and OWO", "\"Sam fired Shocker\"", &mut notify.shocks);
+    switch(ui, cx, toys, "Toys", "\"Sam set Lush to 80 %\"", &mut notify.toys);
+    let [controls, viewers] = widgets::columns(ui, ROW_HEIGHT);
+    switch(ui, cx, controls, "Other controls", "\"Alex turned on Ears\"", &mut notify.controls);
+    switch(ui, cx, viewers, "Viewers joining", "\"Mika joined\"", &mut notify.viewers);
+    let [stop, automations] = widgets::columns(ui, ROW_HEIGHT);
+    switch(ui, cx, stop, "Stop everything", "\"Everything stopped\"", &mut notify.stop);
+    switch(ui, cx, automations, "Automations", "\"Headpat ran\"", &mut notify.automations);
+    let [test] = widgets::columns(ui, LINE_HEIGHT);
+    if widgets::action(ui, cx, test, "Send a test toast", "", false, true) {
+        cx.actions.push(ToApp::TestToast);
+    }
 }
 
 impl Overlay {
     fn place(&mut self, ui: &mut Ui, cx: &mut Cx, current: &Settings, card: HudCard) -> Option<Settings> {
         let hud = &current.hud;
-        if widgets::back_header(ui, cx, card_name(card).0, &card_place(hud, card)) {
+        if widgets::back_header(ui, cx, card_name(card).0, card_name(card).1) {
             self.placing = None;
             return None;
         }
@@ -206,52 +243,23 @@ impl Page for Overlay {
             }
             return;
         }
-        widgets::header(ui, cx, "Overlay", "", |ui, cx| {
-            if state.panel.movable && widgets::icon_button(ui, cx, "Bring it here", "", "Bring it here", 160.0) {
-                cx.place = Some(Place::Here);
+        if let Some(tab) = widgets::tabs(ui, cx, &TABS, self.tab) {
+            self.tab = tab;
+            cx.again = true;
+            return;
+        }
+        let mut next = current.clone();
+        match self.tab {
+            0 => wrist(ui, cx, &mut next.panel),
+            1 => hud(ui, cx, &mut next.hud),
+            2 => {
+                self.placing = cards(ui, cx, &mut next.hud);
+                cx.again |= self.placing.is_some();
             }
-            let back = if cx.floating { "Back to wrist" } else { "Reset on wrist" };
-            if (state.panel.movable || cx.floating) && widgets::icon_button(ui, cx, back, "", back, 160.0) {
-                cx.place = Some(Place::Wrist);
-            }
-        });
-        let rows = rows(&current);
-        let mut changed: Option<Settings> = None;
-        let mut placing = None;
-        widgets::scroll_list(ui, cx, &mut self.scroll, &rows, Row::height, "", |ui, cx, row| match row {
-            Row::Section(title) => widgets::section(ui, cx, title, SECTION),
-            Row::Switch(title, sub, on, toggled) => {
-                if widgets::switch(ui, cx, title, sub, *on) {
-                    changed = Some(toggled.clone());
-                }
-            }
-            Row::Fader(name, value, range, step, show, set) => {
-                if let Some(value) = widgets::fader(ui, cx, name, *value, range.clone(), *step, show) {
-                    changed = Some(with(&current, |s| set(s, value)));
-                }
-            }
-            Row::Pick(options) => widgets::halves(ui, cx, LINE_HEIGHT, options, |ui, cx, rect, (label, on, picked)| {
-                if widgets::line_in(ui, cx, rect, label, "", *on) {
-                    changed = Some(picked.clone());
-                }
-            }),
-            Row::Card(card, place) => {
-                let (name, sub) = card_name(*card);
-                let rect = widgets::take(ui, ui.available_width(), ROW_HEIGHT);
-                widgets::row_in(ui, cx, rect, 14.0, name, sub, |ui, cx| widgets::note(ui, cx, place));
-                cx.mark(name, rect);
-                if cx.clicked(rect) {
-                    placing = Some(*card);
-                }
-            }
-            Row::TestToast => {
-                if widgets::line(ui, cx, "Send a test toast", "", false) {
-                    cx.actions.push(ToApp::TestToast);
-                }
-            }
-        });
-        self.placing = placing;
-        if let Some(Settings { panel, hud, notify }) = changed {
+            _ => toasts(ui, cx, &mut next.notify)
+        }
+        if next != current {
+            let Settings { panel, hud, notify } = next;
             cx.actions.push(ToApp::Settings { panel, hud, notify });
         }
     }
