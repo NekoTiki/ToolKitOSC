@@ -105,14 +105,14 @@ const PARAMETERS = [
 ]
 
 const search = ref('')
-const opened = ref(new Set<string>())
+const closed = ref(new Set<string>())
 const groups = computed(() => groupByCategory(controls.value, search.value))
 const toggleGroup = (category: string): void => {
-  const next = new Set(opened.value)
+  const next = new Set(closed.value)
   if (!next.delete(category)) next.add(category)
-  opened.value = next
+  closed.value = next
 }
-const isOpen = (category: string): boolean => !!search.value.trim() || opened.value.has(category)
+const isOpen = (category: string): boolean => !!search.value.trim() || !closed.value.has(category)
 
 const tries = computed(() => examples(controls.value, settings.value?.language ?? 'english'))
 </script>
@@ -156,38 +156,38 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
 
     <div
       v-else
-      class="grid max-w-5xl gap-3.5"
+      class="@container"
     >
-      <SegmentedControl
-        v-model="tab"
-        class="w-full *:flex-1"
-        :items="TABS"
-        accent
-        aria-label="Voice commands sections"
-      />
+      <div class="grid gap-3.5">
+        <SegmentedControl
+          v-model="tab"
+          class="w-full *:flex-1 @5xl:max-w-2xl"
+          :items="TABS"
+          accent
+          aria-label="Voice commands sections"
+        />
 
-      <UAlert
-        v-if="state.error"
-        color="warning"
-        variant="subtle"
-        icon="i-lucide-triangle-alert"
-        :title="state.error"
-        description="It keeps trying by itself."
-      />
-      <UAlert
-        v-if="!settings.wake && !settings.talk"
-        color="warning"
-        variant="subtle"
-        icon="i-lucide-triangle-alert"
-        title="Nothing can start a command"
-        description="Turn on the wake word or push to talk."
-      />
+        <UAlert
+          v-if="state.error"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :title="state.error"
+          description="It keeps trying by itself."
+        />
+        <UAlert
+          v-if="!settings.wake && !settings.talk"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          title="Nothing can start a command"
+          description="Turn on the wake word or push to talk."
+        />
 
-      <div
-        v-if="tab === 'listening'"
-        class="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-start gap-3.5 max-lg:grid-cols-1"
-      >
-        <div class="grid min-w-0 gap-3.5">
+        <div
+          v-if="tab === 'listening'"
+          class="grid grid-cols-1 items-start gap-3.5 @3xl:grid-cols-2 @7xl:grid-cols-3"
+        >
           <FormSection title="Right now">
             <div class="flex items-center gap-4">
               <span
@@ -257,275 +257,280 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
             </div>
           </FormSection>
 
-          <FormSection
-            title="Microphone and language"
-            description="Everything is understood on this PC. Your voice is never sent or saved."
-          >
-            <template #actions>
-              <UButton
-                icon="i-lucide-refresh-cw"
-                color="neutral"
-                variant="ghost"
-                aria-label="Look for microphones again"
-                :loading="loadingMicrophones"
-                @click="loadMicrophones"
-              />
-            </template>
-            <label class="grid gap-1.5">
-              <span class="text-[13px] text-toned">Microphone</span>
-              <USelect
-                :model-value="settings.mic ?? DEFAULT_MIC"
-                :items="microphoneItems"
-                size="lg"
-                class="w-full"
-                @update:model-value="save({ mic: !$event || $event === DEFAULT_MIC ? null : $event })"
-              />
-              <small class="text-xs text-muted">Use your real mic, not the cable Voice effects plays into.</small>
-            </label>
-            <div class="grid gap-1.5">
-              <span class="text-[13px] text-toned">I speak</span>
-              <SegmentedControl
-                :model-value="settings.language"
-                class="w-full *:flex-1"
-                :items="LANGUAGES"
-                aria-label="Language"
-                @update:model-value="save({ language: $event })"
-              />
-              <small class="text-xs text-muted">A language downloads about 40 MB the first time, then works offline.</small>
-            </div>
-          </FormSection>
-        </div>
-
-        <div class="grid min-w-0 gap-3.5">
-          <FormSection
-            title="Wake word"
-            description="Say it first, then the command, in one breath."
-          >
-            <template #actions>
-              <USwitch
-                :model-value="settings.wake"
-                size="xl"
-                aria-label="Wake word"
-                @update:model-value="save({ wake: $event })"
-              />
-            </template>
-            <template v-if="settings.wake">
-              <div class="flex flex-wrap gap-2">
-                <UButton
-                  v-for="word in WAKE_WORDS"
-                  :key="word"
-                  size="lg"
-                  class="min-h-11"
-                  :color="!ownWord && settings.wakeWord === word ? 'primary' : 'neutral'"
-                  :variant="!ownWord && settings.wakeWord === word ? 'solid' : 'subtle'"
-                  :aria-pressed="!ownWord && settings.wakeWord === word"
-                  @click="pickWakeWord(word)"
-                >
-                  {{ word }}
-                </UButton>
-                <UButton
-                  size="lg"
-                  class="min-h-11"
-                  :color="ownWord ? 'primary' : 'neutral'"
-                  :variant="ownWord ? 'solid' : 'subtle'"
-                  :aria-pressed="ownWord"
-                  @click="writingOwn = true"
-                >
-                  My own…
-                </UButton>
-              </div>
-              <label
-                v-if="ownWord"
-                class="grid gap-1.5"
-              >
-                <span class="text-[13px] text-toned">Your wake word</span>
-                <UInput
-                  :default-value="WAKE_WORDS.includes(settings.wakeWord) ? '' : settings.wakeWord"
-                  size="lg"
-                  maxlength="40"
-                  placeholder="hey kitty"
-                  class="w-full"
-                  @change="saveOwnWord"
-                />
-                <small class="text-xs text-muted">Two or three real words work best. Press Enter to save.</small>
-              </label>
-              <p
-                v-if="state.unknownWakeWords.length"
-                class="text-[13px] text-warning"
-              >
-                “{{ state.unknownWakeWords.join('”, “') }}” can't be recognized in this language, so the wake word doesn't work. Pick another one.
-              </p>
-              <p
-                v-else-if="settings.wakeWord === 'claude'"
-                class="text-[13px] text-warning"
-              >
-                Short word: it can go off by accident while you talk. “hey claude” is safer.
-              </p>
-            </template>
-            <p
-              v-else
-              class="text-[13px] text-muted"
+          <div class="grid min-w-0 gap-3.5">
+            <FormSection
+              title="Wake word"
+              description="Say it first, then the command, in one breath."
             >
-              Off. Nothing you say does anything until you push to talk.
-            </p>
-          </FormSection>
-
-          <FormSection
-            title="Push to talk"
-            description="Hold, say the command without the wake word, let go."
-          >
-            <template #actions>
-              <USwitch
-                :model-value="settings.talk"
-                size="xl"
-                aria-label="Push to talk"
-                @update:model-value="save({ talk: $event })"
-              />
-            </template>
-            <template v-if="settings.talk">
-              <div class="grid gap-1.5">
-                <span class="text-[13px] text-toned">Hotkey</span>
-                <div class="flex flex-wrap items-center gap-2">
-                  <HotkeyButton
-                    :model-value="settings.hotkey"
-                    @update:model-value="save({ hotkey: $event })"
-                  />
+              <template #actions>
+                <USwitch
+                  :model-value="settings.wake"
+                  size="xl"
+                  aria-label="Wake word"
+                  @update:model-value="save({ wake: $event })"
+                />
+              </template>
+              <template v-if="settings.wake">
+                <div class="flex flex-wrap gap-2">
                   <UButton
-                    v-if="settings.hotkey"
+                    v-for="word in WAKE_WORDS"
+                    :key="word"
                     size="lg"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-x"
-                    @click="save({ hotkey: '' })"
+                    class="min-h-11"
+                    :color="!ownWord && settings.wakeWord === word ? 'primary' : 'neutral'"
+                    :variant="!ownWord && settings.wakeWord === word ? 'solid' : 'subtle'"
+                    :aria-pressed="!ownWord && settings.wakeWord === word"
+                    @click="pickWakeWord(word)"
                   >
-                    Turn off
+                    {{ word }}
+                  </UButton>
+                  <UButton
+                    size="lg"
+                    class="min-h-11"
+                    :color="ownWord ? 'primary' : 'neutral'"
+                    :variant="ownWord ? 'solid' : 'subtle'"
+                    :aria-pressed="ownWord"
+                    @click="writingOwn = true"
+                  >
+                    My own…
                   </UButton>
                 </div>
-                <small
-                  v-if="hotkeyError"
-                  class="text-xs text-error"
-                >{{ hotkeyError }}</small>
-                <small
-                  v-else
-                  class="text-xs text-muted"
-                >Works from any app, VRChat included.</small>
-              </div>
-              <p class="text-[13px] text-muted">
-                In VR, use <code class="font-mono text-[12.5px] text-toned">TKOSC/VoiceCommands/Talk</code> from a gesture or your menu.
-              </p>
-            </template>
-          </FormSection>
-
-          <FormSection
-            title="Avatar parameters"
-            description="Optional. Add them to your avatar to talk from a gesture or a menu."
-          >
-            <div class="grid gap-1.5">
-              <div
-                v-for="parameter in PARAMETERS"
-                :key="parameter.name"
-                class="flex min-h-11 items-center gap-2.5"
-              >
-                <UBadge
-                  :color="parameter.way === 'OUT' ? 'primary' : 'secondary'"
-                  variant="outline"
-                  class="w-11 justify-center"
+                <label
+                  v-if="ownWord"
+                  class="grid gap-1.5"
                 >
-                  {{ parameter.way }}
-                </UBadge>
-                <span class="grid min-w-0 flex-1 gap-0.5">
-                  <code class="font-mono text-[12.5px] break-all text-toned">{{ parameter.name }}</code>
-                  <small class="text-xs text-muted">{{ parameter.text }}</small>
-                </span>
-                <span class="text-xs text-muted">Bool</span>
-              </div>
-            </div>
-          </FormSection>
-        </div>
-      </div>
-
-      <template v-else>
-        <EmptyState
-          v-if="!controls.length"
-          icon="i-lucide-message-square"
-          title="Nothing to say yet"
-          description="Your avatar's toggles show up here once they're on the Controls page and Voice commands is ready."
-        />
-        <template v-else>
-          <FormSection
-            v-if="tries.length"
-            title="Try these"
-            description="Made from the avatar you're wearing. Small words like “my” or “the” don't matter."
-          >
-            <div class="flex flex-wrap gap-2">
-              <span
-                v-for="line in tries"
-                :key="line"
-                class="rounded-field bg-(--aurora-well) px-3.5 py-2.5 text-sm text-toned"
-              >“{{ line }}”</span>
-            </div>
-          </FormSection>
-
-          <FormSection
-            title="Your controls"
-            description="Named automatically. Anything that would undress you is refused."
-          >
-            <UInput
-              v-model="search"
-              icon="i-lucide-search"
-              size="lg"
-              :placeholder="`Search ${controls.length} controls`"
-              aria-label="Search your controls"
-              class="w-full"
-            />
-            <div class="grid gap-2">
-              <div
-                v-for="group in groups"
-                :key="group.category"
-                class="grid gap-2"
-              >
-                <button
-                  type="button"
-                  class="flex min-h-13 cursor-pointer items-center gap-3 rounded-field glass px-3.5 text-left"
-                  :aria-expanded="isOpen(group.category)"
-                  @click="toggleGroup(group.category)"
-                >
-                  <b class="flex-1 text-sm font-medium text-highlighted">{{ group.label }}</b>
-                  <span class="text-xs text-muted">{{ group.controls.length }}</span>
-                  <UIcon
-                    name="i-lucide-chevron-down"
-                    class="size-4.5 text-muted transition-transform"
-                    :class="{ 'rotate-180': isOpen(group.category) }"
+                  <span class="text-[13px] text-toned">Your wake word</span>
+                  <UInput
+                    :default-value="WAKE_WORDS.includes(settings.wakeWord) ? '' : settings.wakeWord"
+                    size="lg"
+                    maxlength="40"
+                    placeholder="hey kitty"
+                    class="w-full"
+                    @change="saveOwnWord"
                   />
-                </button>
-                <template v-if="isOpen(group.category)">
-                  <div
-                    v-for="control in group.controls"
-                    :key="`${control.groupId}/${control.controlId}`"
-                    class="grid min-h-13 grid-cols-2 items-center gap-3 rounded-field bg-(--aurora-well) px-3.5 py-2"
-                  >
-                    <b class="text-sm font-medium wrap-break-word text-highlighted">{{ control.name }}</b>
-                    <span
-                      v-if="control.phrases.length"
-                      class="text-[13px] wrap-break-word text-muted"
-                    >“{{ control.phrases.join('”, “') }}”</span>
-                    <span
-                      v-else
-                      class="text-[13px] text-warning"
-                    >No words it can recognize yet</span>
-                  </div>
-                </template>
-              </div>
+                  <small class="text-xs text-muted">Two or three real words work best. Press Enter to save.</small>
+                </label>
+                <p
+                  v-if="state.unknownWakeWords.length"
+                  class="text-[13px] text-warning"
+                >
+                  “{{ state.unknownWakeWords.join('”, “') }}” can't be recognized in this language, so the wake word doesn't work. Pick another one.
+                </p>
+                <p
+                  v-else-if="settings.wakeWord === 'claude'"
+                  class="text-[13px] text-warning"
+                >
+                  Short word: it can go off by accident while you talk. “hey claude” is safer.
+                </p>
+              </template>
               <p
-                v-if="!groups.length"
+                v-else
                 class="text-[13px] text-muted"
               >
-                No control matches “{{ search }}”.
+                Off. Nothing you say does anything until you push to talk.
               </p>
-            </div>
-          </FormSection>
+            </FormSection>
+
+            <FormSection
+              title="Push to talk"
+              description="Hold, say the command without the wake word, let go."
+            >
+              <template #actions>
+                <USwitch
+                  :model-value="settings.talk"
+                  size="xl"
+                  aria-label="Push to talk"
+                  @update:model-value="save({ talk: $event })"
+                />
+              </template>
+              <template v-if="settings.talk">
+                <div class="grid gap-1.5">
+                  <span class="text-[13px] text-toned">Hotkey</span>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <HotkeyButton
+                      :model-value="settings.hotkey"
+                      @update:model-value="save({ hotkey: $event })"
+                    />
+                    <UButton
+                      v-if="settings.hotkey"
+                      size="lg"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-x"
+                      @click="save({ hotkey: '' })"
+                    >
+                      Turn off
+                    </UButton>
+                  </div>
+                  <small
+                    v-if="hotkeyError"
+                    class="text-xs text-error"
+                  >{{ hotkeyError }}</small>
+                  <small
+                    v-else
+                    class="text-xs text-muted"
+                  >Works from any app, VRChat included.</small>
+                </div>
+                <p class="text-[13px] text-muted">
+                  In VR, use <code class="font-mono text-[12.5px] text-toned">TKOSC/VoiceCommands/Talk</code> from a gesture or your menu.
+                </p>
+              </template>
+            </FormSection>
+          </div>
+
+          <div class="grid min-w-0 items-start gap-3.5 @3xl:col-span-2 @3xl:grid-cols-2 @7xl:col-span-1 @7xl:grid-cols-1">
+            <FormSection
+              title="Microphone and language"
+              description="Everything is understood on this PC. Your voice is never sent or saved."
+            >
+              <template #actions>
+                <UButton
+                  icon="i-lucide-refresh-cw"
+                  color="neutral"
+                  variant="ghost"
+                  aria-label="Look for microphones again"
+                  :loading="loadingMicrophones"
+                  @click="loadMicrophones"
+                />
+              </template>
+              <label class="grid gap-1.5">
+                <span class="text-[13px] text-toned">Microphone</span>
+                <USelect
+                  :model-value="settings.mic ?? DEFAULT_MIC"
+                  :items="microphoneItems"
+                  size="lg"
+                  class="w-full"
+                  @update:model-value="save({ mic: !$event || $event === DEFAULT_MIC ? null : $event })"
+                />
+                <small class="text-xs text-muted">Use your real mic, not the cable Voice effects plays into.</small>
+              </label>
+              <div class="grid gap-1.5">
+                <span class="text-[13px] text-toned">I speak</span>
+                <SegmentedControl
+                  :model-value="settings.language"
+                  class="w-full *:flex-1"
+                  :items="LANGUAGES"
+                  aria-label="Language"
+                  @update:model-value="save({ language: $event })"
+                />
+                <small class="text-xs text-muted">A language downloads about 40 MB the first time, then works offline.</small>
+              </div>
+            </FormSection>
+
+            <FormSection
+              title="Avatar parameters"
+              description="Optional. Add them to your avatar to talk from a gesture or a menu."
+            >
+              <div class="grid gap-1.5">
+                <div
+                  v-for="parameter in PARAMETERS"
+                  :key="parameter.name"
+                  class="flex min-h-11 items-center gap-2.5"
+                >
+                  <UBadge
+                    :color="parameter.way === 'OUT' ? 'primary' : 'secondary'"
+                    variant="outline"
+                    class="w-11 justify-center"
+                  >
+                    {{ parameter.way }}
+                  </UBadge>
+                  <span class="grid min-w-0 flex-1 gap-0.5">
+                    <code class="font-mono text-[12.5px] break-all text-toned">{{ parameter.name }}</code>
+                    <small class="text-xs text-muted">{{ parameter.text }}</small>
+                  </span>
+                  <span class="text-xs text-muted">Bool</span>
+                </div>
+              </div>
+            </FormSection>
+          </div>
+        </div>
+
+        <template v-else>
+          <EmptyState
+            v-if="!controls.length"
+            icon="i-lucide-message-square"
+            title="Nothing to say yet"
+            description="Your avatar's toggles show up here once they're on the Controls page and Voice commands is ready."
+          />
+          <template v-else>
+            <FormSection
+              v-if="tries.length"
+              title="Try these"
+              description="Made from the avatar you're wearing. Small words like “my” or “the” don't matter."
+            >
+              <div class="flex flex-wrap gap-2">
+                <span
+                  v-for="line in tries"
+                  :key="line"
+                  class="rounded-field bg-(--aurora-well) px-3.5 py-2.5 text-sm text-toned"
+                >“{{ line }}”</span>
+              </div>
+            </FormSection>
+
+            <FormSection
+              title="Your controls"
+              description="Named automatically. Anything that would undress you is refused."
+            >
+              <UInput
+                v-model="search"
+                icon="i-lucide-search"
+                size="lg"
+                :placeholder="`Search ${controls.length} controls`"
+                aria-label="Search your controls"
+                class="w-full"
+              />
+              <div class="grid gap-2">
+                <div
+                  v-for="group in groups"
+                  :key="group.category"
+                  class="grid gap-2"
+                >
+                  <button
+                    type="button"
+                    class="flex min-h-13 cursor-pointer items-center gap-3 rounded-field glass px-3.5 text-left"
+                    :aria-expanded="isOpen(group.category)"
+                    @click="toggleGroup(group.category)"
+                  >
+                    <b class="flex-1 text-sm font-medium text-highlighted">{{ group.label }}</b>
+                    <span class="text-xs text-muted">{{ group.controls.length }}</span>
+                    <UIcon
+                      name="i-lucide-chevron-down"
+                      class="size-4.5 text-muted transition-transform"
+                      :class="{ 'rotate-180': isOpen(group.category) }"
+                    />
+                  </button>
+                  <div
+                    v-if="isOpen(group.category)"
+                    class="grid grid-cols-[repeat(auto-fill,minmax(min(17rem,100%),1fr))] gap-2"
+                  >
+                    <div
+                      v-for="control in group.controls"
+                      :key="`${control.groupId}/${control.controlId}`"
+                      class="grid min-h-13 min-w-0 content-center gap-0.5 rounded-field bg-(--aurora-well) px-3.5 py-2"
+                    >
+                      <b class="text-sm font-medium wrap-break-word text-highlighted">{{ control.name }}</b>
+                      <span
+                        v-if="control.phrases.length"
+                        class="text-[13px] wrap-break-word text-muted"
+                      >“{{ control.phrases.join('”, “') }}”</span>
+                      <span
+                        v-else
+                        class="text-[13px] text-warning"
+                      >No words it can recognize yet</span>
+                    </div>
+                  </div>
+                </div>
+                <p
+                  v-if="!groups.length"
+                  class="text-[13px] text-muted"
+                >
+                  No control matches “{{ search }}”.
+                </p>
+              </div>
+            </FormSection>
+          </template>
         </template>
-      </template>
+      </div>
     </div>
   </PageLayout>
 </template>
