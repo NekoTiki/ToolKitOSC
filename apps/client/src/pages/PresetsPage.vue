@@ -11,6 +11,7 @@ import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useAvatarDetails } from '@renderer/composables/useAvatarDetails'
 import { ORIGINAL_STATE_ID, usePresets } from '@renderer/composables/usePresets'
 import { api } from '@renderer/lib/tauri-bridge'
+import { isNoisyAddress } from '@renderer/utils/addressFilter'
 import { timeAgo } from '@renderer/utils/time'
 import type { Preset, PresetParameter } from '@toolkitosc/shared-ui'
 import _ from 'lodash'
@@ -61,7 +62,7 @@ const initial = (): Draft | null => {
 }
 
 const draft = ref<Draft | null>(initial())
-let snapshot = JSON.stringify(draft.value)
+const snapshot = ref(JSON.stringify(draft.value))
 
 const avatars = ref<{ id: string; name: string; matches: number }[]>([])
 
@@ -110,11 +111,11 @@ const removeAvatar = (id: string): void => setOtherAvatars(otherAvatars.value.fi
 watch(preset, (value) => {
   if (!draft.value && value) {
     draft.value = initial()
-    snapshot = JSON.stringify(draft.value)
+    snapshot.value = JSON.stringify(draft.value)
   }
 })
 
-const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== snapshot)
+const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== snapshot.value)
 const nameError = ref<string>()
 const saved = ref(false)
 
@@ -148,7 +149,7 @@ const pullAndCapture = async (): Promise<void> => {
 
 onMounted(() => {
   if (isNew) {
-    void pullAndCapture().then(() => (snapshot = JSON.stringify(draft.value)))
+    void pullAndCapture().then(() => (snapshot.value = JSON.stringify(draft.value)))
   }
 })
 
@@ -162,6 +163,20 @@ const availableCount = computed(() => {
 
 const removeParameter = (address: string): void => {
   if (draft.value) draft.value.parameters = draft.value.parameters.filter((param) => param.address !== address)
+}
+
+const noisyCount = computed(() => draft.value?.parameters.filter((param) => isNoisyAddress(param.name)).length ?? 0)
+
+const clean = async (): Promise<void> => {
+  const count = noisyCount.value
+  const parameters = count === 1 ? '1 parameter' : `${count} parameters`
+  const ok = await confirm({
+    title: 'Clean this preset?',
+    message: `Remove **${parameters}** that new presets leave out, like VRCFury's (VF_…), PhysBone states and face tracking? VRCFury also names some toggles this way, so check the list first if you added any by hand. Nothing is saved until you press **Save changes**.`,
+    confirmText: `Remove ${parameters}`
+  })
+
+  if (ok && draft.value) draft.value.parameters = draft.value.parameters.filter((param) => !isNoisyAddress(param.name))
 }
 
 const save = (): void => {
@@ -186,8 +201,8 @@ const save = (): void => {
     return
   }
 
-  updatePreset(presetId.value!, { name, icon: draft.value.icon, parameters: draft.value.parameters, sharedWith: draft.value.sharedWith })
-  snapshot = JSON.stringify(draft.value)
+  updatePreset(presetId.value!, { name, icon: draft.value.icon, parameters: _.cloneDeep(draft.value.parameters), sharedWith: [...draft.value.sharedWith] })
+  snapshot.value = JSON.stringify(draft.value)
   saved.value = false
   toast.add({ title: `Saved "${name}"`, icon: 'i-lucide-check', color: 'success' })
 }
@@ -517,15 +532,26 @@ onBeforeRouteLeave(async () => {
         :description="`${draft.parameters.length} in this preset. Capturing adds new ones and refreshes values; it never removes ones you added.`"
       >
         <template #actions>
-          <UButton
-            icon="i-lucide-camera"
-            color="neutral"
-            variant="subtle"
-            :loading="pulling"
-            @click="pullAndCapture"
-          >
-            Capture current state
-          </UButton>
+          <div class="flex flex-wrap justify-end gap-2">
+            <UButton
+              v-if="!isNew && noisyCount"
+              icon="i-lucide-brush-cleaning"
+              color="neutral"
+              variant="subtle"
+              @click="clean"
+            >
+              Clean · {{ noisyCount }}
+            </UButton>
+            <UButton
+              icon="i-lucide-camera"
+              color="neutral"
+              variant="subtle"
+              :loading="pulling"
+              @click="pullAndCapture"
+            >
+              Capture current state
+            </UButton>
+          </div>
         </template>
 
         <SegmentedControl

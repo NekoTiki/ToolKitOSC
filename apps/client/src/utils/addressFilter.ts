@@ -3,6 +3,11 @@
 // and the preset creator (usePresets.ts) - previously duplicated as the old control modal's own private
 // `isFilteredAddress`, now the one definition both read from.
 const NOISY_ADDRESS_PREFIXES = [
+  'TKOSC/',
+  'VF_',
+  'VF ',
+  'VF/',
+  'VFH/',
   'pcs/',
   'WH Lollipop/',
   'OGB/',

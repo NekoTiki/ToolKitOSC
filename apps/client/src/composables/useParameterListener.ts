@@ -75,8 +75,7 @@ let controlNames: () => Map<string, string> = () => new Map()
 api.onOscMessage((msg) => {
   if (!listening.value || !msg.address.startsWith('/avatar/parameters/')) return
   const name = msg.address.replace('/avatar/parameters/', '')
-  // The app's own parameters (TKOSC/Panic...) aren't something you touch.
-  if (isNoisyAddress(name) || VRCHAT_BUILT_INS.has(name) || name.startsWith('TKOSC/')) return
+  if (isNoisyAddress(name) || VRCHAT_BUILT_INS.has(name)) return
 
   const next = new Map(heard.value)
   const before = next.get(msg.address)
