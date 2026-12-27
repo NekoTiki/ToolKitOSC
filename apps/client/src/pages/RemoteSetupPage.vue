@@ -161,7 +161,7 @@ const copyListing = async (): Promise<void> => {
 
         <FormSection
           title="4. Choose what each slot does"
-          description="Add a person with their share link, pick them for a folder (P1 to P4), then bind the slots to their controls. Toys, patterns and shocks go on buttons, and you hold those for 1 second."
+          description="Add a person with their share link, pick them for a folder (P1 to P4), then bind the slots to their controls. Toys fit sliders and patterns fit options. On a button, you hold toys, patterns, shocks, bHaptics and OWO for 1 second."
         >
           <div class="flex flex-wrap gap-2">
             <UButton

@@ -329,13 +329,14 @@ fn on_message(app: &AppHandle, id: &str, generation: u64, text: &str) -> After {
         avatar::sync(app, id);
     }
     if outcome.forward {
+        avatar::sync(app, id);
         let _ = app.emit("remote-message", json!({ "id": id, "message": value }));
     }
     outcome.after
 }
 
-fn room(app: &AppHandle, id: &str) -> Option<(Value, Map<String, Value>)> {
-    with(app, |remotes| remotes.live.get(id).filter(|live| live.status == Some(Status::Online)).map(|live| (live.controls.clone(), live.args.clone())))
+fn room(app: &AppHandle, id: &str) -> Option<(Value, Map<String, Value>, panel::Devices)> {
+    with(app, |remotes| remotes.live.get(id).filter(|live| live.status == Some(Status::Online)).map(|live| (live.controls.clone(), live.args.clone(), live.devices.clone())))
 }
 
 fn controls(app: &AppHandle, id: &str) -> Value {

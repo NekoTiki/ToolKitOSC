@@ -26,18 +26,18 @@ void api.remotesRadial().then((value) => (view.value = value))
 const NONE = 'none'
 
 const KINDS: { kind: RadialKind; label: string; hint: string }[] = [
-  { kind: 'Toggle', label: 'Toggles', hint: 'On/off controls' },
-  { kind: 'Slider', label: 'Sliders', hint: 'Slider controls' },
-  { kind: 'Button', label: 'Buttons', hint: 'Buttons, presets, shocks, toys and patterns (hold 1 s)' },
-  { kind: 'Option', label: 'Options', hint: 'Option controls: option N picks their Nth choice' }
+  { kind: 'Toggle', label: 'Toggles', hint: 'On/off controls and voice effects' },
+  { kind: 'Slider', label: 'Sliders', hint: 'Slider controls and toys' },
+  { kind: 'Button', label: 'Buttons', hint: 'Buttons and presets. Hold 1 s for shocks, toys, patterns, bHaptics and OWO' },
+  { kind: 'Option', label: 'Options', hint: 'Option, Toggle Logic and pattern controls: option N picks their Nth choice' }
 ]
 
 const accepts = (kind: RadialKind, type: string): boolean => {
-  if (kind === 'Toggle') return type === 'boolean' || type === 'boolean-group'
-  if (kind === 'Slider') return type === 'slider'
-  if (kind === 'Option') return type === 'enum' || type === 'step-enum'
+  if (kind === 'Toggle') return ['boolean', 'boolean-group', 'voice-fx'].includes(type)
+  if (kind === 'Slider') return type === 'slider' || type === 'intiface-toy'
+  if (kind === 'Option') return ['enum', 'step-enum', 'boolean-enum', 'intiface-pattern'].includes(type)
 
-  return ['button', 'preset', 'intiface-toy', 'intiface-pattern'].includes(type) || type.startsWith('open-shock')
+  return ['button', 'preset', 'intiface-toy', 'intiface-pattern', 'bhaptics', 'owo'].includes(type) || type.startsWith('open-shock')
 }
 
 const people = computed(() => [...new Set(view.value?.slots.map((slot) => slot.person) ?? [])].sort())
