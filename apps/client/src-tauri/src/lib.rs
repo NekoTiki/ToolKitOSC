@@ -280,6 +280,7 @@ pub fn run() {
             overlay::commands::overlay_status,
             // AI assistants
             mcp::commands::mcp_settings,
+            mcp::commands::mcp_tools,
             remotes::commands::remotes_list,
             remotes::commands::remotes_add,
             remotes::commands::remotes_remove,

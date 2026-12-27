@@ -6,8 +6,6 @@ import type { Approval, ApprovalAnswer } from '@renderer/composables/useMcpBridg
 import { useSavedPatterns } from '@renderer/composables/useSavedPatterns'
 import { computed } from 'vue'
 
-const ALWAYS_ASK = ['show_groups', 'keep_drafts']
-
 const props = defineProps<{ approval: Approval }>()
 
 const emit = defineEmits<{ answer: [answer: ApprovalAnswer] }>()
@@ -187,7 +185,7 @@ const lines = computed((): string[] => {
         Allow
       </UButton>
       <UButton
-        v-if="!ALWAYS_ASK.includes(approval.tool)"
+        v-if="!approval.alwaysAsk"
         color="neutral"
         variant="subtle"
         title="Allow this tool for 10 minutes"

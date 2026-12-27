@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use super::model::{McpSettings, Permission};
 
 /// The levels in Settings › Assistants, plus the tools any level gets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Level {
     /// `stop_everything`: an assistant may always stop, never resume.
     Always,
@@ -31,18 +32,21 @@ pub fn level_of(tool: &str) -> Option<Level> {
     })
 }
 
-/// What Settings › Assistants allows for this tool: its level, and its own switch for the two
-/// Play tools that have one.
 fn permission(settings: &McpSettings, tool: &str) -> Permission {
-    let switched_off = (tool == "set_parameter" && !settings.raw_parameters) || (tool == "switch_profile" && !settings.switch_profiles);
-    match level_of(tool) {
-        None => Permission::Off,
-        Some(_) if switched_off => Permission::Off,
-        Some(Level::Always) => Permission::On,
-        Some(Level::Read) => settings.levels.read,
-        Some(Level::Play) => settings.levels.play,
-        Some(Level::Edit) => settings.levels.edit,
-        Some(Level::Shock) => settings.levels.shock
+    let Some(level) = level_of(tool) else {
+        return Permission::Off;
+    };
+    let group = match level {
+        Level::Always => return Permission::On,
+        Level::Read => settings.levels.read,
+        Level::Play => settings.levels.play,
+        Level::Edit => settings.levels.edit,
+        Level::Shock => settings.levels.shock
+    };
+    match settings.tools.get(tool) {
+        Some(permission) => *permission,
+        None if group != Permission::Off && asks_by_default(tool) => Permission::AlwaysAsk,
+        None => group
     }
 }
 
@@ -51,7 +55,11 @@ pub fn listed(settings: &McpSettings, tool: &str) -> bool {
     permission(settings, tool) != Permission::Off
 }
 
-const ALWAYS_ASK: [&str; 2] = ["show_groups", "keep_drafts"];
+const ASK_BY_DEFAULT: [&str; 2] = ["show_groups", "keep_drafts"];
+
+pub fn asks_by_default(tool: &str) -> bool {
+    ASK_BY_DEFAULT.contains(&tool)
+}
 
 /// What else holds tools back right now.
 #[derive(Debug, Default, Clone, Copy)]
@@ -62,7 +70,7 @@ pub struct Blocks {
     pub paused: bool
 }
 
-/// Whether a call runs right away (On) or waits for the host (Ask). Err is why it can't run, as
+/// Whether a call runs right away (On) or waits for the host (Ask, AlwaysAsk). Err is why it can't run, as
 /// the assistant reads it.
 pub fn decide(settings: &McpSettings, tool: &str, blocks: Blocks) -> Result<Permission, &'static str> {
     let acts = level_of(tool).is_some_and(|level| !matches!(level, Level::Always | Level::Read));
@@ -70,7 +78,7 @@ pub fn decide(settings: &McpSettings, tool: &str, blocks: Blocks) -> Result<Perm
         Permission::Off => Err("This tool is turned off in ToolKitOSC"),
         _ if acts && blocks.paused => Err("Stopped by host: Stop everything is on, and only the host can resume"),
         _ if acts && blocks.muted => Err("The host turned assistants off from their avatar"),
-        Permission::On if ALWAYS_ASK.contains(&tool) => Ok(Permission::Ask),
+        Permission::Ask if settings.auto_mode => Ok(Permission::On),
         permission => Ok(permission)
     }
 }
@@ -135,11 +143,15 @@ mod tests {
     }
 
     #[test]
-    fn showing_and_keeping_always_ask() {
+    fn showing_and_keeping_ask_until_the_host_picks_otherwise() {
         let edit = |edit| with(Levels { edit, ..Levels::default() });
         assert_eq!(decide(&edit(Permission::On), "create_controls", Blocks::default()), Ok(Permission::On));
-        for tool in ALWAYS_ASK {
-            assert_eq!(decide(&edit(Permission::On), tool, Blocks::default()), Ok(Permission::Ask));
+        for tool in ASK_BY_DEFAULT {
+            assert_eq!(decide(&edit(Permission::On), tool, Blocks::default()), Ok(Permission::AlwaysAsk));
+            let picked = |permission| McpSettings { tools: [(tool.to_owned(), permission)].into(), auto_mode: true, ..McpSettings::default() };
+            assert_eq!(decide(&picked(Permission::On), tool, Blocks::default()), Ok(Permission::On));
+            assert_eq!(decide(&picked(Permission::Ask), tool, Blocks::default()), Ok(Permission::On));
+            assert_eq!(decide(&picked(Permission::AlwaysAsk), tool, Blocks::default()), Ok(Permission::AlwaysAsk));
         }
         assert!(!listed(&edit(Permission::Off), "show_groups"));
     }
@@ -151,14 +163,30 @@ mod tests {
     }
 
     #[test]
-    fn raw_parameters_and_profiles_have_their_own_switch() {
+    fn a_tools_own_permission_wins_over_its_group() {
         let mut settings = McpSettings::default();
         assert!(listed(&settings, "set_parameter"), "raw parameters start on");
-        assert!(!listed(&settings, "switch_profile"), "switching profiles starts off");
-        settings.raw_parameters = false;
-        settings.switch_profiles = true;
+        assert!(!listed(&settings, "switch_profile"), "switching profiles starts blocked");
+        settings.tools = [("set_parameter", Permission::Off), ("run_control", Permission::AlwaysAsk), ("save_pattern", Permission::On), ("stop_everything", Permission::Off)]
+            .map(|(tool, permission)| (tool.to_owned(), permission))
+            .into();
         assert!(!listed(&settings, "set_parameter"));
-        assert!(listed(&settings, "switch_profile"));
+        assert!(decide(&settings, "set_parameter", Blocks::default()).is_err());
+        assert!(listed(&settings, "switch_profile"), "back to its group's");
+        assert_eq!(decide(&settings, "run_control", Blocks::default()), Ok(Permission::AlwaysAsk));
+        assert_eq!(decide(&settings, "save_pattern", Blocks::default()), Ok(Permission::On));
+        assert_eq!(decide(&settings, "stop_everything", Blocks::default()), Ok(Permission::On), "Stop can't be blocked");
+    }
+
+    #[test]
+    fn auto_mode_skips_ask_but_not_always_ask_or_blocked() {
+        let mut settings = McpSettings { auto_mode: true, ..McpSettings::default() };
+        settings.tools.insert("save_pattern".to_owned(), Permission::AlwaysAsk);
+        assert_eq!(decide(&settings, "save_automation", Blocks::default()), Ok(Permission::On));
+        assert_eq!(decide(&settings, "save_pattern", Blocks::default()), Ok(Permission::AlwaysAsk));
+        assert_eq!(decide(&settings, "show_groups", Blocks::default()), Ok(Permission::AlwaysAsk));
+        assert!(decide(&settings, "switch_profile", Blocks::default()).is_err());
+        assert!(decide(&settings, "save_automation", Blocks { paused: true, muted: false }).is_err());
     }
 
     #[test]

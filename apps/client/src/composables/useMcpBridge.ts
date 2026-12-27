@@ -19,6 +19,7 @@ export interface Approval {
   id: number
   client: string
   tool: string
+  alwaysAsk: boolean
   arguments: Record<string, unknown> | null
 }
 
@@ -91,7 +92,7 @@ export function useMcpBridge(): void {
     approve: (args, request) => {
       approvals.value = [
         ...approvals.value,
-        { id: request.id, client: request.client, tool: String(args.tool), arguments: (args.arguments as Record<string, unknown> | null) ?? null }
+        { id: request.id, client: request.client, tool: String(args.tool), alwaysAsk: args.alwaysAsk === true, arguments: (args.arguments as Record<string, unknown> | null) ?? null }
       ]
 
       // Rust counts it as Deny after a minute: the pop-up goes too.

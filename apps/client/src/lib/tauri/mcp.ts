@@ -3,7 +3,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
-export type McpPermission = 'off' | 'ask' | 'on'
+export type McpPermission = 'off' | 'ask' | 'always-ask' | 'on'
 
 export interface McpLevels {
   read: McpPermission
@@ -15,8 +15,15 @@ export interface McpLevels {
 export interface McpSettings {
   port: number
   levels: McpLevels
-  rawParameters: boolean
-  switchProfiles: boolean
+  tools: Record<string, McpPermission>
+  autoMode: boolean
+}
+
+export interface McpTool {
+  name: string
+  title: string
+  level: keyof McpLevels | 'always'
+  asksByDefault: boolean
 }
 
 export interface McpClient {
@@ -41,6 +48,7 @@ export interface McpRequest {
 
 export const mcpApi = {
   mcpSettings: (): Promise<McpSettings> => invoke('mcp_settings'),
+  mcpTools: (): Promise<McpTool[]> => invoke('mcp_tools'),
   mcpSave: (settings: McpSettings): Promise<void> => invoke('mcp_save', { settings }),
   // The key, only when you ask to see or copy it.
   mcpKey: (): Promise<string> => invoke('mcp_key'),

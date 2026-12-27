@@ -18,7 +18,7 @@ fn read_file(app: &AppHandle) -> McpSettings {
     let Some(data) = path(app).and_then(|path| std::fs::read_to_string(path).ok()) else {
         return McpSettings::default();
     };
-    serde_json::from_str(&data).unwrap_or_else(|err| {
+    super::model::parse(&data).unwrap_or_else(|err| {
         tracing::error!("Couldn't read {FILE}: {err}");
         McpSettings::default()
     })

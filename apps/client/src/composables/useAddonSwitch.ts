@@ -53,7 +53,7 @@ export function useAddonSwitch(): {
       !(await confirm({
         title: 'Assistants can fire your shockers',
         message:
-          "With **AI assistants** on, an assistant on this PC can fire your OpenShock shockers like a viewer, within the active profile's limits for assistants. You can turn **Shock** off in Settings > Assistants.",
+          "With **AI assistants** on, an assistant on this PC can fire your OpenShock shockers like a viewer, within the active profile's limits for assistants. You can block **Shock** in Settings > Assistants.",
         confirmText: 'Turn on'
       }))
     ) {

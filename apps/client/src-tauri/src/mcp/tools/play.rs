@@ -89,7 +89,7 @@ fn locked_for_assistants(controls: &[Value], address: &str) -> bool {
 
 #[tool_router(router = play_router, vis = "pub(in crate::mcp)")]
 impl Session {
-    #[tool(description = "Uses one of the host's controls, the way a viewer would from the share page, within what the active profile allows assistants. Not for shocker controls.")]
+    #[tool(title = "Use a control", description = "Uses one of the host's controls, the way a viewer would from the share page, within what the active profile allows assistants. Not for shocker controls.")]
     fn run_control(&self, Parameters(request): Parameters<RunRequest>) -> Result<String, String> {
         let control = crate::setup::find_control(&self.app, &request.group_id, &request.control_id).ok_or("No such control: get the ids from list_controls")?;
         let kind = control.get("type").cloned().unwrap_or(Value::Null);
@@ -106,7 +106,7 @@ impl Session {
         json(crate::server::viewer_commands::assistant(&self.app, &self.name(), &Value::Object(message))?)
     }
 
-    #[tool(description = "Fires one of the host's OpenShock shocker controls, with the intensity and duration the control rolls, its cooldown, and what the active profile allows assistants")]
+    #[tool(title = "Fire a shocker", description = "Fires one of the host's OpenShock shocker controls, with the intensity and duration the control rolls, its cooldown, and what the active profile allows assistants")]
     fn fire_shocker(&self, Parameters(ShockRequest { group_id, control_id }): Parameters<ShockRequest>) -> Result<String, String> {
         let control = crate::setup::find_control(&self.app, &group_id, &control_id).ok_or("No such control: get the ids from list_controls")?;
         let kind = control.get("type").and_then(Value::as_str).filter(|kind| crate::openshock::is_shocker(kind));
@@ -122,7 +122,7 @@ impl Session {
         json(accepted)
     }
 
-    #[tool(description = "Posts a line to the VRChat chatbox above the host's avatar, for everyone nearby to read. At most once every 5 seconds.")]
+    #[tool(title = "Post to the chatbox", description = "Posts a line to the VRChat chatbox above the host's avatar, for everyone nearby to read. At most once every 5 seconds.")]
     fn send_chatbox(&self, Parameters(ChatboxRequest { text }): Parameters<ChatboxRequest>) -> Result<String, String> {
         let text: String = text.chars().take(CHATBOX_MAX).collect();
         {
@@ -137,7 +137,7 @@ impl Session {
         Ok("Posted".to_owned())
     }
 
-    #[tool(description = "Sets one of the avatar's parameters directly, without a control. Refused for the app's own TKOSC/ parameters and for any parameter a control locked for assistants drives.")]
+    #[tool(title = "Set any avatar parameter", description = "Sets one of the avatar's parameters directly, without a control. Refused for the app's own TKOSC/ parameters and for any parameter a control locked for assistants drives.")]
     fn set_parameter(&self, Parameters(ParameterRequest { name, value }): Parameters<ParameterRequest>) -> Result<String, String> {
         if guard::parameter_reserved(&name) {
             return Err("That's one of ToolKitOSC's own parameters".to_owned());
@@ -155,7 +155,7 @@ impl Session {
         Ok("Set".to_owned())
     }
 
-    #[tool(description = "Switches the active profile, which decides what everyone may do with the controls")]
+    #[tool(title = "Switch the active profile", description = "Switches the active profile, which decides what everyone may do with the controls")]
     fn switch_profile(&self, Parameters(request): Parameters<ProfileRequest>) -> Result<String, String> {
         crate::setup::switch_profile(&self.app, request.id).map_err(|err| if err == "No such profile" { "No such profile: get the ids from list_profiles".to_owned() } else { err })?;
         Ok("Switched".to_owned())

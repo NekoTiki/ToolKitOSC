@@ -10,6 +10,11 @@ pub fn mcp_settings(app: AppHandle) -> Result<McpSettings, String> {
     Ok(super::store::get(&app))
 }
 
+#[tauri::command]
+pub fn mcp_tools() -> Vec<super::server::ToolInfo> {
+    super::server::tools()
+}
+
 /// Replaces every setting. A new port restarts the server on it.
 #[tauri::command]
 pub fn mcp_save(app: AppHandle, settings: McpSettings) -> Result<(), String> {

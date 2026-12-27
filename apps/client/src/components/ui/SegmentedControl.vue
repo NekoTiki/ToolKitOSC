@@ -2,7 +2,7 @@
 // A row of large, mutually exclusive buttons (tile size, Use/Edit...). All choices stay visible,
 // which suits a VR pointer better than a dropdown.
 defineProps<{
-  items: { value: T; label?: string; icon?: string; title?: string }[]
+  items: { value: T; label?: string; icon?: string; title?: string; description?: string }[]
   // Highlight the chosen button in the primary color instead of a neutral lift.
   accent?: boolean
   ariaLabel?: string
@@ -17,28 +17,41 @@ const model = defineModel<T>({ required: true })
     role="group"
     :aria-label="ariaLabel"
   >
-    <button
+    <UTooltip
       v-for="item in items"
       :key="item.value"
-      type="button"
-      class="flex h-10 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3.5 text-sm font-medium transition-colors"
-      :class="
-        model === item.value
-          ? accent
-            ? 'bg-primary text-inverted'
-            : 'bg-accented text-highlighted'
-          : 'text-muted hover:bg-black/5 hover:text-default dark:hover:bg-white/10'
-      "
-      :aria-pressed="model === item.value"
-      :title="item.title ?? item.label"
-      @click="model = item.value"
+      :disabled="!item.description"
+      :delay-duration="300"
+      :ui="{ content: 'h-auto max-w-64 px-3 py-2' }"
     >
-      <UIcon
-        v-if="item.icon"
-        :name="item.icon"
-        class="size-4"
-      />
-      <span v-if="item.label">{{ item.label }}</span>
-    </button>
+      <button
+        type="button"
+        class="flex h-10 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-3.5 text-sm font-medium transition-colors"
+        :class="
+          model === item.value
+            ? accent
+              ? 'bg-primary text-inverted'
+              : 'bg-accented text-highlighted'
+            : 'text-muted hover:bg-black/5 hover:text-default dark:hover:bg-white/10'
+        "
+        :aria-pressed="model === item.value"
+        :title="item.description ? undefined : (item.title ?? item.label)"
+        :aria-label="item.label ? undefined : item.title"
+        @click="model = item.value"
+      >
+        <UIcon
+          v-if="item.icon"
+          :name="item.icon"
+          class="size-4"
+        />
+        <span v-if="item.label">{{ item.label }}</span>
+      </button>
+      <template #content>
+        <div class="grid gap-0.5 text-[13px]">
+          <b class="font-semibold text-highlighted">{{ item.title ?? item.label }}</b>
+          <span class="text-muted">{{ item.description }}</span>
+        </div>
+      </template>
+    </UTooltip>
   </div>
 </template>
