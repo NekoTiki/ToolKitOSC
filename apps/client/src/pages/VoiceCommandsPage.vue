@@ -610,6 +610,14 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
         />
 
         <template v-else>
+          <FormSection
+            title="Stop everything"
+            :description="`Say “${settings.wake ? `${settings.wakeWord}, ` : ''}stop everything”.`"
+          >
+            <p class="text-[13px] text-muted">
+              Same as the red Stop button, and it never asks for a “yes”. Your voice can't resume: do that in the app. Keep the button, its hotkey or <code class="font-mono text-[12.5px] text-toned">TKOSC/Panic</code> within reach too, as a microphone can miss you.
+            </p>
+          </FormSection>
           <EmptyState
             v-if="!controls.length"
             icon="i-lucide-message-square"
