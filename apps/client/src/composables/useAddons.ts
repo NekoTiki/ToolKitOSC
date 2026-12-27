@@ -22,7 +22,8 @@ export const ADDON_SETUP: Record<string, string> = {
   // own page.
   haptics: '/haptics',
   leash: '/leash',
-  voicefx: '/voicefx'
+  voicefx: '/voicefx',
+  wardrobe: '/avatars'
 }
 
 // Module-scope singletons - every caller shares Rust's state, so turning one on or off is

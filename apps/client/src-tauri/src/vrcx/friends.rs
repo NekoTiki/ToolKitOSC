@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 
 const PERMISSION_FILE: &str = "vrcx.json";
 
-fn database() -> Option<PathBuf> {
+pub(super) fn database() -> Option<PathBuf> {
     Some(directories::BaseDirs::new()?.data_dir().join("VRCX").join("VRCX.sqlite3"))
 }
 

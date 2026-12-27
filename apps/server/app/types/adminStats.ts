@@ -32,6 +32,7 @@ export const ADDONS: Record<string, { name: string; icon: string; devices?: stri
   overlay: { name: 'VR overlay', icon: 'i-lucide-glasses' },
   mcp: { name: 'AI assistants', icon: 'i-lucide-bot' },
   remotes: { name: 'Remotes', icon: 'i-lucide-gamepad-2' },
+  wardrobe: { name: 'Avatar change', icon: 'i-lucide-shirt' },
   voicefx: { name: 'Voice effects', icon: 'i-lucide-mic' }
 }
 

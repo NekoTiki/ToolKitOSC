@@ -65,6 +65,7 @@ async fn poll_avatar_changes(app: AppHandle, vrchat_osc: Arc<VRChatOSC>, addr: S
             let _ = app.emit("vrc-osc-alive", ());
 
             if let Some(OscValue::String(avatar_id)) = node.value.and_then(|v| v.into_iter().next()) {
+                crate::wardrobe::wearing(&app, &avatar_id);
                 // Feeds the exact same path as a real push (dedup, caching, emit) - see
                 // osc::udp::handle_message.
                 handle_message(

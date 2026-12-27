@@ -271,16 +271,33 @@ pub fn migrate(app: &AppHandle, avatars: Vec<Legacy>) {
 /// The type of every control saved for any avatar, for "3 controls use OpenShock" when turning
 /// an add-on off.
 pub fn saved_control_types(app: &AppHandle) -> Vec<String> {
+    saved_files(app)
+        .iter()
+        .flat_map(|(_, file)| controls_in(file))
+        .filter_map(|control| control.get("type")?.as_str().map(str::to_owned))
+        .collect()
+}
+
+pub fn saved_control_counts(app: &AppHandle) -> HashMap<String, usize> {
+    saved_files(app).into_iter().map(|(avatar_id, file)| (avatar_id, controls_in(&file).count())).collect()
+}
+
+fn saved_files(app: &AppHandle) -> Vec<(String, ControlsFile)> {
     let Ok(dir) = app.path().app_data_dir() else {
         return Vec::new();
     };
     let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
     files
         .filter_map(|entry| entry.file_name().to_str()?.strip_prefix("controls-")?.strip_suffix(".json").map(|id| id.replacen("local_", "local:", 1)))
-        .flat_map(|avatar_id| read_file(app, &avatar_id).groups)
-        .flat_map(|group| group.get("controls").and_then(Value::as_array).cloned().unwrap_or_default())
-        .filter_map(|control| control.get("type")?.as_str().map(str::to_owned))
+        .map(|avatar_id| {
+            let file = read_file(app, &avatar_id);
+            (avatar_id, file)
+        })
         .collect()
+}
+
+fn controls_in(file: &ControlsFile) -> impl Iterator<Item = &Value> {
+    file.groups.iter().filter_map(|group| group.get("controls")?.as_array()).flatten()
 }
 
 /// The app as `resolve` sees it right now.
@@ -422,6 +439,12 @@ mod tests {
         for bad in ["", "avtr_", "avtr_../x", "avtr_a/b", "usr_123", "avtr_a b", "local:..", "local:a:b"] {
             assert!(!valid_avatar_id(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn controls_are_counted_across_groups() {
+        let file: ControlsFile = serde_json::from_str(r#"{"groups":[{"controls":[{"id":"a"},{"id":"b"}]},{"name":"Empty"},{"controls":[{"id":"c"}]}]}"#).unwrap();
+        assert_eq!(controls_in(&file).count(), 3);
     }
 
     fn inner(picked: Option<Option<&str>>, default: Option<&str>) -> Inner {

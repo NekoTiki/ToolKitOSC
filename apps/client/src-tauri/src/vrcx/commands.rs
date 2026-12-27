@@ -25,6 +25,9 @@ pub fn vrcx_get_read_data(app: tauri::AppHandle) -> Option<bool> {
 #[tauri::command]
 pub fn vrcx_set_read_data(app: tauri::AppHandle, allow: bool) -> Result<(), String> {
     super::friends::set_read_data(&app, allow)?;
+    if !allow {
+        crate::wardrobe::pictures::forget(&app);
+    }
     crate::instance::friends_changed();
     Ok(())
 }

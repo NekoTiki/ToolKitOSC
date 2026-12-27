@@ -11,6 +11,7 @@
 //! `Dotnet/AutoAppLaunchManager.cs` and `Program.cs` in VRCX).
 use std::path::PathBuf;
 
+pub mod avatars;
 pub mod commands;
 pub mod friends;
 

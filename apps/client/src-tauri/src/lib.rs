@@ -28,6 +28,7 @@ mod steamvr;
 mod toys;
 mod types;
 mod vrcx;
+mod wardrobe;
 mod wrist;
 
 use std::sync::atomic::Ordering;
@@ -249,6 +250,15 @@ pub fn run() {
             leash::commands::leash_save,
             leash::commands::leash_state,
             leash::commands::leash_test_pull,
+            wardrobe::commands::wardrobe_avatars,
+            wardrobe::commands::wardrobe_library,
+            wardrobe::commands::wardrobe_wear,
+            wardrobe::commands::wardrobe_picture,
+            wardrobe::commands::wardrobe_add_folder,
+            wardrobe::commands::wardrobe_rename_folder,
+            wardrobe::commands::wardrobe_move_folder,
+            wardrobe::commands::wardrobe_delete_folder,
+            wardrobe::commands::wardrobe_place,
             // Voice effects
             voicefx::commands::voicefx_settings,
             voicefx::commands::voicefx_save,

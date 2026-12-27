@@ -98,7 +98,7 @@ const askVrcx = async (): Promise<void> => {
   const allow = await confirm({
     title: 'Permission to read VRCX data',
     message:
-      'To count your **friends** in the instance, ToolKitOSC reads your friends list from VRCX on this PC. It only reads, and nothing leaves your PC. You can change this in Settings > Data.',
+      'To count your **friends** in the instance, ToolKitOSC reads your friends list from VRCX on this PC. It only reads, and your friends list stays on this PC. With the Avatar change add-on on, it also shows your avatars\' pictures, downloaded from VRChat. You can change this in Settings > Data.',
     confirmText: 'Allow',
     cancelText: 'Not now',
     danger: false
