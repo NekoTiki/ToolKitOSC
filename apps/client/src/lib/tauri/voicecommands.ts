@@ -20,6 +20,8 @@ export interface VoiceCommandsDevices {
   toyLimit: number
   shocks: boolean
   ask: boolean
+  shockPower: number
+  shockMs: number
 }
 
 export interface VoiceCommandsSettings {

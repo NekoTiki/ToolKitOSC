@@ -43,12 +43,14 @@ pub struct Devices {
     pub toys: bool,
     pub toy_limit: f64,
     pub shocks: bool,
-    pub ask: bool
+    pub ask: bool,
+    pub shock_power: f64,
+    pub shock_ms: f64
 }
 
 impl Default for Devices {
     fn default() -> Self {
-        Self { toys: false, toy_limit: 0.5, shocks: false, ask: true }
+        Self { toys: false, toy_limit: 0.5, shocks: false, ask: true, shock_power: 10.0, shock_ms: 500.0 }
     }
 }
 
@@ -151,9 +153,10 @@ mod tests {
     #[test]
     fn an_older_file_allows_no_toy_and_no_shock() {
         let settings: Settings = serde_json::from_str(r#"{"wake":true}"#).unwrap();
-        assert_eq!(settings.devices, Devices { toys: false, toy_limit: 0.5, shocks: false, ask: true });
+        assert_eq!(settings.devices, Devices { toys: false, toy_limit: 0.5, shocks: false, ask: true, shock_power: 10.0, shock_ms: 500.0 });
         let partly: Settings = serde_json::from_str(r#"{"devices":{"shocks":true}}"#).unwrap();
         assert!(partly.devices.ask);
+        assert_eq!((partly.devices.shock_power, partly.devices.shock_ms), (10.0, 500.0));
     }
 
     #[test]

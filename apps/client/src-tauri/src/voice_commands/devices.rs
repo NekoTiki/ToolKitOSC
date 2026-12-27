@@ -34,12 +34,12 @@ fn percent(level: f64) -> f64 {
     (level * 100.0).round()
 }
 
-fn order(control: &Value, act: Act, limit: f64, playing: &str) -> Option<(Value, String)> {
+fn order(control: &Value, act: Act, devices: &Devices, playing: &str) -> Option<(Value, String)> {
     let kind = control.get("type")?.as_str()?;
     let name = control.get("name").and_then(Value::as_str).unwrap_or_default();
     let (value, what) = match kind {
         "intiface-toy" => {
-            let limit = limit.clamp(0.0, 1.0);
+            let limit = devices.toy_limit.clamp(0.0, 1.0);
             let wanted = match act {
                 Act::Off => 0.0,
                 Act::On => limit,
@@ -64,6 +64,14 @@ fn order(control: &Value, act: Act, limit: f64, playing: &str) -> Option<(Value,
             let pattern = patterns.get(at)?;
             (pattern.get("id")?.clone(), format!("{name}: {}", pattern.get("name").and_then(Value::as_str).unwrap_or_default()))
         }
+        "open-shock-choice" if act == Act::Fire => {
+            let within = |key: &str, wanted: f64| {
+                let (min, max) = crate::openshock::bounds(control.get(key));
+                wanted.clamp(min, max).round()
+            };
+            let (intensity, duration) = (within("intensity", devices.shock_power), within("duration", devices.shock_ms));
+            return Some((json!({ "type": kind, "intensity": intensity, "duration": duration }), format!("{name} at {intensity}% for {} s", duration / 1000.0)));
+        }
         _ if act == Act::Fire => return Some((json!({ "type": kind }), name.to_owned())),
         _ => return None
     };
@@ -84,7 +92,7 @@ pub fn run(app: &AppHandle, target: &Target, act: Act, ends_cleanly: bool, confi
         return Answer::Refused(format!("Not done: {name} is locked or not available"));
     }
     let playing = crate::toys::patterns::value(app, &target.control_id);
-    let Some((command, what)) = order(&control, act, devices.toy_limit, &playing) else {
+    let Some((command, what)) = order(&control, act, &devices, &playing) else {
         return Answer::Refused(format!("Not done: {name} can't do that"));
     };
 
@@ -133,7 +141,7 @@ mod tests {
     #[test]
     fn a_toy_never_goes_over_the_limit() {
         let toy = json!({ "type": "intiface-toy", "name": "Lush" });
-        let say = |act, limit| order(&toy, act, limit, "off").map(|(command, what)| (command["value"].as_f64().unwrap(), what));
+        let say = |act, limit| order(&toy, act, &Devices { toy_limit: limit, ..Default::default() }, "off").map(|(command, what)| (command["value"].as_f64().unwrap(), what));
         assert_eq!(say(Act::Level(30), 0.5), Some((0.3, "Lush 30%".into())));
         assert_eq!(say(Act::Level(100), 0.5), Some((0.5, "Lush 50%, your limit".into())));
         assert_eq!(say(Act::On, 0.5), Some((0.5, "Lush 50%".into())));
@@ -145,7 +153,7 @@ mod tests {
     #[test]
     fn patterns_are_picked_from_the_control() {
         let control = json!({ "type": "intiface-pattern", "name": "Fun", "allowedPatterns": [{ "id": "a", "name": "Wave" }, { "id": "b", "name": "Pulse" }] });
-        let say = |act, playing| order(&control, act, 0.5, playing).map(|(command, _)| command["value"].as_str().unwrap().to_owned());
+        let say = |act, playing| order(&control, act, &Devices::default(), playing).map(|(command, _)| command["value"].as_str().unwrap().to_owned());
         assert_eq!(say(Act::Pick(1), "off").as_deref(), Some("b"));
         assert_eq!(say(Act::Pick(2), "off"), None);
         assert_eq!(say(Act::Next, "off").as_deref(), Some("a"));
@@ -155,9 +163,14 @@ mod tests {
     }
 
     #[test]
-    fn a_shock_never_says_how_strong() {
-        let control = json!({ "type": "open-shock-choice", "name": "Leg", "intensity": { "min": 1, "max": 90 } });
-        assert_eq!(order(&control, Act::Fire, 0.5, "off"), Some((json!({ "type": "open-shock-choice" }), "Leg".into())));
-        assert_eq!(order(&control, Act::Level(100), 0.5, "off"), None);
+    fn a_shocker_with_a_choice_is_never_left_to_chance() {
+        let control = |kind: &str, min: u32, max: u32| json!({ "type": kind, "name": "Leg", "intensity": { "min": min, "max": max }, "duration": { "min": 300, "max": 3000 } });
+        let fire = |control: &Value, shock_power, shock_ms| order(control, Act::Fire, &Devices { shock_power, shock_ms, ..Default::default() }, "off").unwrap();
+        let (command, what) = fire(&control("open-shock-choice", 0, 50), 10.0, 500.0);
+        assert_eq!((command, what.as_str()), (json!({ "type": "open-shock-choice", "intensity": 10.0, "duration": 500.0 }), "Leg at 10% for 0.5 s"));
+        assert_eq!(fire(&control("open-shock-choice", 0, 50), 100.0, 9000.0).1, "Leg at 50% for 3 s");
+        assert_eq!(fire(&control("open-shock-choice", 20, 50), 10.0, 100.0).1, "Leg at 20% for 0.3 s");
+        assert_eq!(fire(&control("open-shock-fixed", 25, 25), 10.0, 500.0), (json!({ "type": "open-shock-fixed" }), "Leg".into()));
+        assert_eq!(order(&control("open-shock-choice", 0, 50), Act::Level(100), &Devices::default(), "off"), None);
     }
 }

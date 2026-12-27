@@ -20,6 +20,11 @@ const drag = (value: number | number[] | undefined): void => {
   if (typeof value === 'number') limit.value = value
 }
 
+const power = ref(devices.value.shockPower)
+const length = ref(devices.value.shockMs)
+watch(() => devices.value.shockPower, (value) => (power.value = value))
+watch(() => devices.value.shockMs, (value) => (length.value = value))
+
 const named = (kind: VoiceCommandsControl['kind'], fallback: string): string =>
   controls.value.find((control) => control.kind === kind && !control.choice?.ignored && control.phrases.length)?.phrases[0] ?? fallback
 const count = (...kinds: VoiceCommandsControl['kind'][]): number => controls.value.filter((control) => kinds.includes(control.kind) && !control.choice?.ignored).length
@@ -43,7 +48,7 @@ const lines = computed(() => {
     v-if="settings"
     :one="['stop', 'toys', 'shocks', 'phrases', 'list']"
     :two="[['stop', 'toys', 'shocks'], ['phrases', 'list']]"
-    :three="[['stop', 'list'], ['toys', 'shocks'], ['phrases']]"
+    :three="[['stop', 'toys'], ['shocks', 'list'], ['phrases']]"
   >
     <template #stop>
       <FormSection
@@ -111,7 +116,7 @@ const lines = computed(() => {
     <template #shocks>
       <FormSection
         title="Shockers by voice"
-        description="Fires one of your shocker controls, with the strength, length and cooldown set on it."
+        description="Fires one of your shocker controls, within the strength, length and cooldown set on it."
       >
         <template #actions>
           <USwitch
@@ -134,6 +139,38 @@ const lines = computed(() => {
               @update:model-value="save({ ask: $event })"
             />
           </label>
+          <div class="grid gap-1.5">
+            <span class="flex items-baseline justify-between gap-3 text-sm font-medium text-highlighted">
+              Viewer Shocker strength
+              <b class="text-base tabular-nums">{{ power }} %</b>
+            </span>
+            <div class="flex min-h-11 items-center">
+              <USlider
+                v-model="power"
+                :min="1"
+                :max="100"
+                size="xl"
+                aria-label="Viewer Shocker strength"
+                @change="save({ shockPower: power })"
+              />
+            </div>
+            <span class="flex items-baseline justify-between gap-3 text-sm font-medium text-highlighted">
+              Viewer Shocker length
+              <b class="text-base tabular-nums">{{ (length / 1000).toFixed(1) }} s</b>
+            </span>
+            <div class="flex min-h-11 items-center">
+              <USlider
+                v-model="length"
+                :min="300"
+                :max="10000"
+                :step="100"
+                size="xl"
+                aria-label="Viewer Shocker length"
+                @change="save({ shockMs: length })"
+              />
+            </div>
+            <small class="text-xs text-muted">For controls where whoever presses picks. Always kept within the control's own range. The sliders on its tile don't change this.</small>
+          </div>
           <p class="text-[13px] text-warning">
             {{ devices.ask ? 'On. Anyone your mic picks up could say it too, and the “yes”.' : 'On, with no question. A misheard word, or anyone your mic picks up, can fire it.' }}
           </p>
