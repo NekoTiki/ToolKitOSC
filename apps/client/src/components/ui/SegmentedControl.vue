@@ -31,7 +31,7 @@ const model = defineModel<T>({ required: true })
           model === item.value
             ? accent
               ? 'bg-primary text-inverted'
-              : 'bg-accented text-highlighted'
+              : 'bg-primary/20 text-highlighted ring-1 ring-primary/70 ring-inset'
             : 'text-muted hover:bg-black/5 hover:text-default dark:hover:bg-white/10'
         "
         :aria-pressed="model === item.value"
