@@ -1,6 +1,6 @@
 import { useAddons } from '@renderer/composables/useAddons'
 import { useStopEverything } from '@renderer/composables/useStopEverything'
-import type { VoiceCommandsControl, VoiceCommandsSettings, VoiceCommandsState } from '@renderer/lib/tauri-bridge'
+import type { VoiceCommandsChoice, VoiceCommandsControl, VoiceCommandsSettings, VoiceCommandsState } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { register, unregister } from '@tauri-apps/plugin-global-shortcut'
 import type { Ref } from 'vue'
@@ -18,6 +18,8 @@ const EMPTY_STATE: VoiceCommandsState = {
   last: null,
   recent: []
 }
+
+export const AUTOMATIC: VoiceCommandsChoice = { names: [], category: null, reversed: null, ignored: false, everywhere: true }
 
 const settings = ref<VoiceCommandsSettings | null>(null)
 const state = ref<VoiceCommandsState>(EMPTY_STATE)
@@ -56,8 +58,23 @@ export function useVoiceCommands(): {
   controls: Ref<VoiceCommandsControl[]>
   hotkeyError: Ref<string | null>
   change: (changes: Partial<VoiceCommandsSettings>) => Promise<void>
+  correct: (control: VoiceCommandsControl, changes: Partial<VoiceCommandsChoice>) => void
   talk: (on: boolean) => void
 } {
+  const toast = useToast()
+  const correct = (control: VoiceCommandsControl, changes: Partial<VoiceCommandsChoice>): void => {
+    const choice = { ...(control.choice ?? AUTOMATIC), ...changes }
+    controls.value = controls.value.map((other) =>
+      other.groupId === control.groupId && other.controlId === control.controlId
+        ? { ...other, choice, ask: null, category: choice.category ?? other.category, reversed: choice.reversed ?? other.reversed }
+        : other
+    )
+    void api.voiceCommandsCorrect(control.groupId, control.controlId, choice).catch(async (error) => {
+      toast.add({ title: 'Could not save', description: String(error), color: 'error', icon: 'i-lucide-circle-x' })
+      controls.value = await api.voiceCommandsControls()
+    })
+  }
+
   const change = async (changes: Partial<VoiceCommandsSettings>): Promise<void> => {
     if (!settings.value) return
 
@@ -71,7 +88,7 @@ export function useVoiceCommands(): {
     }
   }
 
-  return { settings, state, controls, hotkeyError, change, talk }
+  return { settings, state, controls, hotkeyError, change, correct, talk }
 }
 
 export function useVoiceCommandsHotkey(): void {

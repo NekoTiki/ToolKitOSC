@@ -3,16 +3,19 @@ import HotkeyButton from '@renderer/components/settings/HotkeyButton.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
+import { useControls } from '@renderer/composables/useControls'
 import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import type { VoiceCommandsHeard, VoiceCommandsSettings } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
-import { examples, groupByCategory } from '@renderer/utils/voiceCommands'
+import { examples, groupByCategory, questionFor } from '@renderer/utils/voiceCommands'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 
 const toast = useToast()
-const { settings, state, controls, hotkeyError, change, talk } = useVoiceCommands()
+const { settings, state, controls, hotkeyError, change, correct, talk } = useVoiceCommands()
 
-const tab = ref<'listening' | 'phrases'>('listening')
+const route = useRoute()
+const tab = ref<'listening' | 'phrases'>(route.query.tab === 'phrases' ? 'phrases' : 'listening')
 const TABS = [
   { value: 'listening' as const, label: 'Listening', icon: 'i-lucide-mic' },
   { value: 'phrases' as const, label: 'What you can say', icon: 'i-lucide-message-square' }
@@ -113,6 +116,16 @@ const toggleGroup = (category: string): void => {
   closed.value = next
 }
 const isOpen = (category: string): boolean => !!search.value.trim() || !closed.value.has(category)
+
+const { controls: controlGroups } = useControls()
+const groupName = (id: string): string => controlGroups.value.find((group) => group.id === id)?.name ?? ''
+const questions = computed(() =>
+  controls.value.flatMap((control) => {
+    const question = questionFor(control)
+
+    return question ? [{ control, question }] : []
+  })
+)
 
 const tries = computed(() => examples(controls.value, settings.value?.language ?? 'english'))
 </script>
@@ -468,8 +481,73 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
             </FormSection>
 
             <FormSection
+              v-if="questions.length"
+              title="Needs a look"
+              description="Names it isn't sure about. The rest was named automatically."
+            >
+              <template #actions>
+                <UBadge
+                  variant="subtle"
+                  size="lg"
+                >
+                  {{ questions.length }}
+                </UBadge>
+              </template>
+              <div class="grid grid-cols-[repeat(auto-fill,minmax(min(24rem,100%),1fr))] gap-2">
+                <div
+                  v-for="{ control, question } in questions"
+                  :key="`${control.groupId}/${control.controlId}`"
+                  class="grid min-w-0 content-between gap-3 rounded-field bg-(--aurora-well) p-3.5"
+                >
+                  <span class="grid min-w-0 gap-0.5">
+                    <small class="truncate text-xs text-muted">{{ groupName(control.groupId) }}</small>
+                    <b class="text-sm font-medium wrap-break-word text-highlighted">{{ control.name }}</b>
+                    <span class="mt-1 text-sm text-default">{{ question.title }}</span>
+                    <small class="text-xs text-muted">{{ question.why }}</small>
+                  </span>
+                  <span class="flex flex-wrap gap-2">
+                    <template v-if="question.yes && question.no">
+                      <UButton
+                        icon="i-lucide-check"
+                        class="min-h-11"
+                        @click="correct(control, question.yes)"
+                      >
+                        Yes
+                      </UButton>
+                      <UButton
+                        color="neutral"
+                        variant="subtle"
+                        class="min-h-11"
+                        @click="correct(control, question.no)"
+                      >
+                        No
+                      </UButton>
+                    </template>
+                    <UButton
+                      :to="`/voice-commands/${control.groupId}/${control.controlId}`"
+                      :color="question.yes ? 'neutral' : 'primary'"
+                      :variant="question.yes ? 'ghost' : 'solid'"
+                      class="min-h-11"
+                    >
+                      {{ question.yes ? 'Change' : 'Name it' }}
+                    </UButton>
+                    <UButton
+                      v-if="!question.yes"
+                      color="neutral"
+                      variant="subtle"
+                      class="min-h-11"
+                      @click="correct(control, { ignored: true })"
+                    >
+                      Leave out
+                    </UButton>
+                  </span>
+                </div>
+              </div>
+            </FormSection>
+
+            <FormSection
               title="Your controls"
-              description="Named automatically. Anything that would undress you is refused."
+              description="Press one to change what you call it. Anything that would undress you is refused."
             >
               <UInput
                 v-model="search"
@@ -503,21 +581,26 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                     v-if="isOpen(group.category)"
                     class="grid grid-cols-[repeat(auto-fill,minmax(min(17rem,100%),1fr))] gap-2"
                   >
-                    <div
+                    <RouterLink
                       v-for="control in group.controls"
                       :key="`${control.groupId}/${control.controlId}`"
-                      class="grid min-h-13 min-w-0 content-center gap-0.5 rounded-field bg-(--aurora-well) px-3.5 py-2"
+                      :to="`/voice-commands/${control.groupId}/${control.controlId}`"
+                      class="grid min-h-13 min-w-0 content-center gap-0.5 rounded-field border border-transparent bg-(--aurora-well) px-3.5 py-2 hover:border-accented"
                     >
                       <b class="text-sm font-medium wrap-break-word text-highlighted">{{ control.name }}</b>
                       <span
-                        v-if="control.phrases.length"
+                        v-if="control.choice?.ignored"
+                        class="text-[13px] text-muted"
+                      >Left out</span>
+                      <span
+                        v-else-if="control.phrases.length"
                         class="text-[13px] wrap-break-word text-muted"
                       >“{{ control.phrases.join('”, “') }}”</span>
                       <span
                         v-else
                         class="text-[13px] text-warning"
                       >No words it can recognize yet</span>
-                    </div>
+                    </RouterLink>
                   </div>
                 </div>
                 <p

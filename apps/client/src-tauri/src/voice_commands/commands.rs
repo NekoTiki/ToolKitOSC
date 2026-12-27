@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use tauri::AppHandle;
 
-use super::model::Settings;
+use super::model::{Choice, Correction, Settings};
 use super::{voice_commands, ControlView, View, ID};
 
 #[tauri::command]
@@ -15,6 +15,7 @@ pub fn voice_commands_settings(app: AppHandle) -> Result<Settings, String> {
 pub fn voice_commands_save(app: AppHandle, settings: Settings) -> Result<(), String> {
     crate::addons::require(&app, ID)?;
     super::store::with(&app, |current| {
+        let settings = Settings { corrections: std::mem::take(&mut current.corrections), ..settings };
         let changed = *current != settings;
         *current = settings;
         ((), changed)
@@ -34,6 +35,20 @@ pub fn voice_commands_state(app: AppHandle) -> Result<View, String> {
 pub fn voice_commands_controls(app: AppHandle) -> Result<Vec<ControlView>, String> {
     crate::addons::require(&app, ID)?;
     Ok(voice_commands(&app).controls.lock().unwrap().clone())
+}
+
+#[tauri::command]
+pub fn voice_commands_correct(app: AppHandle, group_id: String, control_id: String, choice: Choice) -> Result<(), String> {
+    crate::addons::require(&app, ID)?;
+    let avatar_id = crate::setup::avatar_id(&app).ok_or("No avatar yet")?;
+    let targets = crate::setup::with_groups(&app, super::run::targets);
+    let target = targets.into_iter().find(|target| target.group_id == group_id && target.control_id == control_id).ok_or("That control isn't on this avatar anymore")?;
+    super::store::with(&app, |current| {
+        current.correct(Correction { avatar_id, control_id, parameters: target.control.parameters, choice });
+        ((), true)
+    });
+    super::controls_changed(&app);
+    Ok(())
 }
 
 #[tauri::command]
