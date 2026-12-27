@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::names::{off_option, Kind, Spoken};
-use super::words::{number, Language, WORDS};
+use super::words::{number, Language, SOUNDS_LIKE, WORDS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -362,7 +362,8 @@ impl Phrases {
                 let command = words[after..end].iter().map(|token| token.word.as_str()).collect::<Vec<_>>().join(" ");
                 let only = self.twins.get(&plain(&command))?.as_ref();
                 let (act, name, controls) = only.or_else(|| self.commands.get(&command))?;
-                let needed = |token: &Token| if *act == Act::Stop || only.is_some() && *act != Act::Fire && self.vocabulary.contains(&twin(&token.word)) { MIN_TWIN_CONFIDENCE } else { MIN_CONFIDENCE };
+                let split = |word: &str| only.is_some() && self.vocabulary.contains(&twin(word)) || SOUNDS_LIKE.iter().any(|(name, _)| *name == word);
+                let needed = |token: &Token| if *act == Act::Stop || *act != Act::Fire && split(&token.word) { MIN_TWIN_CONFIDENCE } else { MIN_CONFIDENCE };
                 let sure = words[start..end].iter().all(|token| token.confidence >= needed(token));
                 sure.then(|| Heard {
                     act: *act,
@@ -556,5 +557,17 @@ mod tests {
         let lines = Phrases::new(&[spoken(&["pantalon"], &[])], Language::French).grammar("toolkit", &|word| word != "culotte");
         assert!(lines.contains(&"toolkit enlève le pantalon".to_owned()) && lines.contains(&"toolkit active pantalon".to_owned()));
         assert!(lines.contains(&"toolkit enlève manteau".to_owned()) && !lines.contains(&"toolkit enlève culotte".to_owned()));
+    }
+
+    #[test]
+    fn a_name_heard_through_sound_alikes_needs_less_certainty_but_not_to_fire() {
+        let sure = |name: &str, kind: Kind, line: &str, confidence: f32| {
+            let words: Vec<Token> = said(line).into_iter().map(|token| if token.word == name { Token { confidence, ..token } } else { token }).collect();
+            Phrases::new(&[Spoken { kind, ..spoken(&[name], &[]) }], Language::English).hear(&words, None).is_some()
+        };
+        assert!(sure("domi", Kind::Toy, "turn on domi", 0.5));
+        assert!(!sure("domi", Kind::Toy, "turn on domi", 0.4));
+        assert!(!sure("hush", Kind::Toy, "turn on hush", 0.5));
+        assert!(!sure("domi", Kind::Shocker, "fire domi", 0.5) && sure("domi", Kind::Shocker, "fire domi", 0.9));
     }
 }
