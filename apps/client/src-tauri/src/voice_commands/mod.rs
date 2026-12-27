@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::instance::Access;
 use crate::state::AppState;
 use crate::types::{OscArg, OscCommand, OscMessage};
 use model::{Choice, Settings};
@@ -53,6 +54,7 @@ pub enum Phase {
 pub enum Outcome {
     Done,
     Refused,
+    Asking,
     NotUnderstood
 }
 
@@ -76,7 +78,8 @@ pub struct View {
     pub silent: bool,
     pub heard: String,
     pub last: Option<Last>,
-    pub recent: Vec<Last>
+    pub recent: Vec<Last>,
+    pub instance: Option<Access>
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -139,6 +142,14 @@ fn talking(app: &AppHandle) -> bool {
 
 pub fn controls_changed(app: &AppHandle) {
     voice_commands(app).stale.store(true, Ordering::Relaxed);
+}
+
+pub fn follows_instance(app: &AppHandle) -> bool {
+    voice_commands(app).running.lock().unwrap().is_some() && store::get(app).undress.allow
+}
+
+pub fn in_instance(app: &AppHandle, access: Option<Access>) {
+    show(app, |view| view.instance = access);
 }
 
 pub fn avatar_changed(app: &AppHandle) {

@@ -4,6 +4,14 @@ import { listen } from '@tauri-apps/api/event'
 export type VoiceCommandsLanguage = 'english' | 'french'
 export type VoiceCommandsCategory = 'clothing' | 'intimate' | 'accessory' | 'body' | 'other'
 
+export type VoiceCommandsInstance = 'public' | 'group-public' | 'group-plus' | 'group' | 'friends-plus' | 'friends' | 'invite-plus' | 'invite'
+
+export interface VoiceCommandsUndress {
+  allow: boolean
+  places: VoiceCommandsInstance[]
+  ask: boolean
+}
+
 export interface VoiceCommandsSettings {
   language: VoiceCommandsLanguage
   mic: string | null
@@ -11,10 +19,11 @@ export interface VoiceCommandsSettings {
   wakeWord: string
   talk: boolean
   hotkey: string
+  undress: VoiceCommandsUndress
 }
 
 export interface VoiceCommandsHeard {
-  outcome: 'done' | 'refused' | 'not-understood'
+  outcome: 'done' | 'refused' | 'asking' | 'not-understood'
   heard: string
   text: string
   at: number
@@ -31,6 +40,7 @@ export interface VoiceCommandsState {
   heard: string
   last: VoiceCommandsHeard | null
   recent: VoiceCommandsHeard[]
+  instance: VoiceCommandsInstance | null
 }
 
 export interface VoiceCommandsControl {

@@ -7,8 +7,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::audio::{self, Microphone};
 use super::model::{Choice, Settings};
 use super::names::{self, guess, spoken, Clue, Guess, Spoken};
-use super::phrases::{Phrases, Token, UNKNOWN};
-use super::run::{self, Target};
+use super::phrases::{Heard, Phrases, Token, MIN_CONFIDENCE, UNKNOWN};
+use super::run::{self, Avatar, Taken, Target};
 use super::vosk::{Model, Recognizer};
 use super::words::{Category, Language};
 use super::{set_listening, show, store, talking, voice_commands, Ask, ControlView, Outcome, Phase};
@@ -25,6 +25,8 @@ const WAIT: Duration = Duration::from_millis(200);
 const TAIL: Duration = Duration::from_millis(400);
 const SILENT_AFTER: Duration = Duration::from_secs(5);
 const SILENCE: u16 = 30;
+const YES: &str = "yes";
+const YES_WITHIN: Duration = Duration::from_secs(6);
 const LEVEL_EVERY: Duration = Duration::from_millis(100);
 
 struct Ears {
@@ -33,9 +35,36 @@ struct Ears {
     targets: Vec<Target>,
     choices: Vec<Option<Choice>>,
     guesses: Vec<Guess>,
+    ignored: Vec<bool>,
     phrases: Phrases,
+    asks: bool,
+    asked: Option<(Heard, Instant)>,
     waiting: Option<Recognizer>,
     held: Option<Recognizer>
+}
+
+impl Ears {
+    fn obey(&mut self, app: &AppHandle, words: &[Token], wake: Option<&str>, taken: &mut Vec<Taken>) -> bool {
+        let asked = self.asked.take().filter(|(_, at)| at.elapsed() < YES_WITHIN);
+        let (command, confirmed) = match self.phrases.hear(words, wake) {
+            Some(command) => (command, false),
+            None if asked.is_some() && says_yes(words, wake) => (asked.unwrap().0, true),
+            None => {
+                self.asked = asked;
+                return false;
+            }
+        };
+        let avatar = Avatar { targets: &self.targets, guesses: &self.guesses, ignored: &self.ignored };
+        if run::run(app, &avatar, &command, taken, confirmed) {
+            self.asked = Some((command, Instant::now()));
+        }
+        true
+    }
+}
+
+fn says_yes(words: &[Token], wake: Option<&str>) -> bool {
+    let mut said = words.iter().filter(|token| token.word != UNKNOWN && !wake.is_some_and(|wake| wake.split(' ').any(|word| word == token.word))).peekable();
+    said.peek().is_some() && said.all(|token| token.word == YES && token.confidence >= MIN_CONFIDENCE)
 }
 
 fn pause(keep: &AtomicBool, how_long: Duration) {
@@ -81,11 +110,12 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
     let wake_word = (settings.wake && unknown.is_empty()).then_some(wake_word);
     show(app, |view| view.unknown_wake_words = if settings.wake { unknown } else { Vec::new() });
 
+    let asks = settings.undress.allow && settings.undress.ask;
     let targets = crate::setup::with_groups(app, run::targets);
     let avatar_id = crate::setup::avatar_id(app).unwrap_or_default();
     let choices: Vec<Option<Choice>> = targets.iter().map(|target| settings.choice(&avatar_id, &target.control_id, &target.control.parameters).cloned()).collect();
     if let Some(before) = before {
-        if before.choices == choices && before.language == settings.language && before.wake_word == wake_word && before.targets == targets && before.held.is_some() == settings.talk {
+        if before.asks == asks && before.choices == choices && before.language == settings.language && before.wake_word == wake_word && before.targets == targets && before.held.is_some() == settings.talk {
             return Ok(before);
         }
     }
@@ -118,7 +148,11 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
         })
         .unzip();
     let phrases = Phrases::new(&names, settings.language);
-    let recognizer = |before: &str| model.recognizer(audio::RATE as f32, phrases.grammar(before, &known));
+    let recognizer = |before: &str| {
+        let mut lines = phrases.grammar(before, &known);
+        lines.extend(asks.then(|| YES.to_owned()));
+        model.recognizer(audio::RATE as f32, lines)
+    };
     let waiting = wake_word.as_deref().map(recognizer).transpose()?;
     let held = settings.talk.then(|| recognizer("")).transpose()?;
 
@@ -146,7 +180,8 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
         .collect();
     let _ = app.emit("voice-commands-controls", &controls);
     *voice_commands(app).controls.lock().unwrap() = controls;
-    Ok(Ears { language: settings.language, wake_word, targets, choices, guesses, phrases, waiting, held })
+    let ignored = choices.iter().map(|choice| choice.as_ref().is_some_and(|choice| choice.ignored)).collect();
+    Ok(Ears { language: settings.language, wake_word, targets, ignored, choices, guesses, phrases, asks, asked: None, waiting, held })
 }
 
 pub fn run(app: &AppHandle, keep: &AtomicBool) {
@@ -167,6 +202,8 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
     let v = voice_commands(app);
     let mut settings = store::get(app);
     let mut ears = prepare(app, model, &settings, None)?;
+    let mut worn = crate::setup::avatar_id(app);
+    let mut taken: Vec<Taken> = Vec::new();
     let mut microphone: Option<(Microphone, Receiver<Vec<i16>>, Option<String>)> = None;
     let mut retry_at = Instant::now();
     let mut held_until: Option<Instant> = None;
@@ -180,6 +217,11 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
             if settings.language != language {
                 set_listening(app, false);
                 return Ok(());
+            }
+            let now_worn = crate::setup::avatar_id(app);
+            if worn != now_worn {
+                worn = now_worn;
+                taken.clear();
             }
             ears = prepare(app, model, &settings, Some(ears))?;
         }
@@ -247,15 +289,14 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
                 }
                 if let Some(words) = said.filter(|words| !words.is_empty()) {
                     note(app, &words);
-                    match ears.phrases.hear(&words, None) {
-                        Some(command) => run::run(app, &ears.targets, &ears.guesses, &command),
-                        None => run::report(app, Outcome::NotUnderstood, "Didn't catch that".into())
+                    if !ears.obey(app, &words, None, &mut taken) {
+                        run::report(app, Outcome::NotUnderstood, "Didn't catch that".into());
                     }
                 }
             }
             _ => {
                 held_until = None;
-                let (Some(waiting), Some(wake_word)) = (&mut ears.waiting, &ears.wake_word) else {
+                let (Some(waiting), Some(wake_word)) = (&mut ears.waiting, ears.wake_word.clone()) else {
                     set_listening(app, false);
                     continue;
                 };
@@ -267,10 +308,8 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
                         if called {
                             note(app, &words);
                         }
-                        match ears.phrases.hear(&words, Some(wake_word)) {
-                            Some(command) => run::run(app, &ears.targets, &ears.guesses, &command),
-                            None if called => run::report(app, Outcome::NotUnderstood, "No command for this avatar in that".into()),
-                            None => {}
+                        if !ears.obey(app, &words, Some(&wake_word), &mut taken) && called {
+                            run::report(app, Outcome::NotUnderstood, "No command for this avatar in that".into());
                         }
                     }
                     None => set_listening(app, format!(" {} ", waiting.so_far()).contains(&format!(" {wake_word} ")))
@@ -290,6 +329,16 @@ mod tests {
         let control = Control { name: name.into(), group: group.into(), toggle: true, ..Default::default() };
         let guess = guess(&control);
         ask(&guess, choice, phrases, &spoken(&control, &guess, Language::English, &|word| word != "sfx"))
+    }
+
+    #[test]
+    fn only_a_clear_yes_confirms() {
+        let said = |text: &str, confidence| text.split(' ').map(|word| Token { word: word.into(), confidence }).collect::<Vec<_>>();
+        assert!(says_yes(&said("yes", 1.0), Some("toolkit")));
+        assert!(says_yes(&said("toolkit yes [unk]", 1.0), Some("toolkit")));
+        assert!(!says_yes(&said("yes", 0.5), Some("toolkit")));
+        assert!(!says_yes(&said("[unk]", 1.0), None));
+        assert!(!says_yes(&said("yes pants", 1.0), None));
     }
 
     #[test]
