@@ -13,6 +13,7 @@ use crate::state::AppState;
 
 pub const PRESETS: &str = "presets";
 const SAME: f64 = 0.005;
+const NAMES: usize = 3;
 
 type Write = (String, Value);
 pub type Taken = Vec<Write>;
@@ -190,6 +191,20 @@ fn plan(command: &Heard, avatar: &Avatar, taken: &[Vec<Write>], now: Now, preset
     Some(Plan { writes, things, picked, what })
 }
 
+fn changed(plan: &Plan, avatar: &Avatar, now: Now) -> String {
+    let changes = |address: &String| plan.writes.iter().rev().find(|(to, _)| to == address).is_some_and(|(_, value)| now(address).is_none_or(|now| !same(&now, value)));
+    let mut names: Vec<&str> = Vec::new();
+    for target in avatar.targets.iter().filter(|target| target.control.parameters.iter().any(changes)) {
+        if !names.contains(&target.control.name.as_str()) {
+            names.push(&target.control.name);
+        }
+    }
+    let more = names.len().saturating_sub(NAMES);
+    names.truncate(NAMES);
+    let names = names.join(", ");
+    if more > 0 { format!("{names} +{more}") } else { names }
+}
+
 fn rises(before: Option<Value>, after: &Value) -> bool {
     number(after).is_some_and(|after| after > before.as_ref().and_then(number).unwrap_or(0.0) + SAME)
 }
@@ -293,13 +308,17 @@ fn things(count: usize) -> String {
 }
 
 pub fn report(app: &AppHandle, outcome: Outcome, text: String) {
-    super::tell(app, &note(app, outcome, text));
+    answer(app, outcome, text, String::new());
 }
 
-pub fn note(app: &AppHandle, outcome: Outcome, text: String) -> Last {
+fn answer(app: &AppHandle, outcome: Outcome, text: String, detail: String) {
+    super::tell(app, &note(app, outcome, text, detail));
+}
+
+pub fn note(app: &AppHandle, outcome: Outcome, text: String, detail: String) -> Last {
     tracing::debug!("Voice commands: {text}");
     let heard = super::voice_commands(app).view.lock().unwrap().heard.clone();
-    let last = Last { outcome, heard, text, at: chrono::Utc::now().timestamp_millis() };
+    let last = Last { outcome, heard, text, detail, at: chrono::Utc::now().timestamp_millis() };
     show(app, |view| {
         view.recent.insert(0, last.clone());
         view.recent.truncate(RECENT);
@@ -324,6 +343,8 @@ pub fn run(app: &AppHandle, avatar: &Avatar, command: &Heard, taken: &mut Vec<Ta
     };
 
     let (exposed, backs) = if command.act == Act::Dressed { (false, Vec::new()) } else { taken_off(&plan, avatar, &now) };
+    let several = command.controls.len() > 1 || matches!(command.act, Act::Naked | Act::Dressed | Act::Load);
+    let detail = if several { changed(&plan, avatar, &now) } else { String::new() };
     if exposed || command.act == Act::Naked {
         let settings = super::store::get(app).undress;
         let instance = super::voice_commands(app).view.lock().unwrap().instance;
@@ -337,7 +358,7 @@ pub fn run(app: &AppHandle, avatar: &Avatar, command: &Heard, taken: &mut Vec<Ta
                 Act::Load => format!("load {}", plan.what),
                 _ => format!("get {}", plan.what)
             };
-            report(app, Outcome::Asking, format!("Say \"yes\" to {what}"));
+            answer(app, Outcome::Asking, format!("Say \"yes\" to {what}"), detail);
             return true;
         }
     }
@@ -355,7 +376,7 @@ pub fn run(app: &AppHandle, avatar: &Avatar, command: &Heard, taken: &mut Vec<Ta
         Act::Load => format!("Loaded {}", plan.what),
         _ => crate::overlay::capitalize(&plan.what)
     };
-    report(app, Outcome::Done, text);
+    answer(app, Outcome::Done, text, detail);
     false
 }
 
@@ -435,6 +456,20 @@ mod tests {
         assert_eq!(closet.say(Act::Naked, &[], &mut taken), Some((true, vec![to("Pants", json!(false)), to("Outfit", json!(2))])));
         assert_eq!(closet.say(Act::Naked, &[], &mut taken), Some((false, vec![])));
         assert_eq!(closet.say(Act::Dressed, &[], &mut taken), Some((false, vec![to("Pants", json!(true)), to("Outfit", json!(1))])));
+    }
+
+    #[test]
+    fn a_recap_names_what_really_changes() {
+        let names = ["Pants", "Pants", "Shirt", "Belt", "Boots", "Gloves"].map(toggle);
+        let closet = closet(json!(names), json!({ "Pants": true, "Shirt": true, "Belt": false, "Boots": true, "Gloves": true }));
+        let recap = |addresses: &[&str]| {
+            let writes = addresses.iter().map(|address| to(address, json!(false))).collect();
+            let avatar = Avatar { targets: &closet.targets, guesses: &closet.guesses, ignored: &[] };
+            changed(&Plan { writes, things: 0, picked: None, what: String::new() }, &avatar, &|address| closet.now.get(address).cloned())
+        };
+        assert_eq!(recap(&["Pants", "Shirt", "Belt"]), "Pants, Shirt");
+        assert_eq!(recap(&["Pants", "Shirt", "Boots", "Gloves"]), "Pants, Shirt, Boots +1");
+        assert_eq!(recap(&["Belt"]), "");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use super::phrases::{Heard, Phrases, Token, MIN_CONFIDENCE, UNKNOWN};
 use super::run::{self, Avatar, Taken, Target};
 use super::vosk::{Model, Recognizer};
 use super::words::{Category, Language};
-use super::{set_listening, show, store, talking, voice_commands, Ask, ControlView, Outcome, Phase};
+use super::{set_listening, show, store, talking, voice_commands, Ask, ControlView, Outcome, Phase, YES_WITHIN};
 
 fn note(app: &AppHandle, words: &[Token]) {
     let heard = words.iter().map(|token| if token.word == UNKNOWN { "..." } else { &token.word }).collect::<Vec<_>>().join(" ");
@@ -26,7 +26,6 @@ const TAIL: Duration = Duration::from_millis(400);
 const SILENT_AFTER: Duration = Duration::from_secs(5);
 const SILENCE: u16 = 30;
 const YES: &str = "yes";
-const YES_WITHIN: Duration = Duration::from_secs(8);
 const LEVEL_EVERY: Duration = Duration::from_millis(100);
 
 struct Ears {
@@ -319,7 +318,7 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
                             if tried(&words, &wake_word) {
                                 run::report(app, Outcome::NotUnderstood, why);
                             } else {
-                                run::note(app, Outcome::NotUnderstood, why);
+                                run::note(app, Outcome::NotUnderstood, why, String::new());
                             }
                         }
                     }

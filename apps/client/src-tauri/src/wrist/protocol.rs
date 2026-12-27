@@ -208,7 +208,29 @@ pub struct State {
     #[serde(default)]
     pub asking: Vec<Ask>,
     #[serde(default)]
-    pub avatars: Option<Avatars>
+    pub avatars: Option<Avatars>,
+    #[serde(default)]
+    pub voice: Voice
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Voice {
+    pub listening: bool,
+    pub answer: Option<VoiceAnswer>
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VoiceAnswer {
+    pub at: u64,
+    pub outcome: crate::voice_commands::Outcome,
+    pub text: String,
+    pub detail: String
+}
+
+impl VoiceAnswer {
+    pub fn waits_for_yes(&self, now: u64) -> bool {
+        self.outcome == crate::voice_commands::Outcome::Asking && u128::from(now.saturating_sub(self.at)) < crate::voice_commands::YES_WITHIN.as_millis()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

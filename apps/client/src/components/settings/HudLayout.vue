@@ -31,7 +31,8 @@ const CARDS: Record<OverlayHudCard, CardInfo> = {
   controlledBy: { name: 'Requests', title: 'Kim', note: 'wants to join', about: 'Who asks to join your share page or to control you. Answer on your wrist.', sometimes: true, icon: 'i-lucide-user-plus', tint: 'bg-teal-300/20 text-teal-200' },
   leash: { name: 'Leash', title: 'Mika', note: 'pulls', about: 'Who pulls, where and how hard. Only while someone pulls.', sometimes: true, icon: 'i-tkosc-collar', tint: 'bg-pink-400/20 text-pink-300' },
   toys: { name: 'Toys', title: 'Lush 60 %', note: 'Hush 25 %', about: "Each toy's level, amber while touch drives it", sometimes: true, icon: 'i-lucide-vibrate', tint: 'bg-orange-400/20 text-orange-300' },
-  warnings: { name: 'Warnings', title: 'OpenShock', note: 'Not connected', about: 'An add-on that needs you. Only while there is one.', sometimes: true, icon: 'i-lucide-triangle-alert', tint: 'bg-red-400/20 text-red-300' }
+  warnings: { name: 'Warnings', title: 'OpenShock', note: 'Not connected', about: 'An add-on that needs you. Only while there is one.', sometimes: true, icon: 'i-lucide-triangle-alert', tint: 'bg-red-400/20 text-red-300' },
+  voiceCommands: { name: 'Voice commands', title: 'Say "yes"', note: 'to take off 5 things', about: 'What your voice changed, why it did nothing, or a question with the time left to say “yes”. Needs the Voice commands add-on.', sometimes: true, icon: 'i-lucide-mic', tint: 'bg-violet-400/20 text-violet-300' }
 }
 
 const COLUMNS = [

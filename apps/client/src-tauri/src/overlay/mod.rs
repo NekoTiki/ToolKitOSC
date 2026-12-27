@@ -173,6 +173,15 @@ pub fn automation_message(app: &AppHandle, text: &str) {
     push(app, |_| true, Toast { kind: Kind::Automation, who: None, what: text.to_owned(), detail: String::new() });
 }
 
+pub fn voice_changed(app: &AppHandle) {
+    panel::refresh(app);
+}
+
+pub fn hud_shows(app: &AppHandle, card: model::HudCard) -> bool {
+    let hud = store::get(app).hud;
+    crate::addons::is_on(app, "overlay") && hud.enabled && hud.is_on(card) && overlay(app).panel.lock().unwrap().running()
+}
+
 pub fn voice_message(app: &AppHandle, text: &str, detail: String) {
     push(app, |_| true, Toast { kind: Kind::Voice, who: None, what: text.to_owned(), detail });
 }

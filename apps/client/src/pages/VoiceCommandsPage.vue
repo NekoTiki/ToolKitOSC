@@ -113,7 +113,7 @@ const PARAMETERS = [
 
 const { isOn } = useAddons()
 const FEEDBACK = [
-  { key: 'messages' as const, label: 'Message in VR', text: 'What it did, or why it didn\'t. Shown by XSOverlay or OVR Toolkit.' },
+  { key: 'messages' as const, label: 'Message in VR', text: 'What it did, or why it didn\'t. Through XSOverlay or OVR Toolkit, unless the HUD already shows it.' },
   { key: 'listeningParameter' as const, label: 'Tell your avatar', text: 'Sends TKOSC/VoiceCommands/Listening while it hears a command.' }
 ]
 
@@ -293,7 +293,7 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                   />
                   <span class="grid min-w-0 gap-0.5">
                     <b class="text-sm font-medium wrap-break-word text-highlighted">{{ item.heard ? `“${item.heard}”` : 'Nothing' }}</b>
-                    <small class="text-xs text-muted">{{ item.text }}</small>
+                    <small class="text-xs text-muted">{{ item.detail ? `${item.text}: ${item.detail}` : item.text }}</small>
                   </span>
                 </div>
                 <p

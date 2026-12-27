@@ -5,7 +5,7 @@ describe('HUD layout', () => {
   it('reads and writes the same arrangement', () => {
     const lists = hudLists(DEFAULT_ARRANGEMENT)
 
-    expect(lists['bottom-left']).toEqual(['status', 'lastAction', 'radialHelper', 'controlledBy', 'warnings'])
+    expect(lists['bottom-left']).toEqual(['status', 'lastAction', 'radialHelper', 'controlledBy', 'warnings', 'voiceCommands'])
     expect(lists.off).toEqual(['location', 'remotes', 'leash', 'toys'])
     expect(hudLists(arrangementOf(lists, DEFAULT_ARRANGEMENT))).toEqual(lists)
   })
@@ -17,7 +17,7 @@ describe('HUD layout', () => {
     expect(lists['top-right']).toEqual(['warnings', 'toys'])
     expect(placeOf(lists, 'toys')).toBe('top-right')
     expect(saved.toys).toBe(true)
-    expect(saved.cards).toHaveLength(9)
+    expect(saved.cards).toHaveLength(10)
   })
 
   it('remembers where a hidden card was', () => {

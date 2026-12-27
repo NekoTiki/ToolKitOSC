@@ -27,7 +27,7 @@ export interface OverlayPanel {
 }
 
 export type OverlaySpot = 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-center' | 'bottom-right'
-export type OverlayHudCard = 'status' | 'location' | 'lastAction' | 'radialHelper' | 'remotes' | 'controlledBy' | 'leash' | 'toys' | 'warnings'
+export type OverlayHudCard = 'status' | 'location' | 'lastAction' | 'radialHelper' | 'remotes' | 'controlledBy' | 'leash' | 'toys' | 'warnings' | 'voiceCommands'
 
 export interface OverlayHud {
   enabled: boolean
@@ -53,6 +53,7 @@ export interface OverlayHud {
   radialHelper: boolean
   remotes: boolean
   controlledBy: boolean
+  voiceCommands: boolean
 }
 
 export interface OverlaySettings {

@@ -33,6 +33,7 @@ export interface VoiceCommandsHeard {
   outcome: 'done' | 'refused' | 'asking' | 'not-understood'
   heard: string
   text: string
+  detail: string
   at: number
 }
 

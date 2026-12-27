@@ -819,7 +819,7 @@ mod tests {
         let mut panel = on_page("Overlay");
         panel.state.hud.enabled = true;
         panel.state.panel.movable = true;
-        for (tab, last) in [("Wrist", "Reset on wrist"), ("HUD", "How fast it catches up"), ("Cards", "Warnings"), ("Toasts", "Send a test toast")] {
+        for (tab, last) in [("Wrist", "Reset on wrist"), ("HUD", "How fast it catches up"), ("Cards", "Voice commands"), ("Toasts", "Send a test toast")] {
             press(&ctx, &mut panel, tab);
             assert!(find(&ctx, &mut panel, last).bottom() <= PANE.y - MARGIN, "{tab} fits without scrolling");
         }

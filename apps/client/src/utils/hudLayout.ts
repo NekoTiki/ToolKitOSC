@@ -42,7 +42,7 @@ export const moveCard = (lists: HudLists, card: OverlayHudCard, to: HudPlace, in
 }
 
 export const DEFAULT_ARRANGEMENT: HudArrangement = {
-  cards: (['status', 'location', 'lastAction', 'radialHelper', 'remotes', 'controlledBy', 'leash', 'toys', 'warnings'] as const).map((card) => ({ card, spot: 'bottom-left' })),
+  cards: (['status', 'location', 'lastAction', 'radialHelper', 'remotes', 'controlledBy', 'leash', 'toys', 'warnings', 'voiceCommands'] as const).map((card) => ({ card, spot: 'bottom-left' })),
   status: true,
   location: false,
   lastAction: true,
@@ -51,5 +51,6 @@ export const DEFAULT_ARRANGEMENT: HudArrangement = {
   controlledBy: true,
   leash: false,
   toys: false,
-  warnings: true
+  warnings: true,
+  voiceCommands: true
 }

@@ -57,7 +57,8 @@ fn card_name(card: HudCard) -> (&'static str, &'static str) {
         HudCard::ControlledBy => ("Requests", "Who asks to join or to control you"),
         HudCard::Leash => ("Leash", "Who pulls, where and how hard"),
         HudCard::Toys => ("Toys", "Each toy's level"),
-        HudCard::Warnings => ("Warnings", "An add-on that needs you")
+        HudCard::Warnings => ("Warnings", "An add-on that needs you"),
+        HudCard::VoiceCommands => ("Voice commands", "What your voice changed, and when to say yes")
     }
 }
 
@@ -138,7 +139,8 @@ fn cards(ui: &mut Ui, cx: &mut Cx, hud: &mut HudSettings) -> Option<HudCard> {
         hud_switch(ui, cx, enabled, hud);
         return None;
     }
-    let height = (ui.available_height() - 2.0 * GAP) / 3.0;
+    let rows = HudCard::ALL.len().div_ceil(3) as f32;
+    let height = (ui.available_height() - (rows - 1.0) * GAP) / rows;
     let mut opened = None;
     for row in HudCard::ALL.chunks(3) {
         for (card, rect) in row.iter().zip(widgets::columns::<3>(ui, height)) {
