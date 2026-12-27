@@ -69,6 +69,8 @@ const toggle = async (addon: Addon, enabled: boolean): Promise<void> => {
   }
 }
 
+const hasOwnPage = (addon: Addon): boolean => !ADDON_SETUP[addon.id]?.startsWith('/settings/')
+
 const canLaunch = (addon: Addon): boolean =>
   addon.id === 'intiface' && addon.enabled && intifaceInstalled.value && intifaceServers.value.some((server) => server.local && server.status === 'error')
 </script>
@@ -91,7 +93,7 @@ const canLaunch = (addon: Addon): boolean =>
   />
 
   <!-- A list per group, one line per add-on: its name and badges, what it does (or its status
-       while on), then Set up and the switch. Add-ons this OS can't run aren't listed at all. -->
+       while on), then Set up or Open and the switch. Add-ons this OS can't run aren't listed at all. -->
   <div class="gap-3.5 @4xl:columns-2">
     <section
       v-for="group in groups"
@@ -157,14 +159,14 @@ const canLaunch = (addon: Addon): boolean =>
               Launch it
             </UButton>
             <UButton
-              v-if="addon.enabled"
-              :to="ADDON_SETUP[addon.id] ?? '/settings/addons'"
-              icon="i-lucide-settings-2"
+              v-if="addon.enabled && ADDON_SETUP[addon.id]"
+              :to="ADDON_SETUP[addon.id]"
+              :icon="hasOwnPage(addon) ? 'i-lucide-arrow-right' : 'i-lucide-settings-2'"
               color="neutral"
               variant="subtle"
               class="rounded-2xl"
             >
-              Set up
+              {{ hasOwnPage(addon) ? 'Open' : 'Set up' }}
             </UButton>
             <USwitch
               :model-value="addon.enabled"
