@@ -22,9 +22,6 @@ import { TILE_BADGES } from './tileBadges'
 type Props = {
   lastUser?: LastUser
   control: ControlType
-  // Edit mode (desktop client): large Edit / Activity / Delete buttons over the tile, and a drag
-  // handle. Replaces the old right-click menu, which VR pointers and touch can't open.
-  edit?: boolean
   offline?: boolean
   // Blocking states (viewer side): the tile can't be used at all.
   locked?: boolean
@@ -49,9 +46,6 @@ type Props = {
 
 const props = defineProps<Props>()
 defineEmits<{
-  (e: 'edit', id: string): void
-  (e: 'logs', id: string): void
-  (e: 'delete', id: string): void
   (e: 'command', command: CommandWithoutIds): void
   (e: 'make-pattern'): void
 }>()
@@ -226,7 +220,7 @@ const blocker = computed<{ icon: string; label: string } | null>(() => {
     />
 
     <div
-      v-if="blocker && !edit"
+      v-if="blocker"
       class="absolute inset-0 z-20 flex cursor-not-allowed items-end rounded-panel bg-black/45 bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgb(255_255_255/0.05)_10px_20px)] p-(--tile-pad)"
       @click.stop
     >
@@ -242,7 +236,7 @@ const blocker = computed<{ icon: string; label: string } | null>(() => {
     <!-- Paused: avatar touch is driving this toy. Unlike the blockers above, the tile still takes
     input (the scrim lets clicks through), and it doesn't say why. -->
     <div
-      v-if="control.paused && !blocker && !edit"
+      v-if="control.paused && !blocker"
       class="pointer-events-none absolute inset-0 z-10 flex items-end rounded-panel bg-black/30 p-(--tile-pad)"
     >
       <span class="flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-xs font-medium text-muted">
@@ -252,46 +246,6 @@ const blocker = computed<{ icon: string; label: string } | null>(() => {
         />
         Paused
       </span>
-    </div>
-
-    <!-- Edit mode: labeled, icon-over-text buttons big enough for a VR pointer. `.handle` is the
-    only element vue-draggable-plus grabs to reorder, so clicks on the other buttons never start a
-    drag. -->
-    <div
-      v-if="edit"
-      class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-panel bg-(--ui-bg)/75 p-2 ring-2 ring-primary/60"
-    >
-      <span
-        class="handle flex cursor-grab items-center gap-1 rounded-full bg-primary py-1 pr-3 pl-2 text-xs font-semibold text-inverted select-none active:cursor-grabbing"
-        title="Drag to move"
-      >
-        <UIcon
-          name="i-lucide-grip-vertical"
-          class="size-4"
-        />
-        Move
-      </span>
-      <div class="flex gap-2">
-        <button
-          v-for="action in [
-            { key: 'edit', icon: 'i-lucide-pen', label: 'Edit' },
-            { key: 'logs', icon: 'i-lucide-history', label: 'Activity' },
-            { key: 'delete', icon: 'i-lucide-trash-2', label: 'Delete' }
-          ] as const"
-          :key="action.key"
-          type="button"
-          class="flex size-[clamp(2.75rem,calc(var(--tile-cell)*0.3),3.5rem)] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-field border border-default bg-elevated text-[10px] transition-colors hover:bg-accented"
-          :class="action.key === 'delete' ? 'text-error' : 'text-highlighted'"
-          :aria-label="action.label"
-          @click.stop="action.key === 'edit' ? $emit('edit', control.id) : action.key === 'logs' ? $emit('logs', control.id) : $emit('delete', control.id)"
-        >
-          <UIcon
-            :name="action.icon"
-            class="size-5"
-          />
-          {{ action.label }}
-        </button>
-      </div>
     </div>
   </div>
 </template>

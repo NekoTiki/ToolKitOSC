@@ -80,7 +80,7 @@ const toggle = (pattern: IntifacePatternDefinition, checked: boolean): void => {
         Manage patterns →
       </ULink>
     </template>
-    <div class="grid gap-2 sm:grid-cols-2">
+    <div class="grid gap-2">
       <CheckChip
         v-for="(pattern, index) in patterns"
         :id="`intiface-pattern-${index}`"
@@ -124,7 +124,7 @@ const toggle = (pattern: IntifacePatternDefinition, checked: boolean): void => {
     </div>
 
     <template v-if="viewerPatterns?.enabled">
-      <div class="grid gap-x-7 gap-y-4 sm:grid-cols-2">
+      <div class="grid gap-x-7 gap-y-4">
         <UFormField :label="`Highest intensity: ${Math.round(viewerOptions.maxIntensity * 100)}%`">
           <USlider
             :model-value="viewerOptions.maxIntensity"

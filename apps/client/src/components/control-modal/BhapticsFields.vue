@@ -102,7 +102,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
         :items="sideItems"
       />
     </UFormField>
-    <div class="grid gap-x-7 gap-y-4 sm:grid-cols-2">
+    <div class="grid gap-x-7 gap-y-4">
       <UFormField
         label="Targets"
         description="Bigger targets are easier to hit with a VR pointer."

@@ -11,7 +11,7 @@ defineSlots<{ actions?(): unknown }>()
 </script>
 
 <template>
-  <div class="grid min-w-0 flex-1 gap-0.5">
+  <div class="grid min-w-48 flex-1 gap-0.5">
     <nav
       v-if="crumbs?.length"
       aria-label="Breadcrumb"
@@ -53,7 +53,7 @@ defineSlots<{ actions?(): unknown }>()
 
   <div
     v-if="$slots.actions"
-    class="flex shrink-0 flex-wrap items-center gap-2"
+    class="flex max-w-full shrink-0 flex-wrap items-center gap-2"
   >
     <slot name="actions" />
   </div>

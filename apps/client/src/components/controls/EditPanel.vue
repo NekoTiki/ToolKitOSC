@@ -1,0 +1,160 @@
+<script setup lang="ts">
+import ControlSettings from '@renderer/components/controls/ControlSettings.vue'
+import SidePanel from '@renderer/components/controls/SidePanel.vue'
+import DraftNotice from '@renderer/components/DraftNotice.vue'
+import IconSelectMenu from '@renderer/components/IconSelectMenu.vue'
+import { useControlEditor } from '@renderer/composables/useControlEditor'
+import { useControls } from '@renderer/composables/useControls'
+import type { ControlType } from '@toolkitosc/shared-ui'
+import { isOpenShockType } from '@toolkitosc/shared-ui'
+import _ from 'lodash'
+import { computed, onBeforeUnmount, watch } from 'vue'
+
+const SAVE_AFTER_MS = 400
+
+const props = defineProps<{ control: ControlType; groupId: string }>()
+const emit = defineEmits<{ close: []; move: [groupId: string]; shift: [by: -1 | 1]; duplicate: []; delete: []; activity: [] }>()
+
+const { controls, updateControl } = useControls()
+
+const editor = useControlEditor(props.control)
+const { model, type, problem } = editor
+const controlId = props.control.id
+
+const save = (): void => {
+  const control = editor.finished()
+  const group = controls.value.find((g) => g.controls.some((c) => c.id === controlId))
+  const live = group?.controls.find((c) => c.id === controlId)
+
+  if (control && group) updateControl(group.id, { ...control, pinned: live?.pinned })
+}
+const saveSoon = _.debounce(save, SAVE_AFTER_MS)
+
+watch(model, () => saveSoon(), { deep: true })
+onBeforeUnmount(() => saveSoon.flush())
+
+const duplicate = (): void => {
+  saveSoon.flush()
+  emit('duplicate')
+}
+
+const keep = (): void => {
+  model.value.createdBy = undefined
+}
+
+const groupItems = computed(() => controls.value.map((group) => ({ label: group.name, value: group.id })))
+const index = computed(() => controls.value.find((group) => group.id === props.groupId)?.controls.findIndex((c) => c.id === controlId) ?? 0)
+const count = computed(() => controls.value.find((group) => group.id === props.groupId)?.controls.length ?? 0)
+</script>
+
+<template>
+  <SidePanel
+    title="Control"
+    close-label="Done"
+    @close="emit('close')"
+  >
+    <DraftNotice
+      v-if="model.createdBy"
+      :created-by="model.createdBy"
+      @keep="keep"
+      @discard="emit('delete')"
+    />
+    <UFormField label="Name">
+      <UInput
+        v-model="model.name"
+        placeholder="Name this control"
+        class="w-full"
+      />
+    </UFormField>
+    <UFormField
+      v-if="!isOpenShockType(type)"
+      label="Icon"
+    >
+      <IconSelectMenu
+        v-model="model.icon"
+        class="w-full"
+        @keyup.backspace="model.icon = ''"
+      />
+    </UFormField>
+
+    <ControlSettings :editor="editor" />
+
+    <UFormField label="Group">
+      <USelect
+        :model-value="groupId"
+        :items="groupItems"
+        class="w-full"
+        @update:model-value="emit('move', $event)"
+      />
+    </UFormField>
+    <UFormField label="Place in the group">
+      <div class="grid grid-cols-2 gap-2">
+        <UButton
+          icon="i-lucide-chevron-left"
+          color="neutral"
+          variant="outline"
+          block
+          class="min-h-11"
+          :disabled="index <= 0"
+          @click="emit('shift', -1)"
+        >
+          Earlier
+        </UButton>
+        <UButton
+          trailing-icon="i-lucide-chevron-right"
+          :ui="{ trailingIcon: 'ms-0' }"
+          color="neutral"
+          variant="outline"
+          block
+          class="min-h-11"
+          :disabled="index >= count - 1"
+          @click="emit('shift', 1)"
+        >
+          Later
+        </UButton>
+      </div>
+    </UFormField>
+    <UButton
+      icon="i-lucide-history"
+      color="neutral"
+      variant="outline"
+      block
+      class="min-h-11"
+      @click="emit('activity')"
+    >
+      Activity
+    </UButton>
+    <div class="grid grid-cols-2 gap-2">
+      <UButton
+        icon="i-lucide-copy"
+        color="neutral"
+        variant="outline"
+        block
+        class="min-h-11"
+        @click="duplicate"
+      >
+        Duplicate
+      </UButton>
+      <UButton
+        icon="i-lucide-trash-2"
+        color="error"
+        variant="outline"
+        block
+        class="min-h-11"
+        @click="emit('delete')"
+      >
+        Delete
+      </UButton>
+    </div>
+
+    <template #footer>
+      <p
+        class="text-[13px]"
+        :class="problem ? 'text-warning' : 'text-muted'"
+        role="status"
+      >
+        {{ problem ? `Not saved yet. ${problem}` : 'Changes save as you make them.' }}
+      </p>
+    </template>
+  </SidePanel>
+</template>

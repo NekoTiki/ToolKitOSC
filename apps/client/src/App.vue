@@ -31,7 +31,7 @@ useMcpBridge()
 </script>
 
 <template>
-  <UApp>
+  <UApp :toaster="{ position: 'bottom-center' }">
     <div class="flex h-dvh flex-col">
       <TitleBar />
       <TopBar />

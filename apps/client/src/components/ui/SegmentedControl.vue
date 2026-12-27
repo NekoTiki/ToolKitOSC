@@ -13,7 +13,7 @@ const model = defineModel<T>({ required: true })
 
 <template>
   <div
-    class="flex shrink-0 gap-1 rounded-[calc(var(--ui-radius)*4)] glass p-1"
+    class="flex max-w-full shrink-0 flex-wrap gap-1 rounded-[calc(var(--ui-radius)*4)] glass p-1"
     role="group"
     :aria-label="ariaLabel"
   >

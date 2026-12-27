@@ -1,9 +1,8 @@
-import { useAvatarDetails } from '@renderer/composables/useAvatarDetails'
-import { useControls } from '@renderer/composables/useControls'
-import { toyKey, useIntiface } from '@renderer/composables/useIntiface'
+import { useIntiface } from '@renderer/composables/useIntiface'
 import { useOpenShock } from '@renderer/composables/useOpenShock'
+import { usePickableParameters } from '@renderer/composables/usePickableParameters'
 import { usePresets } from '@renderer/composables/usePresets'
-import { isNoisyAddress } from '@renderer/utils/addressFilter'
+import { newOption, togglesOf } from '@renderer/utils/toggleOptions'
 import { getUUID } from '@renderer/utils/uuid'
 import type {
   BhapticsControl,
@@ -26,10 +25,6 @@ import _ from 'lodash'
 import type { ComputedRef, Ref, WritableComputedRef } from 'vue'
 import { computed, ref, watch } from 'vue'
 
-// State and rules for the control editor page (pages/ControlEditorPage.vue): the draft control,
-// per-type defaults, the parameter list for the address pickers, and validation. Kept out of the
-// page so its template is only about layout.
-//
 // Every type's fields at once, all optional: a draft changes type as the user clicks through the
 // type cards, and the page reads whichever fields the current type uses. `type` is dropped from
 // each before merging (the literals would intersect to `never`) and added back as the union;
@@ -77,8 +72,8 @@ const typeDefaults: Record<ControlType['type'], (m: AnyDraft) => void> = {
     m.inputAddress = ''
     m.options = [{ name: '', value: 0, icon: '' }]
   },
-  'boolean-group': (m) => (m.inputs = [{ inputAddress: '' }]),
-  'boolean-enum': (m) => (m.inputs = [{ id: getUUID(), name: '', icon: '', inputAddress: { true: [''], false: [''] } }]),
+  'boolean-group': (m) => (m.inputs = []),
+  'boolean-enum': (m) => (m.inputs = [newOption([], 0), newOption([], 1)]),
   'open-shock-shocker': (m) => shockerDefaults(m, { min: 0, max: 100 }, { min: 300, max: 1000 }),
   // Fixed keeps each range's min and max equal: the host sends the minimum.
   'open-shock-fixed': (m) => shockerDefaults(m, { min: 25, max: 25 }, { min: 1000, max: 1000 }),
@@ -135,17 +130,11 @@ export interface ShockerOption {
   value: string
 }
 
-export type EditorErrors = Partial<Record<'name' | 'address' | 'options' | 'inputs' | 'shockers' | 'range' | 'actuators' | 'patterns' | 'preset' | 'positions' | 'muscles', string>>
-
 export interface ControlEditor {
   model: Ref<AnyDraft>
   type: WritableComputedRef<ControlType['type'] | undefined>
-  targetGroupId: Ref<string>
-  isNew: boolean
-  dirty: ComputedRef<boolean>
-  errors: Ref<EditorErrors>
-  addresses: ComputedRef<{ label: string; value: string | undefined }[]>
-  showAllAddresses: Ref<boolean>
+  problem: ComputedRef<string | undefined>
+  addresses: ComputedRef<{ label: string; value: string }[]>
   presetId: WritableComputedRef<string>
   openShockAvailable: ComputedRef<boolean>
   intiface: {
@@ -155,36 +144,26 @@ export interface ControlEditor {
   }
   hasPresets: ComputedRef<boolean>
   shockerList: Ref<ShockerOption[]>
-  previewUnavailable: ComputedRef<boolean>
-  validate: () => boolean
-  save: () => boolean
+  finished: () => ControlType | undefined
 }
 
-export function useControlEditor(groupId: string, controlId: string | null): ControlEditor {
-  const { getControl, addControl, updateControl, deleteControl } = useControls()
-  const { avatarDetails } = useAvatarDetails()
+export function useControlEditor(source: ControlType | ControlType['type']): ControlEditor {
+  const { parameters } = usePickableParameters()
   const { getShockers, isAvailable: openShockAvailable } = useOpenShock()
   const { devices: intifaceDevices, knownDevices: intifaceKnownDevices, isAvailable: intifaceAvailable } = useIntiface()
   const { presets } = usePresets()
 
-  // `getControl` returns the computed copy with flags derived from the profile and services - strip
-  // them so they're never saved back.
-  const source = controlId ? getControl(groupId, controlId) : undefined
   const initial = (): AnyDraft => {
-    if (!source) return { type: 'boolean', name: '', inputAddress: '' }
+    if (typeof source !== 'string') return _.omit(_.cloneDeep(source), ['locked', 'unavailable', 'paused', 'limits', 'groupRules']) as AnyDraft
 
-    return _.omit(_.cloneDeep(source), ['locked', 'unavailable', 'paused', 'limits', 'groupRules']) as AnyDraft
+    const draft: AnyDraft = { type: source, name: '' }
+    typeDefaults[source](draft)
+
+    return draft
   }
 
   // Cast rather than ref<AnyDraft>(): unwrapping this wide type sends TS past its depth limit.
   const model = ref(initial()) as Ref<AnyDraft>
-  const snapshot = JSON.stringify(model.value)
-  const targetGroupId = ref(groupId)
-  const errors = ref<EditorErrors>({})
-  const showAllAddresses = ref(false)
-
-  const dirty = computed(() => JSON.stringify(model.value) !== snapshot || targetGroupId.value !== groupId)
-
   const type = computed({
     get: () => model.value.type,
     set: (value) => {
@@ -202,19 +181,16 @@ export function useControlEditor(groupId: string, controlId: string | null): Con
       if (reverse && (value === 'boolean' || value === 'button')) model.value.reverse = reverse
       // From one Shocker type to another: the shockers, mode and cooldown too.
       if (fromShocker && isOpenShockType(value)) Object.assign(model.value, { mode, shockers, cooldown })
-      errors.value = {}
     }
   })
 
   const addresses = computed(() => {
     const wanted = model.value.type ? ADDRESS_TYPE[model.value.type] : undefined
 
-    if (!avatarDetails.value || !wanted) return []
-
-    return avatarDetails.value.parameters
-      .filter((param) => param.input?.type === wanted && (showAllAddresses.value || !isNoisyAddress(param.name)))
-      .map((param) => ({ label: param.name, value: param.input?.address }))
-      .sort((a, b) => a.label.localeCompare(b.label))
+    return parameters.value
+      .filter((param) => param.kind === wanted)
+      .sort((a, b) => Number(b.setting) - Number(a.setting))
+      .map((param) => ({ label: param.name, value: param.address }))
   })
 
   // Picking a preset fills in an empty name/icon from it.
@@ -247,120 +223,81 @@ export function useControlEditor(groupId: string, controlId: string | null): Con
     { immediate: true }
   )
 
-  const intifaceUnavailable = computed(
-    () => !intifaceAvailable.value || (model.value.actuators ?? []).every((actuator) => !intifaceDevices.value.has(toyKey(actuator.server, actuator.deviceIndex)))
-  )
-
-  const previewUnavailable = computed(
-    () =>
-      (isOpenShockType(model.value.type) && !openShockAvailable.value) ||
-      ((model.value.type === 'intiface-toy' || model.value.type === 'intiface-pattern') && intifaceUnavailable.value)
-  )
-
-  const validate = (): boolean => {
+  const problem = computed((): string | undefined => {
     const m = model.value
-    const next: EditorErrors = {}
 
-    if (!m.name?.trim()) next.name = 'Give the control a name.'
+    if (!m.name?.trim()) return 'Give the control a name.'
 
     switch (m.type) {
       case 'boolean':
       case 'button':
       case 'slider':
-        if (!m.inputAddress) next.address = 'Pick the parameter this control changes.'
+        if (!m.inputAddress) return 'Pick the parameter this control changes.'
         break
       case 'enum':
       case 'step-enum':
-        if (!m.inputAddress) next.address = 'Pick the parameter this control changes.'
-        if (!m.options?.length || m.options.some((option) => !option.name.trim())) next.options = 'Every option needs a name.'
+        if (!m.inputAddress) return 'Pick the parameter this control changes.'
+        if (!m.options?.length || m.options.some((option) => !option.name.trim())) return 'Every option needs a name.'
         break
       case 'boolean-group':
-        if (!(m.inputs as BooleanGroupControl['inputs'] | undefined)?.some((input) => input.inputAddress)) next.inputs = 'Add at least one parameter.'
+        if (!(m.inputs as BooleanGroupControl['inputs'] | undefined)?.some((input) => input.inputAddress)) return 'Add at least one parameter.'
         break
       case 'boolean-enum':
-        if (!m.inputs?.length || (m.inputs as BooleanEnumControl['inputs']).some((input) => !input.name.trim())) next.inputs = 'Every option needs a name.'
+        if (!m.inputs?.length || (m.inputs as BooleanEnumControl['inputs']).some((input) => !input.name.trim())) return 'Every option needs a name.'
+        if (!togglesOf(m.inputs as BooleanEnumControl['inputs']).length) return 'Pick at least one toggle.'
         break
       case 'open-shock-shocker':
       case 'open-shock-fixed':
       case 'open-shock-choice':
-        if (!m.shockers?.length) next.shockers = 'Pick at least one shocker.'
-        if (m.intensity && m.intensity.min > m.intensity.max) next.range = 'Minimum intensity is higher than the maximum.'
-        else if (m.duration && m.duration.min > m.duration.max) next.range = 'Minimum duration is longer than the maximum.'
+        if (!m.shockers?.length) return 'Pick at least one shocker.'
+        if (m.intensity && m.intensity.min > m.intensity.max) return 'Minimum intensity is higher than the maximum.'
+        if (m.duration && m.duration.min > m.duration.max) return 'Minimum duration is longer than the maximum.'
         break
       case 'intiface-toy':
-        if (!m.actuators?.length) next.actuators = 'Pick at least one toy.'
+        if (!m.actuators?.length) return 'Pick at least one toy.'
         break
       case 'intiface-pattern':
-        if (!m.actuators?.length) next.actuators = 'Pick at least one toy.'
-        if (!m.allowedPatterns?.length) next.patterns = 'Pick at least one pattern.'
+        if (!m.actuators?.length) return 'Pick at least one toy.'
+        if (!m.allowedPatterns?.length) return 'Pick at least one pattern.'
         break
       case 'preset':
-        if (!m.presetId) next.preset = 'Pick a preset.'
+        if (!m.presetId) return 'Pick a preset.'
         break
       case 'bhaptics':
-        if (!m.positions?.length) next.positions = 'Pick a device.'
+        if (!m.positions?.length) return 'Pick a device.'
         break
       case 'owo':
-        if (!m.muscles?.length) next.muscles = 'Pick at least one muscle.'
-        else if (!m.sensations?.length) next.muscles = 'Pick at least one sensation.'
+        if (!m.muscles?.length) return 'Pick at least one muscle.'
+        if (!m.sensations?.length) return 'Pick at least one sensation.'
         break
       case 'voice-fx':
-        if (m.kind === 'pick' && !m.effects?.length) next.options = 'Pick at least one effect.'
+        if (m.kind === 'pick' && !m.effects?.length) return 'Pick at least one effect.'
         break
     }
 
-    errors.value = next
+    return undefined
+  })
 
-    return Object.keys(next).length === 0
-  }
+  const finished = (): ControlType | undefined => {
+    if (problem.value) return undefined
 
-  // Adds or updates the control; a changed group moves it (same id) to the end of the new group.
-  const save = (): boolean => {
-    if (!validate()) return false
+    const control = _.cloneDeep({ ...model.value, id: model.value.id ?? getUUID(), name: model.value.name!.trim(), createdBy: undefined }) as ControlType
 
-    // Saved by you, so no longer an AI assistant's draft.
-    const control = { ...model.value, name: model.value.name!.trim(), createdBy: undefined } as ControlType
+    if (control.type === 'boolean-group') control.inputs = control.inputs.filter((input) => input.inputAddress)
 
-    // Drop the empty rows the address lists start with, so they never become OSC addresses.
-    if (control.type === 'boolean-enum') {
-      control.inputs = control.inputs.map((input) => ({
-        ...input,
-        inputAddress: {
-          true: input.inputAddress.true.filter((addr) => addr.trim()),
-          false: input.inputAddress.false.filter((addr) => addr.trim())
-        }
-      }))
-    }
-
-    if (!control.id) {
-      control.id = getUUID()
-      addControl(targetGroupId.value, control)
-    } else if (targetGroupId.value !== groupId) {
-      deleteControl(groupId, control.id)
-      addControl(targetGroupId.value, control)
-    } else {
-      updateControl(groupId, control)
-    }
-
-    return true
+    return control
   }
 
   return {
     model,
     type,
-    targetGroupId,
-    isNew: !source,
-    dirty,
-    errors,
+    problem,
     addresses,
-    showAllAddresses,
     presetId,
     openShockAvailable,
     intiface: { available: intifaceAvailable, devices: intifaceDevices, knownDevices: intifaceKnownDevices },
     hasPresets: computed(() => presets.value.length > 0),
     shockerList,
-    previewUnavailable,
-    validate,
-    save
+    finished
   }
 }

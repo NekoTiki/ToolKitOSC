@@ -23,16 +23,6 @@ export const router = createRouter({
       component: () => import('@renderer/pages/ControlsPage.vue'),
       meta: { instance: 'controls' }
     },
-    {
-      path: '/controls/:groupId/new',
-      name: 'control-new',
-      component: () => import('@renderer/pages/ControlEditorPage.vue')
-    },
-    {
-      path: '/controls/:groupId/:controlId',
-      name: 'control-edit',
-      component: () => import('@renderer/pages/ControlEditorPage.vue')
-    },
     { path: '/presets', name: 'presets', component: () => import('@renderer/pages/PresetsPage.vue') },
     { path: '/presets/new', name: 'preset-new', component: () => import('@renderer/pages/PresetsPage.vue') },
     { path: '/presets/:presetId', name: 'preset', component: () => import('@renderer/pages/PresetsPage.vue') },

@@ -56,7 +56,7 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
 
 <template>
   <div class="grid gap-5">
-    <div class="grid items-start gap-x-7 gap-y-5 sm:grid-cols-2">
+    <div class="grid items-start gap-x-7 gap-y-5">
       <UFormField label="Mode">
         <SegmentedControl
           v-model="currentMode"
@@ -103,7 +103,7 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
       >
         {{ RANGE_HELP[type] }}
       </p>
-      <div class="grid gap-x-7 gap-y-5 sm:grid-cols-2">
+      <div class="grid gap-x-7 gap-y-5">
         <template v-if="fixed">
           <UFormField :label="`Intensity: ${intensity.min}%`">
             <USlider
