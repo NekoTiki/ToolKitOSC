@@ -26,6 +26,7 @@ const TAIL: Duration = Duration::from_millis(400);
 const SILENT_AFTER: Duration = Duration::from_secs(5);
 const SILENCE: u16 = 30;
 const YES: &str = "yes";
+const SURE_AFTER: Duration = Duration::from_millis(300);
 const LEVEL_EVERY: Duration = Duration::from_millis(100);
 
 struct Ears {
@@ -64,6 +65,12 @@ impl Ears {
 fn says_yes(words: &[Token], wake: Option<&str>) -> bool {
     let mut said = words.iter().filter(|token| token.word != UNKNOWN && !wake.is_some_and(|wake| wake.split(' ').any(|word| word == token.word))).peekable();
     said.peek().is_some() && said.all(|token| token.word == YES && token.confidence >= MIN_CONFIDENCE)
+}
+
+fn called(said: &str, wake: &str) -> bool {
+    let said: Vec<&str> = said.split_whitespace().skip_while(|word| *word == UNKNOWN).collect();
+    let wake: Vec<&str> = wake.split_whitespace().collect();
+    said.starts_with(&wake)
 }
 
 fn tried(words: &[Token], wake: &str) -> bool {
@@ -212,6 +219,7 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
     let mut microphone: Option<(Microphone, Receiver<Vec<i16>>, Option<String>)> = None;
     let mut retry_at = Instant::now();
     let mut held_until: Option<Instant> = None;
+    let mut called_since: Option<Instant> = None;
     let mut quiet_since = Some(Instant::now());
     let mut peak = 0;
     let mut level_at = Instant::now();
@@ -308,9 +316,10 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
                 match waiting.feed(&heard) {
                     Some(words) => {
                         set_listening(app, false);
+                        called_since = None;
                         let said = words.iter().map(|token| token.word.as_str()).collect::<Vec<_>>().join(" ");
-                        let called = format!(" {said} ").contains(&format!(" {wake_word} "));
-                        if called {
+                        let called = called(&said, &wake_word);
+                        if called || ears.phrases.hear(&words, Some(&wake_word)).is_some() {
                             note(app, &words);
                         }
                         if !ears.obey(app, &words, Some(&wake_word), &mut taken) && called {
@@ -322,7 +331,10 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
                             }
                         }
                     }
-                    None => set_listening(app, format!(" {} ", waiting.so_far()).contains(&format!(" {wake_word} ")))
+                    None => {
+                        called_since = called(&waiting.so_far(), &wake_word).then(|| called_since.unwrap_or_else(Instant::now));
+                        set_listening(app, called_since.is_some_and(|since| since.elapsed() >= SURE_AFTER));
+                    }
                 }
             }
         }
@@ -349,6 +361,12 @@ mod tests {
         assert!(!says_yes(&said("yes", 0.5), Some("toolkit")));
         assert!(!says_yes(&said("[unk]", 1.0), None));
         assert!(!says_yes(&said("yes pants", 1.0), None));
+    }
+
+    #[test]
+    fn the_wake_word_calls_only_at_the_start() {
+        assert!(called("toolkit", "toolkit") && called("[unk] hey claude turn on", "hey claude"));
+        assert!(!called("take the toolkit", "toolkit") && !called("hey", "hey claude") && !called("", "toolkit"));
     }
 
     #[test]

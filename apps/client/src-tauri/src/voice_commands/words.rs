@@ -45,6 +45,19 @@ const fn word(category: Category, keys: &'static str, english: &'static str, fre
 
 use Category::{Accessory, Body, Clothing, Intimate};
 
+pub static EVERYDAY: &[&str] = &[
+    "the", "and", "you", "that", "was", "for", "are", "with", "his", "they", "this", "have", "from", "one", "had", "but", "what", "all", "were", "when", "your", "can",
+    "said", "there", "use", "an", "each", "which", "she", "do", "how", "their", "if", "will", "up", "other", "about", "out", "many", "then", "them", "these", "so", "some",
+    "her", "would", "make", "like", "him", "into", "time", "has", "look", "two", "more", "write", "go", "see", "no", "way", "could", "people", "my", "than", "first",
+    "been", "call", "who", "its", "now", "find", "long", "down", "day", "did", "get", "come", "made", "may", "part", "over", "new", "take", "only", "little", "work",
+    "know", "place", "year", "live", "me", "back", "give", "most", "very", "after", "thing", "our", "just", "name", "good", "man", "think", "say", "great", "where", "help",
+    "through", "much", "before", "line", "right", "too", "mean", "old", "any", "same", "tell", "boy", "follow", "came", "want", "show", "also", "around", "form", "three",
+    "small", "set", "put", "end", "does", "another", "well", "large", "must", "big", "even", "such", "because", "turn", "here", "why", "ask", "went", "men", "read", "need",
+    "land", "different", "home", "us", "move", "try", "kind", "hand", "picture", "again", "change", "off", "play", "spell", "air", "away", "animal", "house", "point",
+    "page", "letter", "mother", "answer", "found", "study", "still", "learn", "should", "world", "to", "tool", "took", "it", "kit", "kid", "kick", "cool", "cookie", "at",
+    "talk", "quick", "cut", "talking", "total", "local", "book", "cloud", "close", "called", "hey"
+];
+
 pub static SOUNDS_LIKE: &[(&str, &[&str])] = &[
     ("domi", &["dough me", "dummy", "dom me"]),
     ("diamo", &["d amo", "di ammo", "dynamo"]),
