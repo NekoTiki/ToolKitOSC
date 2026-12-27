@@ -26,5 +26,6 @@ export const appApi = {
   },
   // The update in one release's latest.json (Beta updates), as `new Update(...)` takes it.
   updaterCheckTag: (tag: string): Promise<ConstructorParameters<typeof Update>[0] | null> =>
-    invoke('updater_check_tag', { tag })
+    invoke('updater_check_tag', { tag }),
+  saveWindowState: (): Promise<void> => invoke('save_window_state')
 }
