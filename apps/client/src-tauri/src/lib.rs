@@ -7,6 +7,8 @@ mod boards;
 mod controls;
 mod haptics;
 mod leash;
+#[allow(dead_code)]
+mod voice_commands;
 mod voicefx;
 mod instance;
 mod intiface;

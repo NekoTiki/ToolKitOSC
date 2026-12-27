@@ -1,0 +1,231 @@
+use std::collections::{HashMap, HashSet};
+
+use super::names::Spoken;
+use super::words::Language;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    On,
+    Off,
+    Toggle
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heard {
+    pub act: Act,
+    pub name: String,
+    pub controls: Vec<usize>,
+    pub ends_cleanly: bool
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Token {
+    pub word: String,
+    pub confidence: f32
+}
+
+pub const UNKNOWN: &str = "[unk]";
+const MIN_CONFIDENCE: f32 = 0.8;
+
+const ENGLISH: &[(Act, &str)] = &[
+    (Act::On, "turn on {}"),
+    (Act::On, "turn {} on"),
+    (Act::On, "put on {}"),
+    (Act::On, "put {} on"),
+    (Act::On, "wear {}"),
+    (Act::On, "{} on"),
+    (Act::Off, "turn off {}"),
+    (Act::Off, "turn {} off"),
+    (Act::Off, "take off {}"),
+    (Act::Off, "take {} off"),
+    (Act::Off, "remove {}"),
+    (Act::Off, "{} off"),
+    (Act::Toggle, "toggle {}")
+];
+
+const FRENCH: &[(Act, &str)] = &[
+    (Act::On, "active {}"),
+    (Act::On, "mets {}"),
+    (Act::On, "remets {}"),
+    (Act::On, "allume {}"),
+    (Act::Off, "désactive {}"),
+    (Act::Off, "enlève {}"),
+    (Act::Off, "retire {}"),
+    (Act::Off, "éteins {}"),
+    (Act::Toggle, "bascule {}")
+];
+
+fn verbs(language: Language) -> &'static [(Act, &'static str)] {
+    match language {
+        Language::English => ENGLISH,
+        Language::French => FRENCH
+    }
+}
+
+fn fillers(language: Language) -> &'static [&'static str] {
+    match language {
+        Language::English => &["my", "the"],
+        Language::French => &["le", "la", "les", "mon", "ma", "mes"]
+    }
+}
+
+#[derive(Default)]
+pub struct Phrases {
+    names: HashMap<String, Vec<usize>>,
+    commands: HashMap<String, (Act, String)>,
+    targets: Vec<String>,
+    language: Language
+}
+
+impl Phrases {
+    pub fn new(spoken: &[Spoken], language: Language) -> Self {
+        let mut names: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut claim = |name: &str, at: usize| {
+            let controls = names.entry(name.to_owned()).or_default();
+            let twin = controls.iter().any(|&other| !spoken[at].target.is_empty() && spoken[other].target == spoken[at].target);
+            if !twin {
+                controls.push(at);
+            }
+        };
+        for (at, spoken) in spoken.iter().enumerate() {
+            spoken.exact.iter().for_each(|name| claim(name, at));
+        }
+        let exact: HashSet<&String> = spoken.iter().flat_map(|spoken| &spoken.exact).collect();
+        for (at, spoken) in spoken.iter().enumerate() {
+            spoken.general.iter().filter(|name| !exact.contains(name)).for_each(|name| claim(name, at));
+        }
+
+        let mut phrases = Self { names, commands: HashMap::new(), targets: spoken.iter().map(|spoken| spoken.target.clone()).collect(), language };
+        for (at, own) in spoken.iter().enumerate() {
+            if !phrases.of(at).is_empty() {
+                continue;
+            }
+            let told_apart = own.exact.iter().chain(&own.general).find_map(|name| {
+                let rivals = phrases.names.get(name)?;
+                let hint = own.hints.iter().find(|hint| rivals.iter().all(|&rival| rival == at || !spoken[rival].hints.contains(hint)))?;
+                Some(format!("{hint} {name}")).filter(|name| !phrases.names.contains_key(name))
+            });
+            if let Some(name) = told_apart {
+                phrases.names.insert(name, vec![at]);
+            }
+        }
+        phrases.commands = phrases
+            .names
+            .keys()
+            .flat_map(|name| verbs(language).iter().map(move |(act, verb)| (verb.replace("{}", name), (*act, name.clone()))))
+            .collect();
+        phrases
+    }
+
+    pub fn of(&self, control: usize) -> Vec<&str> {
+        let same = |other: usize| other == control || (!self.targets[control].is_empty() && self.targets[other] == self.targets[control]);
+        let mut names: Vec<&str> = self.names.iter().filter(|(_, controls)| matches!(controls.as_slice(), [only] if same(*only))).map(|(name, _)| name.as_str()).collect();
+        names.sort_unstable();
+        names
+    }
+
+    pub fn grammar(&self, before: &str) -> Vec<String> {
+        let mut lines = Vec::new();
+        for name in self.names.keys() {
+            for (_, verb) in verbs(self.language) {
+                let command = verb.replace("{}", name);
+                lines.push(format!("{before} {command}").trim().to_owned());
+                if !verb.starts_with("{}") {
+                    lines.extend(fillers(self.language).iter().map(|filler| format!("{before} {}", verb.replace("{}", &format!("{filler} {name}"))).trim().to_owned()));
+                }
+            }
+        }
+        lines
+    }
+
+    pub fn hear(&self, said: &[Token], wake: Option<&str>) -> Option<Heard> {
+        let words: Vec<&Token> = said.iter().filter(|token| !fillers(self.language).contains(&token.word.as_str())).collect();
+        let wake: Vec<&str> = wake.unwrap_or_default().split_whitespace().collect();
+        let longest = self.commands.keys().map(|command| command.split(' ').count()).max()?;
+
+        (0..words.len()).find_map(|start| {
+            let after = start + wake.len();
+            if after >= words.len() || !words[start..after].iter().map(|token| token.word.as_str()).eq(wake.iter().copied()) {
+                return None;
+            }
+            (after + 1..=words.len().min(after + longest)).rev().find_map(|end| {
+                let command = words[after..end].iter().map(|token| token.word.as_str()).collect::<Vec<_>>().join(" ");
+                let (act, name) = self.commands.get(&command)?;
+                let sure = words[start..end].iter().all(|token| token.confidence >= MIN_CONFIDENCE);
+                sure.then(|| Heard {
+                    act: *act,
+                    name: name.clone(),
+                    controls: self.names[name].clone(),
+                    ends_cleanly: words.get(end).is_none_or(|token| token.word == UNKNOWN)
+                })
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spoken(exact: &[&str], general: &[&str]) -> Spoken {
+        let own = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        Spoken { exact: own(exact), general: own(general), ..Default::default() }
+    }
+
+    fn said(text: &str) -> Vec<Token> {
+        text.split(' ').map(|word| Token { word: word.into(), confidence: 1.0 }).collect()
+    }
+
+    fn wardrobe() -> Phrases {
+        Phrases::new(&[spoken(&["pants"], &["trousers"]), spoken(&["hoodie one"], &["hoodie"]), spoken(&["hoodie two"], &["hoodie"]), spoken(&["white pants"], &["pants"])], Language::English)
+    }
+
+    #[test]
+    fn a_command_needs_the_wake_word_right_before_it() {
+        let phrases = wardrobe();
+        let heard = phrases.hear(&said("toolkit turn off my pants"), Some("toolkit")).unwrap();
+        assert_eq!((heard.act, heard.controls, heard.ends_cleanly), (Act::Off, vec![0], true));
+        assert_eq!(phrases.hear(&said("turn off pants"), Some("toolkit")), None);
+        assert_eq!(phrases.hear(&said("toolkit [unk] turn off pants"), Some("toolkit")), None);
+        assert!(phrases.hear(&said("turn off pants"), None).is_some());
+        assert!(phrases.hear(&said("hey claude pants on"), Some("hey claude")).is_some());
+    }
+
+    #[test]
+    fn talk_around_a_command_is_skipped_and_noted() {
+        let phrases = wardrobe();
+        assert!(phrases.hear(&said("[unk] on toolkit pants off [unk]"), Some("toolkit")).unwrap().ends_cleanly);
+        assert!(!phrases.hear(&said("toolkit pants off hoodie"), Some("toolkit")).unwrap().ends_cleanly);
+    }
+
+    #[test]
+    fn an_exact_name_wins_and_a_shared_one_names_them_all() {
+        let phrases = wardrobe();
+        assert_eq!(phrases.hear(&said("pants off"), None).unwrap().controls, [0]);
+        assert_eq!(phrases.hear(&said("white pants off"), None).unwrap().controls, [3]);
+        assert_eq!(phrases.hear(&said("hoodie off"), None).unwrap().controls, [1, 2]);
+        assert_eq!(phrases.of(1), ["hoodie one"]);
+    }
+
+    #[test]
+    fn a_clash_borrows_a_word_and_twins_dont_clash() {
+        let named = |hint: &str, target: &str| Spoken { hints: vec![hint.into()], target: target.into(), ..spoken(&["harness"], &[]) };
+        let phrases = Phrases::new(&[named("summer", "/a"), named("winter", "/b")], Language::English);
+        assert_eq!((phrases.of(0), phrases.of(1)), (vec!["summer harness"], vec!["winter harness"]));
+        let twins = Phrases::new(&[named("summer", "/a"), named("winter", "/a")], Language::English);
+        assert_eq!((twins.of(0), twins.of(1)), (vec!["harness"], vec!["harness"]));
+    }
+
+    #[test]
+    fn an_unsure_word_isnt_a_command() {
+        let mut words = said("toolkit pants off");
+        words[1].confidence = 0.4;
+        assert_eq!(wardrobe().hear(&words, Some("toolkit")), None);
+    }
+
+    #[test]
+    fn the_grammar_has_every_wording() {
+        let lines = Phrases::new(&[spoken(&["pantalon"], &[])], Language::French).grammar("toolkit");
+        assert!(lines.contains(&"toolkit enlève le pantalon".to_owned()) && lines.contains(&"toolkit active pantalon".to_owned()));
+    }
+}
