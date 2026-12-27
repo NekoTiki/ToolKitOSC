@@ -96,6 +96,7 @@ const LEVELS: &[(u8, &str)] = &[
     (90, "ninety"),
     (100, "one hundred"),
     (100, "a hundred"),
+    (100, "hundred"),
     (100, "maximum")
 ];
 
@@ -362,7 +363,7 @@ impl Phrases {
                 let command = words[after..end].iter().map(|token| token.word.as_str()).collect::<Vec<_>>().join(" ");
                 let only = self.twins.get(&plain(&command))?.as_ref();
                 let (act, name, controls) = only.or_else(|| self.commands.get(&command))?;
-                let split = |word: &str| only.is_some() && self.vocabulary.contains(&twin(word)) || SOUNDS_LIKE.iter().any(|(name, _)| *name == word);
+                let split = |word: &str| only.is_some() && self.vocabulary.contains(&twin(word)) || SOUNDS_LIKE.iter().any(|(name, _)| *name == word) || *act == Act::Level(100) && ["a", "one"].contains(&word);
                 let needed = |token: &Token| if *act == Act::Stop || *act != Act::Fire && split(&token.word) { MIN_TWIN_CONFIDENCE } else { MIN_CONFIDENCE };
                 let sure = words[start..end].iter().all(|token| token.confidence >= needed(token));
                 sure.then(|| Heard {
@@ -441,6 +442,7 @@ mod tests {
         assert_eq!(heard("boots style to"), Some((Act::Pick(2), vec![0])));
         assert_eq!(heard("tail fifty percent"), Some((Act::Level(50), vec![1])));
         assert_eq!(heard("set tail to a hundred"), Some((Act::Level(100), vec![1])));
+        assert_eq!(heard("set tail to hundred percent"), Some((Act::Level(100), vec![1])));
         assert_eq!(heard("tail off"), Some((Act::Off, vec![2])));
         assert_eq!(heard("wear bikini"), Some((Act::On, vec![4])));
         assert_eq!(heard("load bikini"), Some((Act::Load, vec![3])));
@@ -569,5 +571,17 @@ mod tests {
         assert!(!sure("domi", Kind::Toy, "turn on domi", 0.4));
         assert!(!sure("hush", Kind::Toy, "turn on hush", 0.5));
         assert!(!sure("domi", Kind::Shocker, "fire domi", 0.5) && sure("domi", Kind::Shocker, "fire domi", 0.9));
+    }
+
+    #[test]
+    fn a_or_one_hundred_is_the_same_level() {
+        let phrases = Phrases::new(&[Spoken { kind: Kind::Toy, ..spoken(&["hush"], &[]) }], Language::English);
+        let heard = |line: &str, unsure: &str| {
+            let words: Vec<Token> = said(line).into_iter().map(|token| if token.word == unsure { Token { confidence: 0.5, ..token } } else { token }).collect();
+            phrases.hear(&words, None).map(|heard| heard.act)
+        };
+        assert_eq!(heard("hush a hundred", "a"), Some(Act::Level(100)));
+        assert_eq!(heard("hush one hundred percent", "one"), Some(Act::Level(100)));
+        assert_eq!(heard("hush a hundred", "hundred"), None);
     }
 }
