@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import HudLayout from '@renderer/components/settings/HudLayout.vue'
+import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
@@ -147,7 +148,7 @@ const sendTest = (): void => {
   <template v-if="settings">
     <section
       v-if="dev && live"
-      class="grid max-w-3xl gap-3 rounded-panel border-2 border-dashed border-warning/60 bg-warning/8 p-4.5"
+      class="grid max-w-3xl gap-3 rounded-panel border-2 border-dashed border-warning/60 bg-warning/8 p-4.5 @5xl:max-w-none"
     >
       <div class="flex flex-wrap items-center gap-2.5">
         <UIcon
@@ -184,37 +185,59 @@ const sendTest = (): void => {
       />
     </div>
 
-    <div
+    <SettingsColumns
       v-if="category === 'wrist'"
-      class="grid max-w-3xl gap-3.5"
+      class="max-w-3xl"
+      :class="{ '@5xl:max-w-none': settings.panel.enabled }"
     >
-      <FormSection
-        title="Wrist panel"
-        description="ToolKitOSC on the back of your hand, with Stop one poke away."
-      >
-        <template
-          v-if="wristStatus"
-          #actions
+      <template #left>
+        <FormSection
+          title="Wrist panel"
+          description="ToolKitOSC on the back of your hand, with Stop one poke away."
         >
-          <StatusLine :status="wristStatus" />
-        </template>
-        <USwitch
-          :model-value="settings.panel.enabled"
-          label="Show ToolKitOSC on your wrist"
-          description="While SteamVR runs. Turn the back of your hand toward you to see it, then poke it with your other hand's finger or point at it and pull the trigger. Stop is always on the right, under the page."
-          @update:model-value="change((s) => (s.panel.enabled = !!$event))"
-        />
-        <template v-if="settings.panel.enabled">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <span class="text-sm text-highlighted">Wrist</span>
-            <SegmentedControl
-              :model-value="settings.panel.hand"
-              :items="HANDS"
-              aria-label="Wrist"
-              accent
-              @update:model-value="(hand) => change((s) => (s.panel.hand = hand))"
+          <template
+            v-if="wristStatus"
+            #actions
+          >
+            <StatusLine :status="wristStatus" />
+          </template>
+          <USwitch
+            :model-value="settings.panel.enabled"
+            label="Show ToolKitOSC on your wrist"
+            description="While SteamVR runs. Turn the back of your hand toward you to see it, then poke it with your other hand's finger or point at it and pull the trigger. Stop is always on the right, under the page."
+            @update:model-value="change((s) => (s.panel.enabled = !!$event))"
+          />
+          <template v-if="settings.panel.enabled">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <span class="text-sm text-highlighted">Wrist</span>
+              <SegmentedControl
+                :model-value="settings.panel.hand"
+                :items="HANDS"
+                aria-label="Wrist"
+                accent
+                @update:model-value="(hand) => change((s) => (s.panel.hand = hand))"
+              />
+            </div>
+            <USwitch
+              :model-value="settings.panel.vrBatteries"
+              label="Controller and tracker batteries"
+              description="Shown on the panel with your toys' batteries."
+              @update:model-value="change((s) => (s.panel.vrBatteries = !!$event))"
             />
-          </div>
+            <USwitch
+              :model-value="settings.panel.movable"
+              label="Move the panel"
+              description="Point at the panel and hold grip to move it. Let go near your wrist and it stays on your wrist at that spot; let go farther away and it stays in the room. The stick pushes it away or pulls it closer while you hold it. It stays where you left it next time. Turning this off stops moving, and keeps it where it is."
+              @update:model-value="change((s) => (s.panel.movable = !!$event))"
+            />
+          </template>
+        </FormSection>
+      </template>
+      <template
+        v-if="settings.panel.enabled"
+        #right
+      >
+        <FormSection title="Size and look">
           <UFormField :label="`Size · ${settings.panel.dockWidthCm} cm`">
             <USlider
               :model-value="settings.panel.dockWidthCm"
@@ -254,26 +277,14 @@ const sendTest = (): void => {
               @update:model-value="change((s) => (s.panel.showWithinDeg = slider($event, 35)))"
             />
           </UFormField>
-          <USwitch
-            :model-value="settings.panel.vrBatteries"
-            label="Controller and tracker batteries"
-            description="Shown on the panel with your toys' batteries."
-            @update:model-value="change((s) => (s.panel.vrBatteries = !!$event))"
-          />
-          <USwitch
-            :model-value="settings.panel.movable"
-            label="Move the panel"
-            description="Point at the panel and hold grip to move it. Let go near your wrist and it stays on your wrist at that spot; let go farther away and it stays in the room. The stick pushes it away or pulls it closer while you hold it. It stays where you left it next time. Turning this off stops moving, and keeps it where it is."
-            @update:model-value="change((s) => (s.panel.movable = !!$event))"
-          />
-        </template>
-      </FormSection>
-    </div>
+        </FormSection>
+      </template>
+    </SettingsColumns>
 
     <div
       v-if="category === 'hud'"
-      class="grid items-start gap-3.5"
-      :class="{ 'max-w-3xl': !settings.hud.enabled }"
+      class="grid grid-cols-1 items-start gap-3.5"
+      :class="settings.hud.enabled ? '@5xl:grid-cols-[24rem_minmax(0,1fr)] @5xl:grid-rows-[auto_1fr]' : 'max-w-3xl'"
     >
       <FormSection
         title="HUD"
@@ -295,6 +306,7 @@ const sendTest = (): void => {
 
       <template v-if="settings.hud.enabled">
         <HudLayout
+          class="@5xl:col-start-2 @5xl:row-span-2 @5xl:row-start-1"
           :hud="settings.hud"
           @arrange="arrangeHud"
           @viewers="(on) => change((s) => (s.hud.viewers = on))"
@@ -304,7 +316,7 @@ const sendTest = (): void => {
           title="Every card"
           description="These apply to the whole HUD."
         >
-          <div class="grid gap-x-6 gap-y-3.5 lg:grid-cols-2">
+          <div class="grid gap-x-6 gap-y-3.5 @2xl:grid-cols-2 @5xl:grid-cols-1">
             <UFormField
               :label="`Away from the edges · ${settings.hud.insetDeg}°`"
               description="Moves it in toward the middle of your view, if your headset cuts it off."
@@ -397,54 +409,60 @@ const sendTest = (): void => {
       </template>
     </div>
 
-    <div
+    <SettingsColumns
       v-if="category === 'toasts'"
-      class="grid max-w-3xl gap-3.5"
+      class="max-w-3xl"
+      :class="{ '@5xl:max-w-none': settings.notify.to !== 'off' }"
     >
-      <FormSection
-        title="Send toasts to"
-        description="Auto picks XSOverlay if it runs, otherwise OVR Toolkit."
-      >
-        <template
-          v-if="toastsStatus"
-          #actions
+      <template #left>
+        <FormSection
+          title="Send toasts to"
+          description="Auto picks XSOverlay if it runs, otherwise OVR Toolkit."
         >
-          <StatusLine :status="toastsStatus" />
-        </template>
-        <SegmentedControl
-          :model-value="settings.notify.to"
-          :items="TARGETS"
-          aria-label="Send toasts to"
-          accent
-          @update:model-value="(to) => change((s) => (s.notify.to = to))"
-        />
-        <div>
-          <UButton
-            icon="i-lucide-send"
-            color="neutral"
-            variant="subtle"
-            :disabled="settings.notify.to === 'off'"
-            @click="sendTest"
+          <template
+            v-if="toastsStatus"
+            #actions
           >
-            Send a test toast
-          </UButton>
-        </div>
-      </FormSection>
-
-      <FormSection
+            <StatusLine :status="toastsStatus" />
+          </template>
+          <SegmentedControl
+            :model-value="settings.notify.to"
+            :items="TARGETS"
+            aria-label="Send toasts to"
+            accent
+            @update:model-value="(to) => change((s) => (s.notify.to = to))"
+          />
+          <div>
+            <UButton
+              icon="i-lucide-send"
+              color="neutral"
+              variant="subtle"
+              :disabled="settings.notify.to === 'off'"
+              @click="sendTest"
+            >
+              Send a test toast
+            </UButton>
+          </div>
+        </FormSection>
+      </template>
+      <template
         v-if="settings.notify.to !== 'off'"
-        title="What sends a toast"
-        description="At most one toast every 2 seconds. Actions that arrive in between are merged into one."
+        #right
       >
-        <USwitch
-          v-for="event in EVENTS"
-          :key="event.key"
-          :model-value="settings.notify[event.key]"
-          :label="event.label"
-          :description="event.description"
-          @update:model-value="change((s) => (s.notify[event.key] = !!$event))"
-        />
-      </FormSection>
-    </div>
+        <FormSection
+          title="What sends a toast"
+          description="At most one toast every 2 seconds. Actions that arrive in between are merged into one."
+        >
+          <USwitch
+            v-for="event in EVENTS"
+            :key="event.key"
+            :model-value="settings.notify[event.key]"
+            :label="event.label"
+            :description="event.description"
+            @update:model-value="change((s) => (s.notify[event.key] = !!$event))"
+          />
+        </FormSection>
+      </template>
+    </SettingsColumns>
   </template>
 </template>
