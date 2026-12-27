@@ -445,6 +445,27 @@ pub fn scroll_row(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, chips: &[(&str,
     picked
 }
 
+pub fn battery_row(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, area: Rect, batteries: &[(&Battery, f64)]) {
+    let content = battery_row_width(batteries.len());
+    drag_scroll(ui, cx, scroll, area, (content - area.width()).max(0.0), |pos| pos.x);
+    let mut row = ui.new_child(UiBuilder::new().max_rect(area));
+    row.set_clip_rect(area.intersect(ui.clip_rect()));
+    for (i, (battery, level)) in batteries.iter().enumerate() {
+        let left = area.left() - scroll.offset + i as f32 * (BATTERY_WIDTH + GAP);
+        let rect = Rect::from_min_size(Pos2::new(left, area.top()), Vec2::new(BATTERY_WIDTH, area.height()));
+        battery_icon(&row, rect.center() - Vec2::new(0.0, 7.0), battery, 28.0, cx.theme.fg);
+        let level_bar = Rect::from_center_size(rect.center_bottom() - Vec2::new(0.0, 6.0), Vec2::new(BATTERY_WIDTH, 5.0));
+        bar(&row, cx, level_bar, *level, battery_color(cx.theme, *level));
+        cx.mark(&format!("{} battery", battery.name), rect);
+    }
+}
+
+const BATTERY_WIDTH: f32 = 36.0;
+
+pub fn battery_row_width(count: usize) -> f32 {
+    (count as f32 * (BATTERY_WIDTH + GAP) - GAP).max(0.0)
+}
+
 /// One row per item, as tall as `height` says, in the rest of the page, dragged up and down to
 /// scroll, with a thin bar on the right while it doesn't all fit.
 pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T], height: impl Fn(&T) -> f32, empty_label: &str, mut each: impl FnMut(&mut Ui, &mut Cx, &T)) {

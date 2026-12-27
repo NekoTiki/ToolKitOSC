@@ -247,12 +247,13 @@ pub struct Panel {
     page: usize,
     touch: Touch,
     floating: bool,
-    place: Option<Place>
+    place: Option<Place>,
+    battery_scroll: widgets::Scroll
 }
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default(), floating: false, place: None }
+        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default(), floating: false, place: None, battery_scroll: Default::default() }
     }
 }
 
@@ -278,7 +279,7 @@ impl Panel {
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
         #[cfg(test)]
         self.touch.rects.clear();
-        let Self { state, theme, pages, page, touch, floating, place, .. } = self;
+        let Self { state, theme, pages, page, touch, floating, place, battery_scroll, .. } = self;
         if !pages[*page].shown(state) {
             pages[*page].leave();
             *page = 0;
@@ -320,7 +321,7 @@ impl Panel {
                 pages[*page].leave();
                 *page = picked;
             }
-            strip(ui, &mut cx, strip_card, state);
+            strip(ui, &mut cx, strip_card, state, battery_scroll);
             let main = card.shrink(MARGIN);
             let mut ui = ui.new_child(UiBuilder::new().max_rect(main).layout(Layout::top_down(Align::Min)));
             // A little past the page, so the outlines on its edges aren't cut in half.
@@ -405,15 +406,15 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
 const TAB_WIDTH: f32 = 72.0;
 const TAB_GAP: f32 = 6.0;
 const STOP_GAP: f32 = 14.0;
-const STRIP_BATTERIES: usize = 4;
+const STRIP_BATTERIES_WIDTH: f32 = 282.0;
 
-fn strip_batteries(lowest_first: &[Battery]) -> Vec<(&Battery, f64)> {
-    let mut shown: Vec<_> = lowest_first.iter().filter_map(|battery| Some((battery, battery.level?))).take(STRIP_BATTERIES).collect();
-    shown.sort_by_key(|(battery, _)| battery.kind as u8);
+fn strip_batteries(batteries: &[Battery]) -> Vec<(&Battery, f64)> {
+    let mut shown: Vec<_> = batteries.iter().filter_map(|battery| Some((battery, battery.level?))).collect();
+    shown.sort_by_key(|(battery, _)| (battery.kind as u8, &battery.name));
     shown
 }
 
-fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
+fn strip(ui: &mut egui::Ui, cx: &mut Cx, card: Rect, state: &State, scroll: &mut widgets::Scroll) {
     let theme = cx.theme;
     let inner = card.shrink(8.0);
     let (label, color) = if state.paused { ("Stopped", theme.stop) } else { ("Sharing", theme.ok) };
@@ -424,14 +425,11 @@ fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     ui.painter().circle_filled(pill.left_center() + Vec2::new(20.0, 0.0), 4.5, color);
     widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
     widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
-    let mut right = inner.right() - 4.0;
-    for (battery, level) in strip_batteries(&state.batteries).into_iter().rev() {
-        let center = Pos2::new(right - 18.0, inner.center().y);
-        widgets::arc(ui, cx, center, 16.0, 3.0, level, widgets::battery_color(theme, level));
-        widgets::battery_icon(ui, center, battery, 18.0, theme.fg);
-        right -= 42.0;
-    }
-    let last = inner.with_min_x(pill.right() + 14.0).with_max_x(right - 4.0);
+    let batteries = strip_batteries(&state.batteries);
+    let right = inner.right() - 10.0;
+    let left = right - widgets::battery_row_width(batteries.len()).min(STRIP_BATTERIES_WIDTH);
+    widgets::battery_row(ui, cx, scroll, inner.with_min_x(left).with_max_x(right), &batteries);
+    let last = inner.with_min_x(pill.right() + 14.0).with_max_x(left - 14.0);
     if let Some(entry) = state.activity.first() {
         let ago = widgets::text(ui, last.right_center(), Align2::RIGHT_CENTER, &widgets::ago(entry.at), theme::SMALL, theme.muted, 60.0);
         widgets::text(ui, last.left_center(), Align2::LEFT_CENTER, &widgets::entry_text(entry), 13.5, theme.muted, ago.left() - last.left() - 10.0);
@@ -1101,16 +1099,37 @@ mod tests {
         assert!(names(&panel).is_empty());
     }
 
+    fn battery(name: &str, kind: crate::wrist::protocol::BatteryKind, level: f64) -> Battery {
+        Battery { name: name.into(), kind, level: Some(level), charging: false, icon: None }
+    }
+
     #[test]
-    fn the_strip_shows_the_lowest_batteries_in_a_set_order() {
-        use crate::wrist::protocol::BatteryKind;
-        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level: Some(level), charging: false, icon: None };
-        let mut panel = Panel::default();
-        panel.set_batteries(vec![battery("Headset", BatteryKind::Headset, 0.6), battery("Left", BatteryKind::Controller, 0.1), battery("Waist", BatteryKind::Tracker, 0.5), battery("Foot", BatteryKind::Tracker, 0.9)]);
-        panel.set_state(State { batteries: vec![battery("Lush", BatteryKind::Toy, 0.3)], ..Default::default() });
-        assert_eq!(strip_batteries(&[Battery { level: None, ..battery("Full", BatteryKind::Tracker, 1.0) }]).len(), 0);
-        let names: Vec<_> = strip_batteries(&panel.state.batteries).iter().map(|(b, _)| b.name.as_str()).collect();
-        assert_eq!(names, ["Headset", "Left", "Waist", "Lush"]);
+    fn the_strip_shows_every_known_battery_in_a_set_order() {
+        use crate::wrist::protocol::BatteryKind::*;
+        let all = [battery("Lush", Toy, 0.3), battery("Waist", Tracker, 0.5), battery("Right", Controller, 0.1), battery("Left", Controller, 0.9), battery("Headset", Headset, 0.6), Battery { level: None, ..battery("Foot", Tracker, 0.0) }];
+        let names: Vec<_> = strip_batteries(&all).iter().map(|(b, _)| b.name.as_str()).collect();
+        assert_eq!(names, ["Headset", "Left", "Right", "Waist", "Lush"]);
+    }
+
+    #[test]
+    fn many_batteries_scroll_sideways() {
+        let ctx = context();
+        let mut panel = on_page("Devices");
+        panel.set_batteries((0..9).map(|i| battery(&format!("t{i}"), crate::wrist::protocol::BatteryKind::Tracker, 0.5)).collect());
+        let edge = PANE.x - 18.0;
+        let first = find(&ctx, &mut panel, "t0 battery");
+        assert_eq!(first.left(), edge - STRIP_BATTERIES_WIDTH);
+        assert!(find(&ctx, &mut panel, "t8 battery").left() > edge, "starts out of sight");
+        let start = Pos2::new(edge - 10.0, first.center().y);
+        press_down(&ctx, &mut panel, start);
+        for step in 1..=10 {
+            frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start - Vec2::new(step as f32 * 20.0, 0.0))]);
+        }
+        assert!(frame(&ctx, &mut panel, vec![button(start - Vec2::new(200.0, 0.0), false)]).is_empty());
+        assert!((find(&ctx, &mut panel, "t8 battery").right() - edge).abs() < 0.1, "scrolled to the end");
+        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, 400.0), modifiers: Default::default() };
+        frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start), wheel]);
+        assert_eq!(find(&ctx, &mut panel, "t0 battery").left(), first.left(), "the stick goes back");
     }
 
     #[test]
