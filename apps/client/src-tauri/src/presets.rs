@@ -50,7 +50,9 @@ pub struct PresetStore {
     #[serde(default)]
     pub excluded_addresses: Vec<String>,
     #[serde(default)]
-    pub presets: Vec<Preset>
+    pub presets: Vec<Preset>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>
 }
 
 fn store_path(app: &AppHandle, avatar_id: &str) -> Result<PathBuf, String> {
@@ -89,7 +91,13 @@ pub fn load(app: &AppHandle, avatar_id: &str) -> Result<PresetStore, String> {
     let mut store: PresetStore = read_json(&store_path(app, avatar_id)?)?;
     let shared: Vec<Preset> = read_json(&shared_path(app)?)?;
     store.presets.extend(shared.into_iter().filter(|preset| preset.shared_with.iter().any(|id| id == avatar_id)));
+    let order = std::mem::take(&mut store.order);
+    sort_by_order(&mut store.presets, &order);
     Ok(store)
+}
+
+fn sort_by_order(presets: &mut [Preset], order: &[String]) {
+    presets.sort_by_key(|preset| order.iter().position(|id| *id == preset.id).unwrap_or(order.len()));
 }
 
 pub fn save(app: &AppHandle, avatar_id: &str, store: &PresetStore) -> Result<(), String> {
@@ -100,7 +108,7 @@ pub fn save(app: &AppHandle, avatar_id: &str, store: &PresetStore) -> Result<(),
     let (shared, own): (Vec<Preset>, Vec<Preset>) = store.presets.iter().cloned().partition(|preset| !preset.shared_with.is_empty());
     let shared = merge_shared(old_shared, &store.presets, shared, avatar_id);
 
-    write_json(&path, &PresetStore { excluded_addresses: store.excluded_addresses.clone(), presets: own })?;
+    write_json(&path, &PresetStore { excluded_addresses: store.excluded_addresses.clone(), presets: own, order: store.presets.iter().map(|preset| preset.id.clone()).collect() })?;
     write_json(&shared_path, &shared)
 }
 
@@ -199,6 +207,13 @@ mod tests {
 
     fn ids(presets: &[Preset]) -> Vec<(String, Vec<String>)> {
         presets.iter().map(|p| (p.id.clone(), p.shared_with.clone())).collect()
+    }
+
+    #[test]
+    fn keeps_the_order_and_puts_new_ones_last() {
+        let mut presets = vec![preset("own_a", &[]), preset("own_b", &[]), preset("new_shared", &["avtr_a", "avtr_b"]), preset("shared", &["avtr_a", "avtr_b"])];
+        sort_by_order(&mut presets, &["shared".into(), "deleted".into(), "own_b".into(), "own_a".into()]);
+        assert_eq!(presets.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["shared", "own_b", "own_a", "new_shared"]);
     }
 
     #[test]

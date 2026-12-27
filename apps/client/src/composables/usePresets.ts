@@ -187,6 +187,12 @@ const deletePreset = (id: string): void => {
   persist()
 }
 
+const setPresets = (list: Preset[]): void => {
+  presets.value = list
+
+  persist()
+}
+
 const applyPresetParameters = (parameters: PresetParameter[]): void => {
   parameters.forEach((param) => update({ address: param.address, args: [param.value] }))
 }
@@ -215,6 +221,7 @@ export function usePresets(): {
     patch: Partial<Pick<Preset, 'name' | 'icon' | 'parameters' | 'sharedWith'>>
   ) => void
   deletePreset: (id: string) => void
+  setPresets: (list: Preset[]) => void
   applyPresetParameters: (parameters: PresetParameter[]) => void
   applyPreset: (id: string) => void
 } {
@@ -232,6 +239,7 @@ export function usePresets(): {
     addPreset,
     updatePreset,
     deletePreset,
+    setPresets,
     applyPresetParameters,
     applyPreset
   }
