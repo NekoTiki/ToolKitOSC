@@ -278,6 +278,10 @@ impl Panel {
         #[cfg(test)]
         self.touch.rects.clear();
         let Self { state, theme, pages, page, touch, floating, place, .. } = self;
+        if !pages[*page].shown(state) {
+            pages[*page].leave();
+            *page = 0;
+        }
         // Things act when you let go of them, so a poke that slides off cancels; Stop and holds
         // read the pointer themselves.
         touch.click = None;
@@ -361,10 +365,10 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     let inner = card.shrink(8.0);
     let stop = inner.with_min_x(inner.right() - 100.0);
     let mut picked = None;
-    let tab = ((stop.left() - STOP_GAP - inner.left() + TAB_GAP) / pages.len() as f32 - TAB_GAP).min(TAB_WIDTH);
-    for (i, page) in pages.iter().enumerate() {
+    let tab = ((stop.left() - STOP_GAP - inner.left() + TAB_GAP) / pages.iter().filter(|page| page.shown(state)).count() as f32 - TAB_GAP).min(TAB_WIDTH);
+    for (at, (i, page)) in pages.iter().enumerate().filter(|(_, page)| page.shown(state)).enumerate() {
         let on = i == current;
-        let rect = Rect::from_min_size(inner.min + Vec2::new(i as f32 * (tab + TAB_GAP), 0.0), Vec2::new(tab, inner.height()));
+        let rect = Rect::from_min_size(inner.min + Vec2::new(at as f32 * (tab + TAB_GAP), 0.0), Vec2::new(tab, inner.height()));
         if on {
             widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
         } else if widgets::hovered(ui, rect) {
@@ -622,11 +626,69 @@ mod tests {
     fn no_tab_reaches_stop() {
         let ctx = context();
         let mut panel = Panel::default();
+        panel.state.avatars = Some(Default::default());
         let stop = find(&ctx, &mut panel, "STOP");
         let names: Vec<&str> = panel.pages.iter().map(|page| page.name()).collect();
         for name in names {
             assert!(find(&ctx, &mut panel, name).right() + 10.0 < stop.left(), "{name}");
         }
+    }
+
+    fn wardrobe() -> Panel {
+        use crate::wrist::protocol::{AvatarFolder, AvatarRow, Avatars};
+        let folder = |id: &str, parent: Option<&str>| AvatarFolder { id: id.into(), name: id.into(), parent: parent.map(Into::into) };
+        let row = |id: &str, folders: &[&str]| AvatarRow { id: id.into(), name: id.into(), folders: folders.iter().map(|id| id.to_string()).collect(), ..Default::default() };
+        let mut panel = on_page("Avatars");
+        panel.state.avatars = Some(Avatars {
+            folders: vec![folder("Fluffy", None), folder("Winter", Some("Fluffy")), folder("Green", None)],
+            avatars: vec![row("Kitsu", &["Fluffy", "Green"]), row("Snowy", &["Winter"])],
+            worn: Some("Snowy".into()),
+            ..Default::default()
+        });
+        panel
+    }
+
+    #[test]
+    fn avatar_folders_open_and_go_back() {
+        let ctx = context();
+        let mut panel = wardrobe();
+        assert!(drawn(&ctx, &mut panel, "Fluffy") && !drawn(&ctx, &mut panel, "Winter") && !drawn(&ctx, &mut panel, "Kitsu"));
+        press(&ctx, &mut panel, "Fluffy");
+        assert!(find(&ctx, &mut panel, "Winter").top() < find(&ctx, &mut panel, "Kitsu").top(), "subfolders first");
+        press(&ctx, &mut panel, "Winter");
+        assert!(drawn(&ctx, &mut panel, "Snowy") && !drawn(&ctx, &mut panel, "Kitsu"));
+        press(&ctx, &mut panel, "Back");
+        assert!(drawn(&ctx, &mut panel, "Kitsu"));
+        panel.state.avatars.as_mut().unwrap().folders.remove(0);
+        assert!(drawn(&ctx, &mut panel, "Green") && !drawn(&ctx, &mut panel, "Kitsu"), "deleted: back to the folders");
+    }
+
+    #[test]
+    fn an_avatar_changes_on_a_second_press_not_a_double_one() {
+        let ctx = context();
+        let mut panel = wardrobe();
+        press(&ctx, &mut panel, "Fluffy");
+        assert!(press(&ctx, &mut panel, "Kitsu").is_empty() && press(&ctx, &mut panel, "Kitsu").is_empty(), "too fast");
+        std::thread::sleep(pages::DOUBLE_PRESS);
+        assert_eq!(press(&ctx, &mut panel, "Kitsu"), vec![ToApp::Wear { avatar_id: "Kitsu".into() }]);
+        panel.state.avatars.as_mut().unwrap().changing = Some("Kitsu".into());
+        press(&ctx, &mut panel, "Kitsu");
+        std::thread::sleep(pages::DOUBLE_PRESS);
+        assert!(press(&ctx, &mut panel, "Kitsu").is_empty(), "already changing");
+        panel.state.avatars.as_mut().unwrap().changing = None;
+        press(&ctx, &mut panel, "Snowy");
+        std::thread::sleep(pages::DOUBLE_PRESS);
+        assert!(press(&ctx, &mut panel, "Snowy").is_empty(), "already worn");
+    }
+
+    #[test]
+    fn the_avatars_tab_is_only_there_while_the_add_on_is_on() {
+        let ctx = context();
+        let mut panel = wardrobe();
+        assert!(drawn(&ctx, &mut panel, "Avatars"));
+        panel.state.avatars = None;
+        assert!(!drawn(&ctx, &mut panel, "Avatars"));
+        assert_eq!(panel.page, 0);
     }
 
     #[test]

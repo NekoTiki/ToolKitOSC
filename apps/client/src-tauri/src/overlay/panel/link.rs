@@ -189,6 +189,7 @@ fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
                 tracing::debug!("Panel: couldn't switch the profile: {err}");
             }
         }
+        ToApp::Wear { avatar_id } => crate::wardrobe::panel::wear(app, avatar_id),
         ToApp::Hello { .. } => {}
         ToApp::Remote { id, action } => match &**action {
             ToApp::Live { group_id, control_id, level } => following.level(Some(id), group_id, control_id, *level),
