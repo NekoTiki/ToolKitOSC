@@ -28,6 +28,7 @@ pub fn vrcx_set_read_data(app: tauri::AppHandle, allow: bool) -> Result<(), Stri
     if !allow {
         crate::wardrobe::pictures::forget(&app);
     }
+    crate::wardrobe::panel::forget(&app);
     crate::instance::friends_changed();
     Ok(())
 }

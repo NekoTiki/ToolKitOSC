@@ -206,7 +206,43 @@ pub struct State {
     #[serde(default)]
     pub remote: Remote,
     #[serde(default)]
-    pub asking: Vec<Ask>
+    pub asking: Vec<Ask>,
+    #[serde(default)]
+    pub avatars: Option<Avatars>
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Avatars {
+    pub folders: Vec<AvatarFolder>,
+    pub avatars: Vec<AvatarRow>,
+    pub worn: Option<String>,
+    pub changing: Option<String>,
+    pub failed: Option<WearFailed>
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AvatarFolder {
+    pub id: String,
+    pub name: String,
+    pub parent: Option<String>
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AvatarRow {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub folders: Vec<String>,
+    pub count: u32,
+    pub time_ms: u64,
+    pub last_at: u64
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WearFailed {
+    pub id: String,
+    pub why: String
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -315,6 +351,8 @@ pub enum ToApp {
     #[serde(rename_all = "camelCase")]
     RemoteBind { slot: String, group_id: String, control_id: String },
     RemoteClear { slot: String },
+    #[serde(rename_all = "camelCase")]
+    Wear { avatar_id: String },
     Remote { id: String, action: Box<ToApp> },
     #[serde(rename_all = "camelCase")]
     Answer { peer_id: String, answer: Answer },

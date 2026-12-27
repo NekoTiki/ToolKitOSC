@@ -1,6 +1,7 @@
 mod clock;
 pub mod commands;
 mod library;
+pub mod panel;
 pub mod pictures;
 
 use std::collections::HashMap;
@@ -19,7 +20,9 @@ const CHANGE_TIMEOUT: Duration = Duration::from_secs(25);
 #[derive(Default)]
 pub struct Wardrobe {
     library: Mutex<Option<Library>>,
-    clock: Mutex<clock::Clock>
+    clock: Mutex<clock::Clock>,
+    panel: Mutex<panel::Panel>,
+    changing: Mutex<Option<String>>
 }
 
 fn wardrobe(app: &AppHandle) -> &Wardrobe {
@@ -104,6 +107,25 @@ fn avatars(app: &AppHandle) -> Vec<WardrobeAvatar> {
     avatars
 }
 
+struct Changing<'a>(&'a AppHandle);
+
+impl<'a> Changing<'a> {
+    fn to(app: &'a AppHandle, avatar_id: &str) -> Result<Self, String> {
+        let mut changing = wardrobe(app).changing.lock().unwrap();
+        if changing.is_some() {
+            return Err("Already changing to another avatar".into());
+        }
+        *changing = Some(avatar_id.to_owned());
+        Ok(Self(app))
+    }
+}
+
+impl Drop for Changing<'_> {
+    fn drop(&mut self) {
+        *wardrobe(self.0).changing.lock().unwrap() = None;
+    }
+}
+
 async fn wear(app: &AppHandle, avatar_id: &str) -> Result<(), String> {
     if !is_avatar_id(avatar_id) {
         return Err("This isn't an avatar VRChat can load".into());
@@ -114,6 +136,7 @@ async fn wear(app: &AppHandle, avatar_id: &str) -> Result<(), String> {
     if worn_id(app).as_deref() == Some(avatar_id) {
         return Ok(());
     }
+    let _changing = Changing::to(app, avatar_id)?;
     crate::osc::send_message(
         app.state::<AppState>().inner(),
         rosc::OscMessage { addr: "/avatar/change".into(), args: vec![rosc::OscType::String(avatar_id.to_owned())] }
