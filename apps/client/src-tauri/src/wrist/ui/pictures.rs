@@ -2,8 +2,9 @@ use egui::{Color32, ColorImage, Id, Pos2, Rect, TextureHandle, TextureOptions, U
 
 const HEADSET: (&str, &[u8]) = ("headset", include_bytes!("../../../pictures/headset.png"));
 
-const LOVENSE: [(&str, &[u8]); 15] = [
+const LOVENSE: [(&str, &[u8]); 32] = [
     ("lush4", include_bytes!("../../../pictures/lush-4.png")),
+    ("lushanal", include_bytes!("../../../pictures/lush-anal.png")),
     ("lush", include_bytes!("../../../pictures/lush.png")),
     ("ambi", include_bytes!("../../../pictures/ambi.png")),
     ("calor", include_bytes!("../../../pictures/calor.png")),
@@ -17,12 +18,28 @@ const LOVENSE: [(&str, &[u8]); 15] = [
     ("hush", include_bytes!("../../../pictures/hush.png")),
     ("max", include_bytes!("../../../pictures/max.png")),
     ("nora", include_bytes!("../../../pictures/nora.png")),
-    ("osci", include_bytes!("../../../pictures/osci.png"))
+    ("osci", include_bytes!("../../../pictures/osci.png")),
+    ("fizz", include_bytes!("../../../pictures/fizz.png")),
+    ("flexer", include_bytes!("../../../pictures/flexer.png")),
+    ("gemini", include_bytes!("../../../pictures/gemini.png")),
+    ("gravity", include_bytes!("../../../pictures/gravity.png")),
+    ("hyphy", include_bytes!("../../../pictures/hyphy.png")),
+    ("lapis", include_bytes!("../../../pictures/lapis.png")),
+    ("mission", include_bytes!("../../../pictures/mission.png")),
+    ("ridge", include_bytes!("../../../pictures/ridge.png")),
+    ("solacepro", include_bytes!("../../../pictures/solace-pro.png")),
+    ("solace", include_bytes!("../../../pictures/solace.png")),
+    ("spinel", include_bytes!("../../../pictures/spinel.png")),
+    ("tenera", include_bytes!("../../../pictures/tenera.png")),
+    ("velvo", include_bytes!("../../../pictures/velvo.png")),
+    ("vulse", include_bytes!("../../../pictures/vulse.png")),
+    ("sexmachine", include_bytes!("../../../pictures/sex-machine.png")),
+    ("minisexmachine", include_bytes!("../../../pictures/sex-machine.png"))
 ];
 
 fn lovense(name: &str) -> Option<&'static (&'static str, &'static [u8])> {
     let name: String = name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
-    let model = name.split_once("lovense")?.1;
+    let model = name.split_once("lovense").or_else(|| name.split_once("loveai"))?.1;
     LOVENSE.iter().find(|(toy, _)| model.starts_with(toy))
 }
 
@@ -79,7 +96,11 @@ mod tests {
         assert_eq!(known("Lovense Lush 3"), Some("lush"));
         assert_eq!(known("Lovense Lush 4"), Some("lush4"));
         assert_eq!(known("lovense edge2"), Some("edge"));
-        assert_eq!(known("Lovense Gemini"), None);
+        assert_eq!(known("Lovense Solace Pro"), Some("solacepro"));
+        assert_eq!(known("Lovense Mini Sex Machine"), Some("minisexmachine"));
+        assert_eq!(known("Loveai Fizz"), Some("fizz"));
+        assert_eq!(known("Lovense Lush Anal"), Some("lushanal"));
+        assert_eq!(known("Lovense Synth"), None);
         assert_eq!(known("Satisfyer Max"), None);
     }
 
