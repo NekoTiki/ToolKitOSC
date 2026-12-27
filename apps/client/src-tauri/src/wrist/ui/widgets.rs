@@ -12,7 +12,7 @@ use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Round
 
 use super::theme::*;
 use super::{pictures, Cx};
-use crate::wrist::protocol::{Battery, BatteryKind, Entry};
+use crate::wrist::protocol::{Battery, BatteryKind, Entry, ToyRow};
 
 /// Pressed this frame on `rect`: a poke going in or a trigger pull. Only for Stop: everything else
 /// acts when it's let go (`Cx::clicked`).
@@ -487,6 +487,16 @@ pub fn ring(ui: &mut Ui, cx: &mut Cx, level: f64, color: Color32) {
     let rect = take(ui, 34.0, 34.0);
     arc(ui, cx, rect.center(), 14.0, 4.0, level, color);
     text(ui, rect.center(), Align2::CENTER_CENTER, &format!("{}", (level * 100.0).round()), 10.0, cx.theme.fg, rect.width());
+}
+
+pub fn toy_rings(ui: &mut Ui, cx: &Cx, toy: &ToyRow) {
+    let theme = cx.theme;
+    let rect = take(ui, 38.0, 38.0);
+    arc(ui, cx, rect.center(), 17.0, 3.0, toy.level, if toy.touched { theme.hot } else { theme.secondary });
+    if let Some(battery) = toy.battery {
+        arc(ui, cx, rect.center(), 12.0, 2.5, battery, if battery < LOW_BATTERY { theme.hot } else { theme.ok });
+    }
+    bold(ui, rect.center(), Align2::CENTER_CENTER, &format!("{}", (toy.level * 100.0).round()), 9.5, theme.fg, rect.width());
 }
 
 pub const LOW_BATTERY: f64 = 0.25;

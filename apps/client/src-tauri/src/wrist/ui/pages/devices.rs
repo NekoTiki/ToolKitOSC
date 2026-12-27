@@ -97,19 +97,11 @@ fn addon_row(ui: &mut Ui, cx: &mut Cx, addon: &AddonRow) {
 }
 
 fn toy_card(ui: &mut Ui, cx: &mut Cx, rect: Rect, toy: &ToyRow) {
-    let doing = match (toy.touched, toy.level > 0.0) {
-        (true, _) => "Touch",
+    let sub = match (toy.touched, toy.level > 0.0) {
+        (true, _) => "Touch is driving it",
         (false, true) => "Running",
         (false, false) => "Idle"
     };
-    let sub = match toy.battery {
-        Some(battery) if battery < widgets::LOW_BATTERY => format!("Low battery · {:.0} %", battery * 100.0),
-        Some(battery) => format!("{doing} · battery {:.0} %", battery * 100.0),
-        None => doing.to_owned()
-    };
-    widgets::row_in(ui, cx, rect, ICON_INDENT, &toy.name, &sub, |ui, cx| {
-        let color = if toy.touched { cx.theme.hot } else { cx.theme.secondary };
-        widgets::ring(ui, cx, toy.level, color);
-    });
+    widgets::row_in(ui, cx, rect, ICON_INDENT, &toy.name, sub, |ui, cx| widgets::toy_rings(ui, cx, toy));
     widgets::toy_icon(ui, rect.left_center() + ICON_AT, &toy.name, ICON_SIZE, cx.theme.fg);
 }
