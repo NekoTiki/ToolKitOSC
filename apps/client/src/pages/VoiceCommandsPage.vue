@@ -81,7 +81,7 @@ const microphoneItems = computed(() => {
 
 const LANGUAGES = [
   { value: 'english' as const, label: 'English' },
-  { value: 'french' as const, label: 'Français' }
+  { value: 'french' as const, label: 'Français (later)', disabled: true }
 ]
 
 const WAKE_WORDS = ['toolkit', 'claude', 'hey claude', 'chatgpt', 'hey chatgpt']
@@ -413,7 +413,7 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                   aria-label="Language"
                   @update:model-value="save({ language: $event })"
                 />
-                <small class="text-xs text-muted">A language downloads about 40 MB the first time, then works offline.</small>
+                <small class="text-xs text-muted">English only for now. French comes later.</small>
               </div>
             </FormSection>
 
