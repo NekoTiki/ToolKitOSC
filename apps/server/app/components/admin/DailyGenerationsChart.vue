@@ -13,7 +13,7 @@ const FAILURE = '#e5484d'
 const box = useTemplateRef<HTMLElement>('box')
 const { width: measured } = useElementSize(box)
 const W = computed(() => Math.round(measured.value) || 640)
-const H = 260
+const H = 170
 const L = 34
 const B = 26
 const T = 8

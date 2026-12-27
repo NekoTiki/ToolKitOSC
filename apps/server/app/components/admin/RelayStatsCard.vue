@@ -23,6 +23,14 @@ const maxViewers = computed(() => Math.max(1, ...rows.value.map((row) => row.pea
 
 const sum = (key: 'joins' | 'appJoins' | 'rateLimited'): number => rows.value.reduce((total, row) => total + row[key], 0)
 
+const dayLabel = (day: string): string => new Date(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const tooltip = (row: RelayDay): { label: string; value: string }[] => [
+  { label: 'Most viewers at once', value: formatCount(row.peakViewers) },
+  { label: 'Most hosts at once', value: formatCount(row.peakHosts) },
+  { label: 'Joined on the website', value: formatCount(row.joins - row.appJoins) },
+  { label: 'Joined from the app', value: formatCount(row.appJoins) }
+]
+
 const totals = computed(() => [
   { label: 'Most hosts at once', value: Math.max(0, ...rows.value.map((row) => row.peakHosts)) },
   { label: 'Most viewers at once', value: Math.max(0, ...rows.value.map((row) => row.peakViewers)) },
@@ -33,11 +41,11 @@ const totals = computed(() => [
 </script>
 
 <template>
-  <UCard :ui="{ body: 'grid gap-4' }">
+  <UCard :ui="{ body: 'grid content-start gap-3' }">
     <h2 class="text-base font-semibold text-highlighted">
       Share pages
     </h2>
-    <dl class="grid grid-cols-2 gap-3 md:grid-cols-5">
+    <dl class="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
       <div
         v-for="total in totals"
         :key="total.label"
@@ -46,7 +54,7 @@ const totals = computed(() => [
         <dt class="text-xs text-muted">
           {{ total.label }}
         </dt>
-        <dd class="text-2xl font-semibold tabular-nums">
+        <dd class="text-xl font-semibold tabular-nums">
           {{ total.value.toLocaleString('en-US') }}
         </dd>
       </div>
@@ -55,17 +63,23 @@ const totals = computed(() => [
       <span class="text-xs text-muted">Most viewers at once, per day</span>
       <div
         v-if="rows.length"
-        class="flex h-24 items-end gap-0.5"
+        class="flex h-14"
         role="img"
         aria-label="Most viewers at once, per day"
       >
-        <span
+        <AdminChartTooltip
           v-for="row in rows"
           :key="row.day"
-          class="min-h-px flex-1 rounded-t bg-secondary"
-          :style="{ height: `${(row.peakViewers / maxViewers) * 100}%` }"
-          :title="`${row.day}: ${row.peakViewers} viewers, ${row.peakHosts} hosts, ${row.joins - row.appJoins} website joins, ${row.appJoins} app joins`"
-        />
+          :title="dayLabel(row.day)"
+          :rows="tooltip(row)"
+        >
+          <span class="flex flex-1 items-end px-px hover:bg-(--aurora-glass)">
+            <i
+              class="min-h-px w-full rounded-t bg-secondary"
+              :style="{ height: `${(row.peakViewers / maxViewers) * 100}%` }"
+            />
+          </span>
+        </AdminChartTooltip>
       </div>
       <p
         v-else

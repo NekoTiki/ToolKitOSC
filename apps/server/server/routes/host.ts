@@ -21,7 +21,7 @@ import {
 } from '#shared/types/protocol'
 import { getDb } from '~~/server/db'
 import { users } from '~~/server/db/schema'
-import { recordAppVersion, upsertUserFromAuth } from '~~/server/db/users'
+import { markSeen, recordAppVersion, upsertUserFromAuth } from '~~/server/db/users'
 import {
   broadcastPresence,
   clientList,
@@ -411,6 +411,7 @@ export default defineWebSocketHandler({
       .set({ lastOnlineAt: new Date() })
       .where(eq(users.discordId, roomId))
       .catch((error) => console.error('[host] failed to save last online time:', error))
+    void markSeen([roomId], 'client').catch((error) => console.error('[host] failed to save last seen time:', error))
     sendToEveryoneInRoom(roomId, { type: 'host-status', message: 'offline' })
     roomsChanged()
   },

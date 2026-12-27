@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { ControlStatsResult, StatsResult } from '~/types/adminStats'
 
-// KPI tiles plus the four usage charts, shared by the Overview (every host) and a user's page
+// KPI tiles plus the usage charts, shared by the Overview (every host) and a user's page
 // (just them): generations per day, AI providers, and controls by type.
 const props = defineProps<{ ai: StatsResult | null | undefined; controls: ControlStatsResult | null | undefined; days: number; dailyTitle: string }>()
 
-const { labelFor: controlTypeLabel } = useControlTypeChartColors()
+const { labelFor: controlTypeLabel } = useControlTypeLabels()
 
-const num = (value: number): string => value.toLocaleString('en-US')
+const num = formatCount
 
 const kpis = computed(() => {
   const success = props.ai?.totalSuccess ?? 0
@@ -26,52 +26,33 @@ const kpis = computed(() => {
   ]
 })
 
-// The provider card switches between volume, success rate and average time - all three read from
-// the same byProvider rows.
-const providerView = ref<'volume' | 'rate' | 'speed'>('volume')
-const providerViews = [
-  { value: 'volume', label: 'Volume' },
-  { value: 'rate', label: 'Success rate' },
-  { value: 'speed', label: 'Avg time' }
-] as const
+const providers = computed(() =>
+  [...(props.ai?.byProvider ?? [])]
+    .map((row) => ({ ...row, label: row.providerLabel ?? row.provider ?? 'Unknown', value: row.success + row.failure }))
+    .filter((row) => row.value)
+    .sort((a, b) => b.value - a.value)
+)
+const providerBar = computed(() => stackedRows(providers.value))
+const providerList = computed(() =>
+  providers.value.map((row, i) => ({
+    label: row.label,
+    color: (providerBar.value[i] ?? providerBar.value.at(-1)!).color,
+    value: row.value,
+    rate: `${Math.round((row.success / row.value) * 100)}%`,
+    time: row.avgDurationMs === null ? '—' : `${(row.avgDurationMs / 1000).toFixed(1)}s`
+  }))
+)
 
-const providerBars = computed(() => {
-  const rows = props.ai?.byProvider ?? []
-  const label = (row: StatsResult['byProvider'][number]): string => row.providerLabel ?? row.provider ?? 'Unknown'
+const controlRows = computed(() => {
+  const configured = new Map(props.controls?.inventory.map((row) => [row.type, row.count]))
+  const used = new Map(props.controls?.activationByType.map((row) => [row.type, row.count]))
+  const types = [...new Set([...configured.keys(), ...used.keys()])].sort(
+    (a, b) => (configured.get(b) ?? 0) - (configured.get(a) ?? 0) || (used.get(b) ?? 0) - (used.get(a) ?? 0)
+  )
+  const rowsOf = (counts: Map<string, number>) => stackedRows(types.map((type) => ({ label: controlTypeLabel(type), value: counts.get(type) ?? 0 })))
 
-  if (providerView.value === 'rate') {
-    return rows
-      .filter((row) => row.success + row.failure)
-      .map((row) => ({ label: label(row), value: Math.round((row.success / (row.success + row.failure)) * 100) }))
-      .sort((a, b) => b.value - a.value)
-  }
-
-  if (providerView.value === 'speed') {
-    return rows
-      .filter((row) => row.avgDurationMs !== null)
-      .map((row) => ({ label: label(row), value: row.avgDurationMs! / 1000 }))
-      .sort((a, b) => a.value - b.value)
-  }
-
-  return rows.map((row) => ({ label: label(row), value: row.success + row.failure })).sort((a, b) => b.value - a.value)
+  return { configured: rowsOf(configured), used: rowsOf(used) }
 })
-
-const providerFormat = computed(() =>
-  providerView.value === 'rate' ? (v: number): string => `${v}%` : providerView.value === 'speed' ? (v: number): string => `${v.toFixed(1)}s` : num
-)
-
-const providerHelp = computed(
-  () =>
-    ({
-      volume: 'Generations in the selected range.',
-      rate: 'Share of generations that succeeded.',
-      speed: 'Successful generations only. Shorter is better.'
-    })[providerView.value]
-)
-
-// Largest first, so the ranking reads top to bottom.
-const typeBars = (rows: { type: string; count: number }[] | undefined): { label: string; value: number }[] =>
-  [...(rows ?? [])].sort((a, b) => b.count - a.count).map((row) => ({ label: controlTypeLabel(row.type), value: row.count }))
 </script>
 
 <template>
@@ -100,39 +81,96 @@ const typeBars = (rows: { type: string; count: number }[] | undefined): { label:
     />
 
     <UCard :ui="{ body: 'grid content-start gap-3' }">
-      <div class="flex flex-wrap items-center gap-2.5">
-        <h2 class="flex-1 text-base font-semibold whitespace-nowrap text-highlighted">
-          By provider
-        </h2>
-        <AdminSegmented
-          v-model="providerView"
-          :items="providerViews"
-          label="Provider view"
-          size="sm"
+      <h2 class="text-base font-semibold text-highlighted">
+        By provider
+      </h2>
+      <AdminStackedBar
+        :rows="providerBar"
+        label="Generations by provider"
+        :legend="false"
+      />
+      <table
+        v-if="providerList.length"
+        class="w-full text-[13px]"
+      >
+        <thead class="text-xs text-muted">
+          <tr>
+            <th class="pb-1 text-left font-normal">
+              Provider
+            </th>
+            <th class="pb-1 text-right font-normal">
+              Requests
+            </th>
+            <th class="pb-1 text-right font-normal">
+              Success
+            </th>
+            <th class="pb-1 text-right font-normal">
+              Avg time
+            </th>
+          </tr>
+        </thead>
+        <tbody class="tabular-nums">
+          <tr
+            v-for="row in providerList"
+            :key="row.label"
+          >
+            <td class="py-0.5">
+              <span class="flex items-center gap-1.5">
+                <i
+                  class="size-2.5 shrink-0 rounded-[3px]"
+                  :style="{ background: row.color }"
+                />{{ row.label }}
+              </span>
+            </td>
+            <td class="text-right">
+              {{ num(row.value) }}
+            </td>
+            <td class="text-right">
+              {{ row.rate }}
+            </td>
+            <td class="text-right">
+              {{ row.time }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </UCard>
+
+    <UCard
+      class="lg:col-span-2"
+      :ui="{ body: 'grid content-start gap-3' }"
+    >
+      <h2 class="text-base font-semibold text-highlighted">
+        Controls by type
+      </h2>
+      <div class="grid gap-x-4 gap-y-1.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center sm:gap-y-2.5">
+        <span class="text-[13px] text-muted">Configured</span>
+        <AdminStackedBar
+          :rows="controlRows.configured"
+          label="Controls configured, by type"
+          :legend="false"
+        />
+        <span class="text-[13px] text-muted">Activated</span>
+        <AdminStackedBar
+          :rows="controlRows.used"
+          label="Activations, by type"
+          :legend="false"
         />
       </div>
-      <AdminRankedBars
-        :rows="providerBars"
-        :format="providerFormat"
-        :max="providerView === 'rate' ? 100 : undefined"
-      />
-      <p class="text-[13px] text-muted">
-        {{ providerHelp }}
-      </p>
-    </UCard>
-
-    <UCard :ui="{ body: 'grid content-start gap-3' }">
-      <h2 class="text-base font-semibold text-highlighted">
-        Controls configured, by type
-      </h2>
-      <AdminRankedBars :rows="typeBars(controls?.inventory)" />
-    </UCard>
-
-    <UCard :ui="{ body: 'grid content-start gap-3' }">
-      <h2 class="text-base font-semibold text-highlighted">
-        Activations, by type
-      </h2>
-      <AdminRankedBars :rows="typeBars(controls?.activationByType)" />
+      <ul class="grid grid-cols-2 gap-x-4 gap-y-2 text-[13px] md:grid-cols-4">
+        <li
+          v-for="(row, i) in controlRows.configured"
+          :key="row.label"
+          class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5"
+        >
+          <i
+            class="size-2.5 rounded-[3px]"
+            :style="{ background: row.color }"
+          />
+          <span class="truncate">{{ row.label }}</span>
+          <small class="col-start-2 text-xs text-muted tabular-nums">{{ num(row.value) }} configured · {{ num(controlRows.used[i]!.value) }} used</small>
+        </li>
+      </ul>
     </UCard>
   </div>
 </template>

@@ -30,7 +30,9 @@ export const ADDONS: Record<string, { name: string; icon: string; devices?: stri
   owo: { name: 'OWO', icon: 'i-lucide-activity', devices: 'suits' },
   boards: { name: 'ESP32 boards', icon: 'i-lucide-cpu', devices: 'boards' },
   overlay: { name: 'VR overlay', icon: 'i-lucide-glasses' },
-  mcp: { name: 'AI assistants', icon: 'i-lucide-bot' }
+  mcp: { name: 'AI assistants', icon: 'i-lucide-bot' },
+  remotes: { name: 'Remotes', icon: 'i-lucide-gamepad-2' },
+  voicefx: { name: 'Voice effects', icon: 'i-lucide-mic' }
 }
 
 export const SHARE_ACCESS_INFO: Record<string, { name: string; icon: string }> = {

@@ -100,9 +100,11 @@ function updateStatsFromAttempt(attempt: Attempt): void {
       daily-title="Generations per day"
     />
 
-    <AdminRelayStatsCard :days="days" />
+    <div class="grid gap-3.5 lg:grid-cols-2">
+      <AdminRelayStatsCard :days="days" />
 
-    <AdminAppVersionsCard />
+      <AdminAppVersionsCard />
+    </div>
 
     <AdminAddonStatsCard />
 

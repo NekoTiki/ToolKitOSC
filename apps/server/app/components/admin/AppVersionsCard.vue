@@ -23,18 +23,24 @@ const systems = computed(() => (data.value?.systems ?? []).map((row) => ({ label
 </script>
 
 <template>
-  <UCard :ui="{ body: 'grid gap-4 md:grid-cols-2' }">
+  <UCard :ui="{ body: 'grid content-start gap-5' }">
     <div class="grid content-start gap-3">
       <h2 class="text-base font-semibold text-highlighted">
         App versions <small class="font-normal text-muted">· last 30 days</small>
       </h2>
-      <AdminRankedBars :rows="versions" />
+      <AdminStackedBar
+        :rows="stackedRows(versions)"
+        label="App versions"
+      />
     </div>
     <div class="grid content-start gap-3">
       <h2 class="text-base font-semibold text-highlighted">
         Systems
       </h2>
-      <AdminRankedBars :rows="systems" />
+      <AdminStackedBar
+        :rows="stackedRows(systems)"
+        label="Systems"
+      />
     </div>
   </UCard>
 </template>
