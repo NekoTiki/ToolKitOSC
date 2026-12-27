@@ -78,11 +78,44 @@ pub fn set_theme(app: &AppHandle, theme: Theme) {
     refresh(app);
 }
 
+fn windows_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_data_dir().ok().map(|dir| dir.join("overlay-windows.dev"))
+}
+
+pub fn in_windows(app: &AppHandle) -> bool {
+    cfg!(all(debug_assertions, windows)) && windows_file(app).is_some_and(|file| file.exists())
+}
+
+fn remember_windows(app: &AppHandle, on: bool) -> Result<(), String> {
+    let file = windows_file(app).ok_or("no app data folder")?;
+    let result = if on { std::fs::write(file, "") } else { std::fs::remove_file(file) };
+    result.or_else(|err| if !on && err.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(err.to_string()) })
+}
+
+pub fn set_windows(app: &AppHandle, on: bool) -> Result<(), String> {
+    if !cfg!(all(debug_assertions, windows)) {
+        return Err("Test windows are only in development builds on Windows".into());
+    }
+    remember_windows(app, on)?;
+    {
+        let mut panel = overlay(app).panel.lock().unwrap();
+        kill(&mut panel);
+        panel.gave_up = false;
+        panel.crashes.clear();
+    }
+    if on {
+        supervise(app, false);
+    }
+    crate::addons::changed(app);
+    Ok(())
+}
+
 /// Starts, restarts or stops the panel process. Called every few seconds while the add-on is on,
 /// with whether SteamVR runs.
 pub fn supervise(app: &AppHandle, steamvr: bool) {
     let settings = store::get(app);
-    let want = steamvr && (settings.panel.enabled || settings.hud.enabled);
+    let mut windows = in_windows(app);
+    let want = (steamvr || windows) && (settings.panel.enabled || settings.hud.enabled);
     let mut changed = false;
     {
         let mut panel = overlay(app).panel.lock().unwrap();
@@ -92,9 +125,15 @@ pub fn supervise(app: &AppHandle, steamvr: bool) {
             changed = true;
             if !status.success() {
                 panel.crashes.push(Instant::now());
+            } else if windows {
+                windows = false;
+                if let Err(err) = remember_windows(app, false) {
+                    tracing::warn!("Panel: couldn't turn the test windows off: {err}");
+                }
             }
         }
         panel.crashes.retain(|at| at.elapsed() < CRASH_WINDOW);
+        let want = want && (steamvr || windows);
         if want && panel.child.is_none() && !panel.gave_up {
             if panel.crashes.len() >= MAX_CRASHES {
                 tracing::warn!("Panel crashed {MAX_CRASHES} times in a minute, stopped");
@@ -110,7 +149,7 @@ pub fn supervise(app: &AppHandle, steamvr: bool) {
                     }
                     command.stderr(log);
                 }
-                match command.and_then(|mut command| command.args(["--overlay", &port.to_string(), &token]).spawn()) {
+                match command.and_then(|mut command| command.args([if windows { "--overlay-windows" } else { "--overlay" }, &port.to_string(), &token]).spawn()) {
                     Ok(child) => {
                         panel.child = Some(child);
                         changed = true;

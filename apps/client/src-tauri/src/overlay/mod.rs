@@ -286,6 +286,7 @@ impl crate::addons::Addon for Addon {
         }
         let panel = match (settings.panel.enabled, settings.hud.enabled, running) {
             (false, false, _) => None,
+            _ if panel::in_windows(app) => Some("Panel and HUD in test windows"),
             (true, false, true) => Some("Panel on your wrist"),
             (false, true, true) => Some("HUD in your view"),
             (true, true, true) => Some("Panel and HUD in VR"),
