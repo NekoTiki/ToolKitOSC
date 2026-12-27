@@ -57,7 +57,7 @@ const SECTIONS: Section[] = [
   { key: 'bhaptics', label: 'bHaptics', description: 'Player and your gear · beta', icon: 'i-lucide-shirt', component: BhapticsSettings, addon: 'bhaptics', columns: true },
   { key: 'owo', label: 'OWO', description: 'The OWO app and your suit · beta', icon: 'i-lucide-zap', component: OwoSettings, addon: 'owo', columns: true },
   { key: 'esp32', label: 'ESP32 boards', description: 'Boards and outputs', icon: 'i-lucide-cpu', component: BoardsSettings, addon: 'boards' },
-  { key: 'vr-overlay', label: 'VR overlay', description: 'Wrist panel, HUD and toasts · experimental', icon: 'i-lucide-glasses', component: OverlaySettings, addon: 'overlay', wide: true },
+  { key: 'vr-overlay', label: 'VR overlay', description: 'Wrist panel, HUD and toasts · experimental', icon: 'i-lucide-glasses', component: OverlaySettings, addon: 'overlay', wide: true, columns: true },
   { key: 'assistants', label: 'Assistants', description: 'AI assistants on this PC · beta', icon: 'i-lucide-bot', component: AssistantsSettings, addon: 'mcp', columns: true }
 ]
 
@@ -156,7 +156,7 @@ const statusDot = (addonId: string): string => {
     >
       <div
         class="grid grid-cols-1 gap-3.5"
-        :class="sectionOff || !section.wide ? ['max-w-3xl', { '@5xl:max-w-[97rem]': section.columns && !sectionOff }] : undefined"
+        :class="{ 'max-w-3xl': sectionOff || !section.wide, '@5xl:max-w-[97rem]': section.columns && !sectionOff }"
       >
         <AddonOff
           v-if="sectionOff"
