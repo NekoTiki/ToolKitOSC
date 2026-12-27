@@ -70,6 +70,9 @@ pub struct View {
     pub error: Option<String>,
     pub unknown_wake_words: Vec<String>,
     pub listening: bool,
+    pub mic: String,
+    pub silent: bool,
+    pub heard: String,
     pub last: Option<Last>
 }
 
@@ -196,8 +199,13 @@ impl crate::addons::Addon for Addon {
             Phase::Ready if settings.wake && !view.unknown_wake_words.is_empty() => {
                 Status::new(State::Warn, format!("Can't listen for \"{}\": pick another wake word", settings.wake_word))
             }
-            Phase::Ready if settings.wake => Status::new(State::Ok, format!("Listening for \"{}\"", settings.wake_word)),
-            Phase::Ready => Status::new(State::Ok, "Ready, hold to talk")
+            Phase::Ready if view.silent => Status::new(State::Warn, format!("No sound from {} yet", view.mic)),
+            Phase::Ready => {
+                let waiting = if settings.wake { format!("Listening for \"{}\"", settings.wake_word) } else { "Ready, hold to talk".to_owned() };
+                let heard = if view.heard.is_empty() { String::new() } else { format!(". Heard \"{}\"", view.heard) };
+                let last = view.last.map(|last| format!(": {}", last.text)).unwrap_or_default();
+                Status::new(State::Ok, format!("{waiting} on {}{heard}{last}", view.mic))
+            }
         }
     }
 

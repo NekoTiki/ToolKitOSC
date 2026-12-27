@@ -7,6 +7,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 pub const RATE: u32 = 48_000;
 
 pub struct Microphone {
+    pub name: String,
     _stream: cpal::Stream,
     failed: Arc<AtomicBool>
 }
@@ -30,6 +31,7 @@ pub fn open(mic: Option<&str>, samples: Sender<Vec<i16>>) -> Result<Microphone, 
     let couldnt = |err: String| format!("Couldn't open the microphone: {err}");
     let channels = input.default_input_config().map_err(|err| couldnt(err.to_string()))?.channels();
     let config = cpal::StreamConfig { channels, sample_rate: RATE, buffer_size: cpal::BufferSize::Default };
+    let name = input.description().map(|description| description.name().to_owned()).unwrap_or_default();
     let failed = Arc::new(AtomicBool::new(false));
     let on_error = failed.clone();
     let stream = input
@@ -47,5 +49,5 @@ pub fn open(mic: Option<&str>, samples: Sender<Vec<i16>>) -> Result<Microphone, 
         )
         .map_err(|err| couldnt(err.to_string()))?;
     stream.play().map_err(|err| couldnt(err.to_string()))?;
-    Ok(Microphone { _stream: stream, failed })
+    Ok(Microphone { name, _stream: stream, failed })
 }

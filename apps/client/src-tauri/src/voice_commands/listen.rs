@@ -7,16 +7,24 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::audio::{self, Microphone};
 use super::model::Settings;
 use super::names::{guess, spoken, Guess};
-use super::phrases::Phrases;
+use super::phrases::{Phrases, Token, UNKNOWN};
 use super::run::{self, Target};
 use super::vosk::{Model, Recognizer};
 use super::words::Language;
 use super::{set_listening, show, store, talking, voice_commands, ControlView, Outcome, Phase};
 
+fn note(app: &AppHandle, words: &[Token]) {
+    let heard = words.iter().map(|token| if token.word == UNKNOWN { "..." } else { &token.word }).collect::<Vec<_>>().join(" ");
+    tracing::debug!("Voice commands heard: {heard}");
+    show(app, |view| (view.heard, view.last) = (heard, None));
+}
+
 const RETRY_EVERY: Duration = Duration::from_secs(3);
 const RETRY_DOWNLOAD_EVERY: Duration = Duration::from_secs(30);
 const WAIT: Duration = Duration::from_millis(200);
 const TAIL: Duration = Duration::from_millis(400);
+const SILENT_AFTER: Duration = Duration::from_secs(5);
+const SILENCE: u16 = 30;
 
 struct Ears {
     language: Language,
@@ -111,6 +119,7 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
     let mut microphone: Option<(Microphone, Receiver<Vec<i16>>, Option<String>)> = None;
     let mut retry_at = Instant::now();
     let mut held_until: Option<Instant> = None;
+    let mut quiet_since = Some(Instant::now());
 
     while keep.load(Ordering::Relaxed) {
         if v.stale.swap(false, Ordering::Relaxed) {
@@ -133,8 +142,10 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
                 let (sender, receiver) = channel();
                 match audio::open(settings.mic.as_deref(), sender) {
                     Ok(open) => {
+                        tracing::info!("Voice commands: listening to {}, {} controls", open.name, ears.targets.len());
+                        show(app, |view| (view.phase, view.error, view.mic) = (Phase::Ready, None, open.name.clone()));
                         microphone = Some((open, receiver, settings.mic.clone()));
-                        show(app, |view| (view.phase, view.error) = (Phase::Ready, None));
+                        quiet_since = Some(Instant::now());
                     }
                     Err(err) => show(app, |view| (view.phase, view.error) = (Phase::Failed, Some(err)))
                 }
@@ -154,6 +165,11 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
             }
         };
 
+        if heard.iter().any(|sample| sample.unsigned_abs() > SILENCE) {
+            quiet_since = None;
+        }
+        show(app, |view| view.silent = quiet_since.is_some_and(|since| since.elapsed() > SILENT_AFTER));
+
         if settings.talk && talking(app) {
             held_until = Some(Instant::now() + TAIL);
         }
@@ -171,6 +187,7 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
                     set_listening(app, false);
                 }
                 if let Some(words) = said.filter(|words| !words.is_empty()) {
+                    note(app, &words);
                     match ears.phrases.hear(&words, None) {
                         Some(command) => run::run(app, &ears.targets, &ears.guesses, &command),
                         None => run::report(app, Outcome::NotUnderstood, "Didn't catch that".into())
@@ -186,6 +203,10 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
                 match waiting.feed(&heard) {
                     Some(words) => {
                         set_listening(app, false);
+                        let said = words.iter().map(|token| token.word.as_str()).collect::<Vec<_>>().join(" ");
+                        if format!(" {said} ").contains(&format!(" {wake_word} ")) {
+                            note(app, &words);
+                        }
                         if let Some(command) = ears.phrases.hear(&words, Some(wake_word)) {
                             run::run(app, &ears.targets, &ears.guesses, &command);
                         }
