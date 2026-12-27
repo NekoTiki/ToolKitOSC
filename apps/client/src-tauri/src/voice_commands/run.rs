@@ -293,13 +293,19 @@ fn things(count: usize) -> String {
 }
 
 pub fn report(app: &AppHandle, outcome: Outcome, text: String) {
+    super::tell(app, &note(app, outcome, text));
+}
+
+pub fn note(app: &AppHandle, outcome: Outcome, text: String) -> Last {
     tracing::debug!("Voice commands: {text}");
+    let heard = super::voice_commands(app).view.lock().unwrap().heard.clone();
+    let last = Last { outcome, heard, text, at: chrono::Utc::now().timestamp_millis() };
     show(app, |view| {
-        let last = Last { outcome, heard: view.heard.clone(), text, at: chrono::Utc::now().timestamp_millis() };
         view.recent.insert(0, last.clone());
         view.recent.truncate(RECENT);
-        view.last = Some(last);
+        view.last = Some(last.clone());
     });
+    last
 }
 
 pub fn run(app: &AppHandle, avatar: &Avatar, command: &Heard, taken: &mut Vec<Taken>, confirmed: bool) -> bool {

@@ -173,6 +173,10 @@ pub fn automation_message(app: &AppHandle, text: &str) {
     push(app, |_| true, Toast { kind: Kind::Automation, who: None, what: text.to_owned(), detail: String::new() });
 }
 
+pub fn voice_message(app: &AppHandle, text: &str, detail: String) {
+    push(app, |_| true, Toast { kind: Kind::Voice, who: None, what: text.to_owned(), detail });
+}
+
 /// The profiles and the active one, the viewer groups and the theme, from the webview.
 pub fn set_theme(app: &AppHandle, theme: Theme) {
     panel::set_theme(app, theme);

@@ -6,12 +6,14 @@ mod model;
 pub mod names;
 pub mod phrases;
 mod run;
+mod sounds;
 mod store;
 mod vosk;
 pub mod words;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -20,11 +22,13 @@ use crate::instance::Access;
 use crate::state::AppState;
 use crate::types::{OscArg, OscCommand, OscMessage};
 use model::{Choice, Settings};
+use sounds::Sound;
 use words::Category;
 
 pub const ID: &str = "voicecommands";
 const TALK_ADDRESS: &str = "/avatar/parameters/TKOSC/VoiceCommands/Talk";
 const RECENT: usize = 3;
+const CHIME_EVERY: Duration = Duration::from_secs(2);
 const LISTENING_ADDRESS: &str = "/avatar/parameters/TKOSC/VoiceCommands/Listening";
 
 #[derive(Default)]
@@ -34,6 +38,7 @@ pub struct VoiceCommands {
     stale: AtomicBool,
     talk_parameter: AtomicBool,
     talk_hotkey: AtomicBool,
+    chimed: Mutex<Option<Instant>>,
     view: Mutex<View>,
     controls: Mutex<Vec<ControlView>>
 }
@@ -131,9 +136,35 @@ fn set_listening(app: &AppHandle, on: bool) {
         return;
     }
     show(app, |view| view.listening = on);
+    let settings = store::get(app);
+    if on && settings.sounds {
+        let before = voice_commands(app).chimed.lock().unwrap().replace(Instant::now());
+        if before.is_none_or(|before| before.elapsed() > CHIME_EVERY) {
+            sounds::play(Sound::Listening, crate::voicefx::output(app));
+        }
+    }
+    if !settings.listening_parameter {
+        return;
+    }
     let command = OscCommand { address: LISTENING_ADDRESS.into(), args: vec![OscArg::Bool(on)] };
     if let Err(err) = crate::osc::send(&app.state::<AppState>(), &command) {
         tracing::debug!("Couldn't send {LISTENING_ADDRESS}: {err}");
+    }
+}
+
+fn tell(app: &AppHandle, last: &Last) {
+    let settings = store::get(app);
+    if settings.sounds {
+        let sound = match last.outcome {
+            Outcome::Done => Sound::Done,
+            Outcome::Asking => Sound::Listening,
+            Outcome::Refused | Outcome::NotUnderstood => Sound::NotDone
+        };
+        sounds::play(sound, crate::voicefx::output(app));
+    }
+    if settings.messages {
+        let heard = if last.heard.is_empty() || last.outcome == Outcome::Done { String::new() } else { format!("Heard \"{}\"", last.heard) };
+        crate::overlay::voice_message(app, &last.text, heard);
     }
 }
 

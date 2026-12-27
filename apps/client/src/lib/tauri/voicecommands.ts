@@ -20,6 +20,9 @@ export interface VoiceCommandsSettings {
   talk: boolean
   hotkey: string
   undress: VoiceCommandsUndress
+  messages: boolean
+  sounds: boolean
+  listeningParameter: boolean
 }
 
 export interface VoiceCommandsHeard {

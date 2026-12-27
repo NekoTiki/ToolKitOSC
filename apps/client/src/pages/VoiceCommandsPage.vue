@@ -4,6 +4,7 @@ import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import VoiceUndressing from '@renderer/components/VoiceUndressing.vue'
+import { useAddons } from '@renderer/composables/useAddons'
 import { useControls } from '@renderer/composables/useControls'
 import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import type { VoiceCommandsHeard, VoiceCommandsSettings } from '@renderer/lib/tauri-bridge'
@@ -108,6 +109,13 @@ const saveOwnWord = (event: Event): void => {
 const PARAMETERS = [
   { name: 'TKOSC/VoiceCommands/Talk', way: 'IN', text: "Push to talk while it's true." },
   { name: 'TKOSC/VoiceCommands/Listening', way: 'OUT', text: 'True while a command is being heard.' }
+]
+
+const { isOn } = useAddons()
+const FEEDBACK = [
+  { key: 'messages' as const, label: 'Message in VR', text: 'What it did, or why it didn\'t. Shown by XSOverlay or OVR Toolkit.' },
+  { key: 'sounds' as const, label: 'Short sounds', text: 'One when it starts listening, one for done, one for not done.' },
+  { key: 'listeningParameter' as const, label: 'Tell your avatar', text: 'Sends TKOSC/VoiceCommands/Listening while it hears a command.' }
 ]
 
 const search = ref('')
@@ -392,6 +400,32 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                 </p>
               </template>
             </FormSection>
+
+            <FormSection
+              title="Avatar parameters"
+              description="Optional. Add them to your avatar to talk from a gesture or a menu."
+            >
+              <div class="grid gap-1.5">
+                <div
+                  v-for="parameter in PARAMETERS"
+                  :key="parameter.name"
+                  class="flex min-h-11 items-center gap-2.5"
+                >
+                  <UBadge
+                    :color="parameter.way === 'OUT' ? 'primary' : 'secondary'"
+                    variant="outline"
+                    class="w-11 justify-center"
+                  >
+                    {{ parameter.way }}
+                  </UBadge>
+                  <span class="grid min-w-0 flex-1 gap-0.5">
+                    <code class="font-mono text-[12.5px] break-all text-toned">{{ parameter.name }}</code>
+                    <small class="text-xs text-muted">{{ parameter.text }}</small>
+                  </span>
+                  <span class="text-xs text-muted">Bool</span>
+                </div>
+              </div>
+            </FormSection>
           </div>
 
           <div class="grid min-w-0 items-start gap-3.5 @3xl:col-span-2 @3xl:grid-cols-2 @7xl:col-span-1 @7xl:grid-cols-1">
@@ -434,29 +468,49 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
             </FormSection>
 
             <FormSection
-              title="Avatar parameters"
-              description="Optional. Add them to your avatar to talk from a gesture or a menu."
+              title="Tell me what happened"
+              description="So you know it heard you without looking at this page."
             >
-              <div class="grid gap-1.5">
-                <div
-                  v-for="parameter in PARAMETERS"
-                  :key="parameter.name"
-                  class="flex min-h-11 items-center gap-2.5"
+              <div class="grid gap-3">
+                <label
+                  v-for="way in FEEDBACK"
+                  :key="way.key"
+                  class="flex min-h-11 items-center gap-3"
                 >
-                  <UBadge
-                    :color="parameter.way === 'OUT' ? 'primary' : 'secondary'"
-                    variant="outline"
-                    class="w-11 justify-center"
-                  >
-                    {{ parameter.way }}
-                  </UBadge>
                   <span class="grid min-w-0 flex-1 gap-0.5">
-                    <code class="font-mono text-[12.5px] break-all text-toned">{{ parameter.name }}</code>
-                    <small class="text-xs text-muted">{{ parameter.text }}</small>
+                    <span class="text-sm font-medium text-highlighted">{{ way.label }}</span>
+                    <small class="text-xs wrap-anywhere text-muted">{{ way.text }}</small>
                   </span>
-                  <span class="text-xs text-muted">Bool</span>
-                </div>
+                  <USwitch
+                    :model-value="settings[way.key]"
+                    size="xl"
+                    :aria-label="way.label"
+                    @update:model-value="save({ [way.key]: $event })"
+                  />
+                </label>
               </div>
+              <div
+                v-if="settings.messages && !isOn('overlay')"
+                class="flex flex-wrap items-center gap-2"
+              >
+                <p class="min-w-0 flex-1 text-[13px] text-warning">
+                  Messages need the VR overlay add-on, which is off.
+                </p>
+                <UButton
+                  to="/settings/addons"
+                  size="lg"
+                  color="neutral"
+                  variant="subtle"
+                >
+                  Open Add-ons
+                </UButton>
+              </div>
+              <p
+                v-if="settings.sounds"
+                class="text-[13px] text-muted"
+              >
+                Sounds play on your default output, never into the Voice effects cable.
+              </p>
             </FormSection>
           </div>
         </div>

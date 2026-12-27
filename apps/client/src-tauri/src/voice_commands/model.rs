@@ -13,6 +13,9 @@ pub struct Settings {
     pub talk: bool,
     pub hotkey: String,
     pub undress: Undress,
+    pub messages: bool,
+    pub sounds: bool,
+    pub listening_parameter: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub corrections: Vec<Correction>
 }
@@ -53,7 +56,7 @@ pub struct Correction {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { language: Language::English, mic: None, wake: true, wake_word: "toolkit".into(), talk: true, hotkey: String::new(), undress: Undress::default(), corrections: Vec::new() }
+        Self { language: Language::English, mic: None, wake: true, wake_word: "toolkit".into(), talk: true, hotkey: String::new(), undress: Undress::default(), messages: true, sounds: true, listening_parameter: true, corrections: Vec::new() }
     }
 }
 

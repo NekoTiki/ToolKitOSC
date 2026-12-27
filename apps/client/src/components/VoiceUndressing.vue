@@ -81,7 +81,7 @@ const count = (category: string): number => controls.value.filter((control) => c
       <FormSection
         v-if="undress.allow"
         title="Ask me first"
-        description="You say “yes” within 5 seconds, or nothing happens."
+        description="You say “yes” within 8 seconds, or nothing happens."
       >
         <template #actions>
           <USwitch
