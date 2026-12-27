@@ -140,7 +140,7 @@ fn set_listening(app: &AppHandle, on: bool) {
     if on && settings.sounds {
         let before = voice_commands(app).chimed.lock().unwrap().replace(Instant::now());
         if before.is_none_or(|before| before.elapsed() > CHIME_EVERY) {
-            sounds::play(Sound::Listening, crate::voicefx::output(app));
+            sounds::play(settings.sound_pack, Sound::Listening, crate::voicefx::output(app));
         }
     }
     if !settings.listening_parameter {
@@ -157,10 +157,10 @@ fn tell(app: &AppHandle, last: &Last) {
     if settings.sounds {
         let sound = match last.outcome {
             Outcome::Done => Sound::Done,
-            Outcome::Asking => Sound::Listening,
+            Outcome::Asking => Sound::Question,
             Outcome::Refused | Outcome::NotUnderstood => Sound::NotDone
         };
-        sounds::play(sound, crate::voicefx::output(app));
+        sounds::play(settings.sound_pack, sound, crate::voicefx::output(app));
     }
     if settings.messages {
         let heard = if last.heard.is_empty() || last.outcome == Outcome::Done { String::new() } else { format!("Heard \"{}\"", last.heard) };

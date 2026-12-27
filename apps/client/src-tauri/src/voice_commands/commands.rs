@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 use tauri::AppHandle;
 
 use super::model::{Choice, Correction, Settings};
+use super::sounds::{self, Pack, Sound};
 use super::{voice_commands, ControlView, View, ID};
 
 #[tauri::command]
@@ -49,6 +50,13 @@ pub fn voice_commands_correct(app: AppHandle, group_id: String, control_id: Stri
     });
     super::controls_changed(&app);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn voice_commands_try_sound(app: AppHandle, pack: Pack, sound: Sound) -> Result<(), String> {
+    crate::addons::require(&app, ID)?;
+    let cable = crate::voicefx::output(&app);
+    tauri::async_runtime::spawn_blocking(move || sounds::play_now(pack, sound, cable.as_deref())).await.map_err(|err| err.to_string())?
 }
 
 #[tauri::command]

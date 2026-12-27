@@ -7,7 +7,7 @@ import VoiceUndressing from '@renderer/components/VoiceUndressing.vue'
 import { useAddons } from '@renderer/composables/useAddons'
 import { useControls } from '@renderer/composables/useControls'
 import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
-import type { VoiceCommandsHeard, VoiceCommandsSettings } from '@renderer/lib/tauri-bridge'
+import type { VoiceCommandsHeard, VoiceCommandsSettings, VoiceCommandsSound, VoiceCommandsSoundPack } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { examples, groupByCategory, questionFor } from '@renderer/utils/voiceCommands'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -114,9 +114,32 @@ const PARAMETERS = [
 const { isOn } = useAddons()
 const FEEDBACK = [
   { key: 'messages' as const, label: 'Message in VR', text: 'What it did, or why it didn\'t. Shown by XSOverlay or OVR Toolkit.' },
-  { key: 'sounds' as const, label: 'Short sounds', text: 'One when it starts listening, one for done, one for not done.' },
   { key: 'listeningParameter' as const, label: 'Tell your avatar', text: 'Sends TKOSC/VoiceCommands/Listening while it hears a command.' }
 ]
+
+const SOUND_PACKS: { value: VoiceCommandsSoundPack; label: string; text: string }[] = [
+  { value: 'beeps', label: 'Beeps', text: 'Plain and short' },
+  { value: 'marbles', label: 'Marbles', text: 'Glass clicks' },
+  { value: 'stardust', label: 'Stardust', text: 'Rising sparkles' },
+  { value: 'aurora', label: 'Aurora', text: 'A slow glow' },
+  { value: 'wood', label: 'Wood', text: 'Warm marimba' },
+  { value: 'thumb-piano', label: 'Thumb piano', text: 'Cozy kalimba' },
+  { value: 'felt', label: 'Felt', text: 'Soft piano' },
+  { value: 'glass', label: 'Glass', text: 'Airy and dreamy' }
+]
+const SOUNDS: { value: VoiceCommandsSound; label: string }[] = [
+  { value: 'listening', label: 'Listening' },
+  { value: 'done', label: 'Done' },
+  { value: 'not-done', label: 'Not done' },
+  { value: 'question', label: 'Say “yes”?' }
+]
+const trySound = (pack: VoiceCommandsSoundPack, sound: VoiceCommandsSound): void =>
+  void api.voiceCommandsTrySound(pack, sound).catch(failed('Could not play it'))
+
+const pickSoundPack = (pack: VoiceCommandsSoundPack): void => {
+  save({ soundPack: pack })
+  trySound(pack, 'done')
+}
 
 const search = ref('')
 const closed = ref(new Set<string>())
@@ -212,74 +235,126 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
           v-if="tab === 'listening'"
           class="grid grid-cols-1 items-start gap-3.5 @3xl:grid-cols-2 @7xl:grid-cols-3"
         >
-          <FormSection title="Right now">
-            <div class="flex items-center gap-4">
-              <span
-                class="grid size-16 shrink-0 place-items-center rounded-field border"
-                :class="state.phase === 'ready' ? 'border-primary/55 bg-primary/15 text-primary' : 'border-default bg-(--aurora-well) text-muted'"
-              >
-                <UIcon
-                  name="i-lucide-mic"
-                  class="size-8"
-                />
-              </span>
-              <span class="grid min-w-0 flex-1 gap-1">
-                <b class="text-[22px] leading-tight font-semibold wrap-break-word text-highlighted">{{ headline }}</b>
+          <div class="grid min-w-0 gap-3.5">
+            <FormSection title="Right now">
+              <div class="flex items-center gap-4">
                 <span
-                  v-if="state.mic"
-                  class="text-[13px] text-muted"
-                >Hearing <b class="font-medium text-default">{{ state.mic }}</b></span>
-              </span>
-            </div>
-
-            <div class="flex items-center gap-3">
-              <span class="text-[13px] text-toned">Your voice</span>
-              <div
-                class="h-3 flex-1 overflow-hidden rounded-full bg-(--aurora-well)"
-                role="meter"
-                aria-label="Microphone level"
-                :aria-valuenow="Math.round(level * 100)"
-                aria-valuemin="0"
-                aria-valuemax="100"
-              >
-                <div
-                  class="h-full rounded-full bg-secondary transition-[width] duration-100"
-                  :style="{ width: `${state.phase === 'ready' ? Math.min(100, level * 140) : 0}%` }"
-                />
-              </div>
-            </div>
-            <p
-              v-if="state.silent"
-              class="text-[13px] text-warning"
-            >
-              No sound from this microphone yet. Check that it isn't muted, or pick another one below.
-            </p>
-
-            <div class="grid gap-2">
-              <span class="text-[13px] text-toned">Last heard</span>
-              <div
-                v-for="item in state.recent"
-                :key="item.at"
-                class="flex min-h-15 items-center gap-3 rounded-field bg-(--aurora-well) px-3.5 py-2"
-              >
-                <UIcon
-                  :name="OUTCOMES[item.outcome].icon"
-                  class="size-5 shrink-0"
-                  :class="OUTCOMES[item.outcome].class"
-                />
-                <span class="grid min-w-0 gap-0.5">
-                  <b class="text-sm font-medium wrap-break-word text-highlighted">{{ item.heard ? `“${item.heard}”` : 'Nothing' }}</b>
-                  <small class="text-xs text-muted">{{ item.text }}</small>
+                  class="grid size-16 shrink-0 place-items-center rounded-field border"
+                  :class="state.phase === 'ready' ? 'border-primary/55 bg-primary/15 text-primary' : 'border-default bg-(--aurora-well) text-muted'"
+                >
+                  <UIcon
+                    name="i-lucide-mic"
+                    class="size-8"
+                  />
+                </span>
+                <span class="grid min-w-0 flex-1 gap-1">
+                  <b class="text-[22px] leading-tight font-semibold wrap-break-word text-highlighted">{{ headline }}</b>
+                  <span
+                    v-if="state.mic"
+                    class="text-[13px] text-muted"
+                  >Hearing <b class="font-medium text-default">{{ state.mic }}</b></span>
                 </span>
               </div>
+
+              <div class="flex items-center gap-3">
+                <span class="text-[13px] text-toned">Your voice</span>
+                <div
+                  class="h-3 flex-1 overflow-hidden rounded-full bg-(--aurora-well)"
+                  role="meter"
+                  aria-label="Microphone level"
+                  :aria-valuenow="Math.round(level * 100)"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                >
+                  <div
+                    class="h-full rounded-full bg-secondary transition-[width] duration-100"
+                    :style="{ width: `${state.phase === 'ready' ? Math.min(100, level * 140) : 0}%` }"
+                  />
+                </div>
+              </div>
               <p
-                v-if="!state.recent.length"
-                class="text-[13px] text-muted"
+                v-if="state.silent"
+                class="text-[13px] text-warning"
               >
-                Nothing yet. Try “{{ settings.wake ? `${settings.wakeWord}, ` : '' }}{{ tries[0] ?? 'turn on glasses' }}”.
+                No sound from this microphone yet. Check that it isn't muted, or pick another one below.
               </p>
-            </div>
-          </FormSection>
+
+              <div class="grid gap-2">
+                <span class="text-[13px] text-toned">Last heard</span>
+                <div
+                  v-for="item in state.recent"
+                  :key="item.at"
+                  class="flex min-h-15 items-center gap-3 rounded-field bg-(--aurora-well) px-3.5 py-2"
+                >
+                  <UIcon
+                    :name="OUTCOMES[item.outcome].icon"
+                    class="size-5 shrink-0"
+                    :class="OUTCOMES[item.outcome].class"
+                  />
+                  <span class="grid min-w-0 gap-0.5">
+                    <b class="text-sm font-medium wrap-break-word text-highlighted">{{ item.heard ? `“${item.heard}”` : 'Nothing' }}</b>
+                    <small class="text-xs text-muted">{{ item.text }}</small>
+                  </span>
+                </div>
+                <p
+                  v-if="!state.recent.length"
+                  class="text-[13px] text-muted"
+                >
+                  Nothing yet. Try “{{ settings.wake ? `${settings.wakeWord}, ` : '' }}{{ tries[0] ?? 'turn on glasses' }}”.
+                </p>
+              </div>
+            </FormSection>
+
+            <FormSection
+              title="Short sounds"
+              description="Know what happened without looking. Press one to hear it."
+            >
+              <template #actions>
+                <USwitch
+                  :model-value="settings.sounds"
+                  size="xl"
+                  aria-label="Short sounds"
+                  @update:model-value="save({ sounds: $event })"
+                />
+              </template>
+              <template v-if="settings.sounds">
+                <div class="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
+                  <button
+                    v-for="pack in SOUND_PACKS"
+                    :key="pack.value"
+                    type="button"
+                    class="grid min-h-15 content-center gap-0.5 rounded-field border px-3.5 py-2 text-left"
+                    :class="settings.soundPack === pack.value ? 'border-primary bg-primary/15' : 'border-default bg-(--aurora-well)'"
+                    :aria-pressed="settings.soundPack === pack.value"
+                    @click="pickSoundPack(pack.value)"
+                  >
+                    <b class="text-sm font-medium text-highlighted">{{ pack.label }}</b>
+                    <small class="text-xs text-muted">{{ pack.text }}</small>
+                  </button>
+                </div>
+                <div class="grid gap-1.5">
+                  <span class="text-[13px] text-toned">Test them</span>
+                  <div class="flex flex-wrap gap-2">
+                    <UButton
+                      v-for="sound in SOUNDS"
+                      :key="sound.value"
+                      icon="i-lucide-play"
+                      size="lg"
+                      color="neutral"
+                      variant="subtle"
+                      class="min-h-11"
+                      @click="trySound(settings.soundPack, sound.value)"
+                    >
+                      {{ sound.label }}
+                    </UButton>
+                  </div>
+                </div>
+                <p class="text-[13px] text-muted">
+                  They play on your default output, never into the Voice effects cable.
+                </p>
+              </template>
+            </FormSection>
+          </div>
 
           <div class="grid min-w-0 gap-3.5">
             <FormSection
@@ -505,12 +580,6 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
                   Open Add-ons
                 </UButton>
               </div>
-              <p
-                v-if="settings.sounds"
-                class="text-[13px] text-muted"
-              >
-                Sounds play on your default output, never into the Voice effects cable.
-              </p>
             </FormSection>
           </div>
         </div>

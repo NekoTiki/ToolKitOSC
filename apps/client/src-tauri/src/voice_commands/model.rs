@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use super::sounds::Pack;
 use super::words::{Category, Language};
 use crate::instance::Access;
 
@@ -15,6 +16,7 @@ pub struct Settings {
     pub undress: Undress,
     pub messages: bool,
     pub sounds: bool,
+    pub sound_pack: Pack,
     pub listening_parameter: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub corrections: Vec<Correction>
@@ -56,7 +58,7 @@ pub struct Correction {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { language: Language::English, mic: None, wake: true, wake_word: "toolkit".into(), talk: true, hotkey: String::new(), undress: Undress::default(), messages: true, sounds: true, listening_parameter: true, corrections: Vec::new() }
+        Self { language: Language::English, mic: None, wake: true, wake_word: "toolkit".into(), talk: true, hotkey: String::new(), undress: Undress::default(), messages: true, sounds: true, sound_pack: Pack::Beeps, listening_parameter: true, corrections: Vec::new() }
     }
 }
 
