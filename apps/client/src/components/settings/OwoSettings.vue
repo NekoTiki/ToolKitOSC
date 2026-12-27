@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import OwoMuscles from '@renderer/components/owo/OwoMuscles.vue'
+import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
@@ -158,147 +159,152 @@ const testMuscles = async (): Promise<void> => {
     </ol>
   </section>
 
-  <FormSection v-if="settings">
-    <div class="flex flex-wrap items-center gap-2">
-      <StatusLine :status="statusInfo" />
-      <UBadge
-        v-if="state.simulated"
-        label="Tester"
-        color="warning"
-        variant="subtle"
-        size="sm"
-        class="rounded-full"
-      />
-    </div>
-    <UAlert
-      v-if="state.status === 'connecting' && !state.simulated"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-radar"
-      title="Connect ToolKitOSC in the OWO app"
-      description="Open the OWO app on your PC or phone, go to Games › Scan game, and connect to it. Close vrc-owo-suit if it's running."
-      :actions="dev ? [{ label: 'Use the tester', color: 'warning', variant: 'outline', onClick: () => simulate(true) }] : undefined"
-    />
-
-    <USwitch
-      :model-value="settings.enabled"
-      label="Avatar touch plays on your suit"
-      description="Also TKOSC/OWO in your expression menu. Viewers and automations still play when it's off."
-      @update:model-value="change((target) => (target.enabled = !!$event))"
-    />
-    <USwitch
-      :model-value="settings.useAvatarIntensity"
-      label="Use owo_intensity from the avatar"
-      description="Your expression menu's radial scales touch. Only on avatars that have it."
-      @update:model-value="change((target) => (target.useAvatarIntensity = !!$event))"
-    />
-    <UFormField
-      label="OWO app address"
-      description="Leave empty to find it on your network. Type its IP if a VPN or your router blocks that."
-    >
-      <UInput
-        v-model="address"
-        placeholder="Found automatically"
-        class="w-full"
-        autocomplete="off"
-        :ui="{ base: 'font-mono' }"
-        @change="commitAddress"
-        @keyup.enter="commitAddress"
-        @blur="commitAddress"
-      />
-    </UFormField>
-  </FormSection>
-
-  <FormSection
-    v-if="avatar"
-    :title="`Current avatar · ${avatar.name}`"
-    :description="
-      avatar.muscles.length
-        ? `${avatar.muscles.length} / 10 muscles have a receiver${missing ? `. Add the other ${missing} with vrc-owo-suit's Unity package.` : '.'}`
-        : 'This avatar has no OWO receivers. Add them with vrc-owo-suit\'s Unity package.'
-    "
-  >
-    <p
-      v-if="avatar.intensity || avatar.spsZones"
-      class="text-[13px] text-muted"
-    >
-      {{ [avatar.intensity ? 'Has owo_intensity' : '', avatar.spsZones ? `${avatar.spsZones} SPS touch zone${avatar.spsZones === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') }}
-    </p>
-  </FormSection>
-
-  <FormSection
-    title="Muscles"
-    description="What each one plays right now. Strength is under the limits you calibrated in the OWO app."
-  >
-    <template #actions>
-      <UButton
-        icon="i-lucide-scan-line"
-        color="neutral"
-        variant="subtle"
-        :loading="!!state.testing"
-        :disabled="state.status !== 'connected'"
-        @click="testMuscles"
-      >
-        Test each muscle
-      </UButton>
-    </template>
-    <div class="flex flex-wrap items-end gap-4">
-      <div
-        v-for="side in ['front', 'back'] as const"
-        :key="side"
-        class="grid justify-items-center gap-1.5"
-      >
-        <OwoMuscles
-          :side="side"
-          :levels="state.playing"
-        />
-        <span class="text-xs text-muted">
-          {{ side === 'front' ? 'Front' : 'Back' }}<template v-if="state.touched.includes(side)"> · being touched</template>
-        </span>
-      </div>
-    </div>
-    <div class="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-      <div
-        v-for="muscle in muscles"
-        :key="muscle"
-        class="grid gap-1.5"
-      >
-        <div class="flex items-center gap-2 text-sm">
-          <b class="font-semibold text-highlighted">{{ OWO_MUSCLES[muscle].label }}</b>
+  <SettingsColumns>
+    <template #left>
+      <FormSection v-if="settings">
+        <div class="flex flex-wrap items-center gap-2">
+          <StatusLine :status="statusInfo" />
           <UBadge
-            v-if="state.testing === muscle"
+            v-if="state.simulated"
+            label="Tester"
             color="warning"
             variant="subtle"
             size="sm"
-          >
-            Testing
-          </UBadge>
-          <span class="ml-auto font-semibold text-highlighted tabular-nums">{{ Math.round(strength(muscle) * 100) }}%</span>
+            class="rounded-full"
+          />
         </div>
-        <USlider
-          :model-value="Math.round(strength(muscle) * 100)"
-          :min="0"
-          :max="100"
-          :step="5"
-          size="lg"
-          :aria-label="`${OWO_MUSCLES[muscle].label} strength`"
-          @update:model-value="setStrength(muscle, $event ?? 0)"
+        <UAlert
+          v-if="state.status === 'connecting' && !state.simulated"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-radar"
+          title="Connect ToolKitOSC in the OWO app"
+          description="Open the OWO app on your PC or phone, go to Games › Scan game, and connect to it. Close vrc-owo-suit if it's running."
+          :actions="dev ? [{ label: 'Use the tester', color: 'warning', variant: 'outline', onClick: () => simulate(true) }] : undefined"
         />
-      </div>
-    </div>
-  </FormSection>
 
-  <FormSection
-    title="Avatar parameters"
-    description="Add this to your avatar to use it in VRChat."
-  >
-    <dl class="grid gap-2 text-sm">
-      <div class="grid gap-0.5 rounded-field bg-(--aurora-well) px-3.5 py-2.5">
-        <dt><code class="font-semibold text-highlighted">TKOSC/OWO</code> <span class="text-muted">· bool</span></dt>
-        <dd class="text-muted">
-          Turns avatar touch on and off from your expression menu, like <b class="text-highlighted">Avatar touch plays on your suit</b> here.
-        </dd>
-      </div>
-    </dl>
-  </FormSection>
+        <USwitch
+          :model-value="settings.enabled"
+          label="Avatar touch plays on your suit"
+          description="Also TKOSC/OWO in your expression menu. Viewers and automations still play when it's off."
+          @update:model-value="change((target) => (target.enabled = !!$event))"
+        />
+        <USwitch
+          :model-value="settings.useAvatarIntensity"
+          label="Use owo_intensity from the avatar"
+          description="Your expression menu's radial scales touch. Only on avatars that have it."
+          @update:model-value="change((target) => (target.useAvatarIntensity = !!$event))"
+        />
+        <UFormField
+          label="OWO app address"
+          description="Leave empty to find it on your network. Type its IP if a VPN or your router blocks that."
+        >
+          <UInput
+            v-model="address"
+            placeholder="Found automatically"
+            class="w-full"
+            autocomplete="off"
+            :ui="{ base: 'font-mono' }"
+            @change="commitAddress"
+            @keyup.enter="commitAddress"
+            @blur="commitAddress"
+          />
+        </UFormField>
+      </FormSection>
+
+      <FormSection
+        v-if="avatar"
+        :title="`Current avatar · ${avatar.name}`"
+        :description="
+          avatar.muscles.length
+            ? `${avatar.muscles.length} / 10 muscles have a receiver${missing ? `. Add the other ${missing} with vrc-owo-suit's Unity package.` : '.'}`
+            : 'This avatar has no OWO receivers. Add them with vrc-owo-suit\'s Unity package.'
+        "
+      >
+        <p
+          v-if="avatar.intensity || avatar.spsZones"
+          class="text-[13px] text-muted"
+        >
+          {{ [avatar.intensity ? 'Has owo_intensity' : '', avatar.spsZones ? `${avatar.spsZones} SPS touch zone${avatar.spsZones === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') }}
+        </p>
+      </FormSection>
+    </template>
+    <template #right>
+      <FormSection
+        title="Muscles"
+        description="What each one plays right now. Strength is under the limits you calibrated in the OWO app."
+      >
+        <template #actions>
+          <UButton
+            icon="i-lucide-scan-line"
+            color="neutral"
+            variant="subtle"
+            :loading="!!state.testing"
+            :disabled="state.status !== 'connected'"
+            @click="testMuscles"
+          >
+            Test each muscle
+          </UButton>
+        </template>
+        <div class="flex flex-wrap items-end gap-4">
+          <div
+            v-for="side in ['front', 'back'] as const"
+            :key="side"
+            class="grid justify-items-center gap-1.5"
+          >
+            <OwoMuscles
+              :side="side"
+              :levels="state.playing"
+            />
+            <span class="text-xs text-muted">
+              {{ side === 'front' ? 'Front' : 'Back' }}<template v-if="state.touched.includes(side)"> · being touched</template>
+            </span>
+          </div>
+        </div>
+        <div class="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+          <div
+            v-for="muscle in muscles"
+            :key="muscle"
+            class="grid gap-1.5"
+          >
+            <div class="flex items-center gap-2 text-sm">
+              <b class="font-semibold text-highlighted">{{ OWO_MUSCLES[muscle].label }}</b>
+              <UBadge
+                v-if="state.testing === muscle"
+                color="warning"
+                variant="subtle"
+                size="sm"
+              >
+                Testing
+              </UBadge>
+              <span class="ml-auto font-semibold text-highlighted tabular-nums">{{ Math.round(strength(muscle) * 100) }}%</span>
+            </div>
+            <USlider
+              :model-value="Math.round(strength(muscle) * 100)"
+              :min="0"
+              :max="100"
+              :step="5"
+              size="lg"
+              :aria-label="`${OWO_MUSCLES[muscle].label} strength`"
+              @update:model-value="setStrength(muscle, $event ?? 0)"
+            />
+          </div>
+        </div>
+      </FormSection>
+
+      <FormSection
+        title="Avatar parameters"
+        description="Add this to your avatar to use it in VRChat."
+      >
+        <dl class="grid gap-2 text-sm">
+          <div class="grid gap-0.5 rounded-field bg-(--aurora-well) px-3.5 py-2.5">
+            <dt><code class="font-semibold text-highlighted">TKOSC/OWO</code> <span class="text-muted">· bool</span></dt>
+            <dd class="text-muted">
+              Turns avatar touch on and off from your expression menu, like <b class="text-highlighted">Avatar touch plays on your suit</b> here.
+            </dd>
+          </div>
+        </dl>
+      </FormSection>
+    </template>
+  </SettingsColumns>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import ChoiceCard from '@renderer/components/ui/ChoiceCard.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
@@ -97,125 +98,130 @@ const OPTIONS: { value: ClientType; label: string; description: string; icon: st
 </script>
 
 <template>
-  <FormSection
-    title="Your share link"
-    description="Anyone with this link sees the groups you haven't hidden. Hidden groups never leave this app."
-  >
-    <div
-      v-if="loggedIn && shareUrl"
-      class="flex min-h-13.5 items-center gap-2 rounded-field well py-1.5 pr-1.5 pl-3.5 font-mono text-[13px]"
-    >
-      <span class="min-w-0 flex-1 truncate">{{ shareUrl }}</span>
-      <UButton
-        icon="i-lucide-copy"
-        size="md"
-        color="neutral"
-        variant="subtle"
-        @click="copy"
+  <SettingsColumns>
+    <template #left>
+      <FormSection
+        title="Your share link"
+        description="Anyone with this link sees the groups you haven't hidden. Hidden groups never leave this app."
       >
-        Copy
-      </UButton>
-      <UButton
-        icon="i-lucide-external-link"
-        size="md"
-        color="neutral"
-        variant="ghost"
-        @click="api.openUrl(shareUrl)"
-      >
-        Open
-      </UButton>
-    </div>
-    <UAlert
-      v-else
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-triangle-alert"
-      title="Sign in to get a share link"
-      description="The link is tied to your Discord account. Sign in under Account & server."
-    />
-
-    <template v-if="loggedIn && links">
-      <UFormField
-        label="Custom name"
-        :description="`Optional. Your link becomes ${serverHttpUrl}/s/<name>.`"
-        :error="nameError ?? undefined"
-      >
-        <UInput
-          v-model="nameDraft"
-          icon="i-lucide-at-sign"
-          size="xl"
-          placeholder="your-name"
-          class="w-full"
-          :ui="{ base: 'h-12 font-mono text-[13px]' }"
-          @keyup.enter="saveName"
-          @blur="saveName"
-        />
-      </UFormField>
-
-      <UFormField
-        v-if="links.offlineMessage !== undefined"
-        label="Away message"
-        description="Shown on your share page while the app is closed, with when you were last live."
-      >
-        <UInput
-          v-model="awayDraft"
-          icon="i-lucide-moon"
-          size="xl"
-          placeholder="Back Friday at 9 pm"
-          class="w-full"
-          :maxlength="200"
-          :ui="{ base: 'h-12' }"
-          @keyup.enter="saveAway"
-          @blur="saveAway"
-        />
-      </UFormField>
-
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <p class="text-[13px] text-muted">
-          Link shared somewhere it shouldn't be? Reset it to get a new one.
-        </p>
-        <UButton
-          icon="i-lucide-rotate-ccw"
-          color="error"
-          variant="soft"
-          @click="resetLink"
+        <div
+          v-if="loggedIn && shareUrl"
+          class="flex min-h-13.5 items-center gap-2 rounded-field well py-1.5 pr-1.5 pl-3.5 font-mono text-[13px]"
         >
-          Reset link
-        </UButton>
-      </div>
+          <span class="min-w-0 flex-1 truncate">{{ shareUrl }}</span>
+          <UButton
+            icon="i-lucide-copy"
+            size="md"
+            color="neutral"
+            variant="subtle"
+            @click="copy"
+          >
+            Copy
+          </UButton>
+          <UButton
+            icon="i-lucide-external-link"
+            size="md"
+            color="neutral"
+            variant="ghost"
+            @click="api.openUrl(shareUrl)"
+          >
+            Open
+          </UButton>
+        </div>
+        <UAlert
+          v-else
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          title="Sign in to get a share link"
+          description="The link is tied to your Discord account. Sign in under Account & server."
+        />
+
+        <template v-if="loggedIn && links">
+          <UFormField
+            label="Custom name"
+            :description="`Optional. Your link becomes ${serverHttpUrl}/s/<name>.`"
+            :error="nameError ?? undefined"
+          >
+            <UInput
+              v-model="nameDraft"
+              icon="i-lucide-at-sign"
+              size="xl"
+              placeholder="your-name"
+              class="w-full"
+              :ui="{ base: 'h-12 font-mono text-[13px]' }"
+              @keyup.enter="saveName"
+              @blur="saveName"
+            />
+          </UFormField>
+
+          <UFormField
+            v-if="links.offlineMessage !== undefined"
+            label="Away message"
+            description="Shown on your share page while the app is closed, with when you were last live."
+          >
+            <UInput
+              v-model="awayDraft"
+              icon="i-lucide-moon"
+              size="xl"
+              placeholder="Back Friday at 9 pm"
+              class="w-full"
+              :maxlength="200"
+              :ui="{ base: 'h-12' }"
+              @keyup.enter="saveAway"
+              @blur="saveAway"
+            />
+          </UFormField>
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-[13px] text-muted">
+              Link shared somewhere it shouldn't be? Reset it to get a new one.
+            </p>
+            <UButton
+              icon="i-lucide-rotate-ccw"
+              color="error"
+              variant="soft"
+              @click="resetLink"
+            >
+              Reset link
+            </UButton>
+          </div>
+        </template>
+      </FormSection>
     </template>
-  </FormSection>
+    <template #right>
+      <FormSection
+        title="Who can use your controls"
+        description="Applies to every viewer of your share link."
+      >
+        <div class="grid gap-2.5 sm:grid-cols-2">
+          <ChoiceCard
+            v-for="option in OPTIONS"
+            :key="option.value"
+            :title="option.label"
+            :description="option.description"
+            :icon="option.icon"
+            :selected="clientType === option.value"
+            @click="setClient(option.value)"
+          />
+        </div>
+      </FormSection>
 
-  <FormSection
-    title="Who can use your controls"
-    description="Applies to every viewer of your share link."
-  >
-    <div class="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-      <ChoiceCard
-        v-for="option in OPTIONS"
-        :key="option.value"
-        :title="option.label"
-        :description="option.description"
-        :icon="option.icon"
-        :selected="clientType === option.value"
-        @click="setClient(option.value)"
-      />
-    </div>
-  </FormSection>
-
-  <FormSection>
-    <USwitch
-      :model-value="showViewers"
-      label="Show viewers to each other"
-      description="Viewers see who else is on your share page, and who pressed what. Turn it off to keep names private; actions still show, without a name."
-      @update:model-value="setShowViewers(!!$event)"
-    />
-    <USwitch
-      :model-value="showTopViewers && showViewers"
-      :disabled="!showViewers"
-      label="Show top viewers"
-      description="Lists the 5 viewers with the most actions this stream on your share page. Needs viewers to see each other."
-      @update:model-value="setShowTopViewers(!!$event)"
-    />
-  </FormSection>
+      <FormSection>
+        <USwitch
+          :model-value="showViewers"
+          label="Show viewers to each other"
+          description="Viewers see who else is on your share page, and who pressed what. Turn it off to keep names private; actions still show, without a name."
+          @update:model-value="setShowViewers(!!$event)"
+        />
+        <USwitch
+          :model-value="showTopViewers && showViewers"
+          :disabled="!showViewers"
+          label="Show top viewers"
+          description="Lists the 5 viewers with the most actions this stream on your share page. Needs viewers to see each other."
+          @update:model-value="setShowTopViewers(!!$event)"
+        />
+      </FormSection>
+    </template>
+  </SettingsColumns>
 </template>

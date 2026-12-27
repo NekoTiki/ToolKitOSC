@@ -37,13 +37,14 @@ interface Section {
   addon?: string
   // Takes the page's whole width instead of a reading column, e.g. a grid of cards. Its sub-pages too.
   wide?: boolean
+  columns?: boolean
   subpages?: Record<string, { label: string; component: Component }>
 }
 
 const SECTIONS: Section[] = [
   { key: 'addons', label: 'Add-ons', description: 'Turn on only what you own', icon: 'i-lucide-puzzle', component: AddonsSettings, wide: true },
-  { key: 'appearance', label: 'Appearance', description: 'Theme colors and tile size', icon: 'i-lucide-palette', component: AppearanceSettings },
-  { key: 'sharing', label: 'Sharing & access', description: 'Share link and who can use it', icon: 'i-lucide-share-2', component: SharingSettings },
+  { key: 'appearance', label: 'Appearance', description: 'Theme colors and tile size', icon: 'i-lucide-palette', component: AppearanceSettings, columns: true },
+  { key: 'sharing', label: 'Sharing & access', description: 'Share link and who can use it', icon: 'i-lucide-share-2', component: SharingSettings, columns: true },
   { key: 'remote-access', label: 'Remote access', description: 'Who can control you from their app', icon: 'i-lucide-gamepad-2', component: RemoteAccessSettings },
   { key: 'chatbox', label: 'VRChat chatbox', description: 'Post viewer actions in-game', icon: 'i-lucide-message-square-text', component: ChatboxSettings },
   { key: 'stop', label: 'Stop everything', description: 'Hotkey and avatar parameter', icon: 'i-lucide-octagon-x', component: StopSettings },
@@ -52,9 +53,9 @@ const SECTIONS: Section[] = [
   { key: 'data', label: 'Data & logs', description: 'Activity log and bans', icon: 'i-lucide-database', component: DataSettings },
   { key: 'about', label: 'About & updates', description: 'Version and updates', icon: 'i-lucide-info', component: AboutSettings, wide: true, subpages: { credits: { label: 'Credits', component: CreditsSettings } } },
   { key: 'openshock', label: 'OpenShock', description: 'API key and shockers', icon: 'material-symbols:electric-bolt', component: OpenShockSettings, addon: 'openshock' },
-  { key: 'intiface', label: 'Intiface', description: 'Connection and toys', icon: 'mdi:vibrate', component: IntifaceSettings, addon: 'intiface' },
-  { key: 'bhaptics', label: 'bHaptics', description: 'Player and your gear · beta', icon: 'i-lucide-shirt', component: BhapticsSettings, addon: 'bhaptics' },
-  { key: 'owo', label: 'OWO', description: 'The OWO app and your suit · beta', icon: 'i-lucide-zap', component: OwoSettings, addon: 'owo' },
+  { key: 'intiface', label: 'Intiface', description: 'Connection and toys', icon: 'mdi:vibrate', component: IntifaceSettings, addon: 'intiface', columns: true },
+  { key: 'bhaptics', label: 'bHaptics', description: 'Player and your gear · beta', icon: 'i-lucide-shirt', component: BhapticsSettings, addon: 'bhaptics', columns: true },
+  { key: 'owo', label: 'OWO', description: 'The OWO app and your suit · beta', icon: 'i-lucide-zap', component: OwoSettings, addon: 'owo', columns: true },
   { key: 'esp32', label: 'ESP32 boards', description: 'Boards and outputs', icon: 'i-lucide-cpu', component: BoardsSettings, addon: 'boards' },
   { key: 'vr-overlay', label: 'VR overlay', description: 'Wrist panel, HUD and toasts · experimental', icon: 'i-lucide-glasses', component: OverlaySettings, addon: 'overlay', wide: true },
   { key: 'assistants', label: 'Assistants', description: 'AI assistants on this PC · beta', icon: 'i-lucide-bot', component: AssistantsSettings, addon: 'mcp' }
@@ -151,17 +152,21 @@ const statusDot = (addonId: string): string => {
 
     <div
       ref="body"
-      class="grid grid-cols-1 gap-3.5"
-      :class="section.wide && !sectionOff ? undefined : 'max-w-3xl'"
+      class="@container"
     >
-      <AddonOff
-        v-if="sectionOff"
-        :addon-id="sectionOff"
-      />
-      <component
-        :is="subpage?.component ?? section.component"
-        v-else
-      />
+      <div
+        class="grid grid-cols-1 gap-3.5"
+        :class="sectionOff || !section.wide ? ['max-w-3xl', { '@5xl:max-w-[97rem]': section.columns && !sectionOff }] : undefined"
+      >
+        <AddonOff
+          v-if="sectionOff"
+          :addon-id="sectionOff"
+        />
+        <component
+          :is="subpage?.component ?? section.component"
+          v-else
+        />
+      </div>
     </div>
   </PageLayout>
 </template>
