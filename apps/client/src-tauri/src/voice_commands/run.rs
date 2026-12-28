@@ -3,7 +3,7 @@ use tauri::AppHandle;
 
 use super::names::{undresses, Control, Guess};
 use super::phrases::{Act, Heard};
-use super::{show, Last, Outcome};
+use super::{show, Last, Outcome, RECENT};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
@@ -65,7 +65,12 @@ fn decide(command: &Heard, guesses: &[Guess], is_on: impl Fn(usize) -> bool) -> 
 
 pub fn report(app: &AppHandle, outcome: Outcome, text: String) {
     tracing::debug!("Voice commands: {text}");
-    show(app, |view| view.last = Some(Last { outcome, text, at: chrono::Utc::now().timestamp_millis() }));
+    show(app, |view| {
+        let last = Last { outcome, heard: view.heard.clone(), text, at: chrono::Utc::now().timestamp_millis() };
+        view.recent.insert(0, last.clone());
+        view.recent.truncate(RECENT);
+        view.last = Some(last);
+    });
 }
 
 pub fn run(app: &AppHandle, targets: &[Target], guesses: &[Guess], command: &Heard) {

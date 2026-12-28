@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::model::Settings;
+use super::words::Language;
 
 const FILE: &str = "voice-commands.json";
 
@@ -16,10 +17,11 @@ fn read_file(app: &AppHandle) -> Settings {
     let Some(data) = path(app).and_then(|path| std::fs::read_to_string(path).ok()) else {
         return Settings::default();
     };
-    serde_json::from_str(&data).unwrap_or_else(|err| {
+    let settings = serde_json::from_str(&data).unwrap_or_else(|err| {
         tracing::error!("Couldn't read {FILE}: {err}");
         Settings::default()
-    })
+    });
+    Settings { language: Language::English, ..settings }
 }
 
 fn write_file(app: &AppHandle, settings: &Settings) {

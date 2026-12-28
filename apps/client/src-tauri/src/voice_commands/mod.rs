@@ -23,6 +23,7 @@ use words::Category;
 
 pub const ID: &str = "voicecommands";
 const TALK_ADDRESS: &str = "/avatar/parameters/TKOSC/VoiceCommands/Talk";
+const RECENT: usize = 3;
 const LISTENING_ADDRESS: &str = "/avatar/parameters/TKOSC/VoiceCommands/Listening";
 
 #[derive(Default)]
@@ -58,6 +59,7 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Last {
     pub outcome: Outcome,
+    pub heard: String,
     pub text: String,
     pub at: i64
 }
@@ -73,7 +75,8 @@ pub struct View {
     pub mic: String,
     pub silent: bool,
     pub heard: String,
-    pub last: Option<Last>
+    pub last: Option<Last>,
+    pub recent: Vec<Last>
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -174,7 +177,7 @@ impl crate::addons::Addon for Addon {
             needs_any: &[],
             control_types: &[],
             automation_kinds: &[],
-            pages: &[]
+            pages: &["voicecommands"]
         }
     }
 

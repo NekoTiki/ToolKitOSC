@@ -25,6 +25,7 @@ const WAIT: Duration = Duration::from_millis(200);
 const TAIL: Duration = Duration::from_millis(400);
 const SILENT_AFTER: Duration = Duration::from_secs(5);
 const SILENCE: u16 = 30;
+const LEVEL_EVERY: Duration = Duration::from_millis(100);
 
 struct Ears {
     language: Language,
@@ -120,6 +121,8 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
     let mut retry_at = Instant::now();
     let mut held_until: Option<Instant> = None;
     let mut quiet_since = Some(Instant::now());
+    let mut peak = 0;
+    let mut level_at = Instant::now();
 
     while keep.load(Ordering::Relaxed) {
         if v.stale.swap(false, Ordering::Relaxed) {
@@ -165,8 +168,14 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
             }
         };
 
-        if heard.iter().any(|sample| sample.unsigned_abs() > SILENCE) {
+        let loudest = heard.iter().map(|sample| sample.unsigned_abs()).max().unwrap_or_default();
+        if loudest > SILENCE {
             quiet_since = None;
+        }
+        peak = peak.max(loudest);
+        if level_at.elapsed() >= LEVEL_EVERY {
+            let _ = app.emit("voice-commands-level", f32::from(peak) / f32::from(i16::MAX));
+            (peak, level_at) = (0, Instant::now());
         }
         show(app, |view| view.silent = quiet_since.is_some_and(|since| since.elapsed() > SILENT_AFTER));
 
@@ -204,11 +213,14 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
                     Some(words) => {
                         set_listening(app, false);
                         let said = words.iter().map(|token| token.word.as_str()).collect::<Vec<_>>().join(" ");
-                        if format!(" {said} ").contains(&format!(" {wake_word} ")) {
+                        let called = format!(" {said} ").contains(&format!(" {wake_word} "));
+                        if called {
                             note(app, &words);
                         }
-                        if let Some(command) = ears.phrases.hear(&words, Some(wake_word)) {
-                            run::run(app, &ears.targets, &ears.guesses, &command);
+                        match ears.phrases.hear(&words, Some(wake_word)) {
+                            Some(command) => run::run(app, &ears.targets, &ears.guesses, &command),
+                            None if called => run::report(app, Outcome::NotUnderstood, "No command for this avatar in that".into()),
+                            None => {}
                         }
                     }
                     None => set_listening(app, format!(" {} ", waiting.so_far()).contains(&format!(" {wake_word} ")))

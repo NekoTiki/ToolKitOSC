@@ -44,6 +44,7 @@ const items = computed<RailItem[]>(() => [
   ...(isOn('leash') ? [{ key: 'leash', label: 'Leash', icon: 'i-tkosc-collar', to: '/leash', addon: true }] : []),
   ...(isOn('wardrobe') ? [{ key: 'avatars', label: 'Avatars', icon: 'i-lucide-shirt', to: '/avatars', addon: true }] : []),
   ...(isOn('voicefx') ? [{ key: 'voicefx', label: 'Voice', icon: 'i-lucide-audio-lines', to: '/voicefx', addon: true }] : []),
+  ...(isOn('voicecommands') ? [{ key: 'voicecommands', label: 'Commands', icon: 'i-lucide-mic', to: '/voice-commands', addon: true }] : []),
   ...(isOn('remotes') ? [{ key: 'remotes', label: 'Remotes', icon: 'i-lucide-gamepad-2', to: '/remotes', addon: true }] : []),
   { key: 'automations', label: 'Automations', icon: 'i-lucide-workflow', to: '/automations' },
   { key: 'profiles', label: 'Profiles', icon: 'i-lucide-lock', to: '/profiles' },

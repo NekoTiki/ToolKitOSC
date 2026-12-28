@@ -11,6 +11,7 @@ import { useLogRetention } from '@renderer/composables/useLogRetention'
 import { useMcpBridge } from '@renderer/composables/useMcpBridge'
 import { useStopEverythingTriggers } from '@renderer/composables/useStopEverything'
 import { useTheme } from '@renderer/composables/useTheme'
+import { useVoiceCommandsHotkey } from '@renderer/composables/useVoiceCommands'
 import { useVrOverlay } from '@renderer/composables/useVrOverlay'
 import { api } from '@renderer/lib/tauri-bridge'
 import { onMounted } from 'vue'
@@ -25,6 +26,7 @@ onMounted(() => loadTheme())
 useLogRetention()
 useAppUpdater()
 useStopEverythingTriggers()
+useVoiceCommandsHotkey()
 useAutomationRunner()
 useVrOverlay()
 useMcpBridge()

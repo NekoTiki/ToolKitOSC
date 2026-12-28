@@ -19,6 +19,7 @@ import { remotesApi } from './tauri/remotes'
 import { serverApi } from './tauri/server'
 import { setupApi } from './tauri/setup'
 import { toysApi } from './tauri/toys'
+import { voiceCommandsApi } from './tauri/voicecommands'
 import { voicefxApi } from './tauri/voicefx'
 import { wardrobeApi } from './tauri/wardrobe'
 
@@ -40,6 +41,7 @@ export type * from './tauri/server'
 export type * from './tauri/setup'
 export type * from './tauri/toys'
 export { THIS_PC } from './tauri/toys'
+export type * from './tauri/voicecommands'
 export type * from './tauri/voicefx'
 export type * from './tauri/wardrobe'
 
@@ -61,6 +63,7 @@ export const api = {
   ...overlayApi,
   ...mcpApi,
   ...voicefxApi,
+  ...voiceCommandsApi,
   ...remotesApi,
   ...wardrobeApi
 }

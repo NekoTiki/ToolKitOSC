@@ -1,0 +1,67 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+
+export type VoiceCommandsLanguage = 'english' | 'french'
+export type VoiceCommandsCategory = 'clothing' | 'intimate' | 'accessory' | 'body' | 'other'
+
+export interface VoiceCommandsSettings {
+  language: VoiceCommandsLanguage
+  mic: string | null
+  wake: boolean
+  wakeWord: string
+  talk: boolean
+  hotkey: string
+}
+
+export interface VoiceCommandsHeard {
+  outcome: 'done' | 'refused' | 'not-understood'
+  heard: string
+  text: string
+  at: number
+}
+
+export interface VoiceCommandsState {
+  phase: 'off' | 'downloading' | 'loading' | 'ready' | 'failed'
+  progress: number
+  error: string | null
+  unknownWakeWords: string[]
+  listening: boolean
+  mic: string
+  silent: boolean
+  heard: string
+  last: VoiceCommandsHeard | null
+  recent: VoiceCommandsHeard[]
+}
+
+export interface VoiceCommandsControl {
+  groupId: string
+  controlId: string
+  name: string
+  phrases: string[]
+  category: VoiceCommandsCategory
+  clue: 'name' | 'parameter' | 'icon' | 'group' | 'nothing'
+  reversed: boolean
+}
+
+export const voiceCommandsApi = {
+  voiceCommandsSettings: (): Promise<VoiceCommandsSettings> => invoke('voice_commands_settings'),
+  voiceCommandsSave: (settings: VoiceCommandsSettings): Promise<void> => invoke('voice_commands_save', { settings }),
+  voiceCommandsState: (): Promise<VoiceCommandsState> => invoke('voice_commands_state'),
+  voiceCommandsControls: (): Promise<VoiceCommandsControl[]> => invoke('voice_commands_controls'),
+  voiceCommandsMicrophones: (): Promise<string[]> => invoke('voice_commands_microphones'),
+  voiceCommandsTalk: (on: boolean): Promise<void> => invoke('voice_commands_talk', { on }),
+  onVoiceCommandsSettings: (callback: (settings: VoiceCommandsSettings) => void): void => {
+    void listen<VoiceCommandsSettings>('voice-commands-settings', (event) => callback(event.payload))
+  },
+  onVoiceCommandsState: (callback: (state: VoiceCommandsState) => void): void => {
+    void listen<VoiceCommandsState>('voice-commands-state', (event) => callback(event.payload))
+  },
+  onVoiceCommandsControls: (callback: (controls: VoiceCommandsControl[]) => void): void => {
+    void listen<VoiceCommandsControl[]>('voice-commands-controls', (event) => callback(event.payload))
+  },
+  onVoiceCommandsLevel: (callback: (level: number) => void): (() => void) => {
+    const stop = listen<number>('voice-commands-level', (event) => callback(event.payload))
+
+    return () => void stop.then((unlisten) => unlisten())
+  }
+}

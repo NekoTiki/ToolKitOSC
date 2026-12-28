@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HotkeyButton from '@renderer/components/settings/HotkeyButton.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
@@ -11,44 +12,12 @@ import {
   PANIC_PARAMETER,
   useStopEverything
 } from '@renderer/composables/useStopEverything'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 
 const { paused, hotkey, hotkeyError, toggle, setHotkey } = useStopEverything()
 const { avatarDetails } = useAvatarDetails()
 const { args } = useOscMessages()
 const toast = useToast()
-
-// Recording: the next key pressed with at least one modifier becomes the hotkey. F keys and Pause
-// are allowed alone, since nothing types them.
-const recording = ref(false)
-
-const MODIFIERS = new Set(['Control', 'Shift', 'Alt', 'Meta'])
-const ALONE = /^(F\d{1,2}|Pause)$/
-
-const onKeydown = (event: KeyboardEvent): void => {
-  if (!recording.value) return
-
-  event.preventDefault()
-
-  if (event.key === 'Escape') {
-    recording.value = false
-    return
-  }
-
-  if (MODIFIERS.has(event.key)) return
-
-  const modifiers = [
-    event.ctrlKey && 'CommandOrControl',
-    event.altKey && 'Alt',
-    event.shiftKey && 'Shift',
-    event.metaKey && 'Super'
-  ].filter((part): part is string => !!part)
-
-  if (!modifiers.length && !ALONE.test(event.code)) return
-
-  recording.value = false
-  void setHotkey([...modifiers, event.code].join('+'))
-}
 
 const hotkeyStatus = computed<StatusInfo>(() => {
   if (hotkeyError.value) return { icon: 'i-lucide-circle-x', class: 'text-error', label: hotkeyError.value }
@@ -97,18 +66,10 @@ const copyParameter = async (): Promise<void> => {
     description="Stops everything, or resumes when paused, even while another app is in front."
   >
     <div class="flex flex-wrap items-center gap-2">
-      <UButton
-        size="lg"
-        color="neutral"
-        variant="subtle"
-        icon="i-lucide-keyboard"
-        class="min-w-48 font-mono"
-        @click="recording = true"
-        @keydown="onKeydown"
-        @blur="recording = false"
-      >
-        {{ recording ? 'Press the keys…' : hotkey ? formatHotkey(hotkey) : 'Off' }}
-      </UButton>
+      <HotkeyButton
+        :model-value="hotkey"
+        @update:model-value="setHotkey"
+      />
       <UButton
         v-if="hotkey !== DEFAULT_STOP_HOTKEY"
         size="lg"
