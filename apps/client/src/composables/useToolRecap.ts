@@ -74,6 +74,12 @@ export function useToolRecap(): {
         return { name: group?.name ?? String(id), items: group?.controls.filter((control) => !draftsOnly || control.createdBy).map((control) => control.name) ?? [] }
       })
     }
+    if (tool === 'move_to_shown_groups' && Array.isArray(args.groups)) {
+      return (args.groups as { groupId?: unknown; controlIds?: unknown[] }[]).map((group) => ({
+        name: controls.value.find((entry) => entry.id === group?.groupId)?.name ?? String(group?.groupId),
+        items: (group?.controlIds ?? []).map((id) => findControlName(String(id)))
+      }))
+    }
     if ((tool !== 'create_controls' && tool !== 'move_drafts') || !Array.isArray(args.groups)) return []
 
     return (args.groups as { name?: unknown; controls?: { name?: unknown }[]; controlIds?: unknown[] }[]).map((group) => ({
@@ -114,6 +120,8 @@ export function useToolRecap(): {
         return { before: 'Add', name: groupedCount(tool, a, 'draft control') }
       case 'move_drafts':
         return { before: 'Sort', name: groupedCount(tool, a, 'draft control') }
+      case 'move_to_shown_groups':
+        return { before: 'Move to groups viewers can use:', name: groupedCount(tool, a, 'control') }
       case 'show_groups':
         return { before: 'Let viewers see and use', name: groupedCount(tool, a, 'control') }
       case 'keep_drafts':

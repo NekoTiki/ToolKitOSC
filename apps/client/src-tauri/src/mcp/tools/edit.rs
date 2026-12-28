@@ -1,7 +1,7 @@
 //! Edit tools: the assistant makes drafts. New automations are saved turned off, new controls go
 //! into hidden groups it names, and everything it makes carries `createdBy` until you
 //! press Keep or edit it yourself. It may change or delete only its own drafts, except
-//! `update_control`, which shows you the change first when it needs approval.
+//! `move_to_shown_groups`, which also takes the ones you kept, and `update_control`, which shows you the change first when it needs approval.
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{schemars, tool, tool_router};
 use serde_json::{json, Value};
@@ -76,6 +76,21 @@ pub struct MoveGroup {
 pub struct MoveRequest {
     #[schemars(description = "Every group to fill, in one call.")]
     groups: Vec<MoveGroup>
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ShownGroup {
+    #[schemars(description = "Id of a group viewers already see, from list_controls.")]
+    group_id: String,
+    #[schemars(description = "Ids of controls you made, from list_controls, in the order they should have. They go after the ones already there.")]
+    control_ids: Vec<String>
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+pub struct MoveToShownRequest {
+    #[schemars(description = "Every group to add to, in one call: the host then approves them together.")]
+    groups: Vec<ShownGroup>
 }
 
 #[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
@@ -220,32 +235,64 @@ fn add_drafts(groups: &mut Vec<Value>, requested: Vec<NewGroup>, created_by: &Cr
     Ok(made)
 }
 
+type Ids = std::collections::BTreeSet<String>;
+
+fn take_controls(groups: &mut [Value], ids: Vec<String>, taken: &mut Ids, left: &mut Ids, allowed: impl Fn(&Value) -> Result<(), &'static str>) -> Result<Vec<Value>, String> {
+    let mut controls = Vec::new();
+    for id in ids {
+        if !taken.insert(id.clone()) {
+            return Err(format!("{id} is listed twice"));
+        }
+        let found = groups.iter_mut().find_map(|group| {
+            let group_id = str_of(group, "id")?.to_owned();
+            let list = group.get_mut("controls")?.as_array_mut()?;
+            let at = list.iter().position(|control| str_of(control, "id") == Some(&id))?;
+            Some((group_id, list.remove(at)))
+        });
+        let (group_id, control) = found.ok_or_else(|| format!("No control {id}: get the ids from list_controls"))?;
+        allowed(&control).map_err(|why| format!("{} {why}", str_of(&control, "name").unwrap_or(&id)))?;
+        left.insert(group_id);
+        controls.push(control);
+    }
+    Ok(controls)
+}
+
+fn made_by(control: &Value, assistant: &str) -> bool {
+    let kept = control.get("ai").is_some_and(|ai| str_of(ai, "action") == Some("created") && str_of(ai, "assistant") == Some(assistant));
+    kept || mine(draft_of(control).as_ref(), assistant)
+}
+
+fn move_to_shown(groups: &mut Vec<Value>, requested: Vec<ShownGroup>, assistant: &str) -> Result<usize, String> {
+    if requested.is_empty() {
+        return Err("Give at least one group with control ids".to_owned());
+    }
+    let mut taken = Ids::new();
+    let mut left = Ids::new();
+    for ShownGroup { group_id, control_ids } in requested {
+        let at = groups.iter().position(|group| str_of(group, "id") == Some(&group_id)).ok_or_else(|| format!("No group {group_id}: get the ids from list_controls"))?;
+        let name = str_of(&groups[at], "name").unwrap_or(&group_id).to_owned();
+        if hidden(&groups[at]) {
+            return Err(format!("{name} is hidden: sort drafts into it with move_drafts"));
+        }
+        if control_ids.is_empty() {
+            return Err(format!("Give the ids of the controls to move to {name}"));
+        }
+        let controls = take_controls(groups, control_ids, &mut taken, &mut left, |control| if made_by(control, assistant) { Ok(()) } else { Err("wasn't made by you, so only the host can move it") })?;
+        groups[at].get_mut("controls").and_then(Value::as_array_mut).ok_or("That group has no controls list")?.extend(controls);
+    }
+    drop_emptied(groups, &left);
+    Ok(taken.len())
+}
+
 fn regroup_drafts(groups: &mut Vec<Value>, requested: Vec<MoveGroup>, assistant: &str) -> Result<Vec<Value>, String> {
     if requested.is_empty() {
         return Err("Give at least one group with control ids".to_owned());
     }
-    let mut left = std::collections::BTreeSet::new();
-    let mut taken = std::collections::BTreeSet::new();
+    let mut left = Ids::new();
+    let mut taken = Ids::new();
     let mut moves = Vec::new();
     for MoveGroup { name, control_ids } in requested {
-        let mut controls = Vec::new();
-        for id in control_ids {
-            if !taken.insert(id.clone()) {
-                return Err(format!("{id} is listed twice"));
-            }
-            let found = groups.iter_mut().find_map(|group| {
-                let group_id = str_of(group, "id")?.to_owned();
-                let list = group.get_mut("controls")?.as_array_mut()?;
-                let at = list.iter().position(|control| str_of(control, "id") == Some(&id))?;
-                Some((group_id, list.remove(at)))
-            });
-            let (group_id, control) = found.ok_or_else(|| format!("No control {id}: get the ids from list_controls"))?;
-            if !mine(draft_of(&control).as_ref(), assistant) {
-                return Err(format!("{} isn't your draft", str_of(&control, "name").unwrap_or(&id)));
-            }
-            left.insert(group_id);
-            controls.push(control);
-        }
+        let controls = take_controls(groups, control_ids, &mut taken, &mut left, |control| if mine(draft_of(control).as_ref(), assistant) { Ok(()) } else { Err("isn't your draft") })?;
         moves.push((name, controls));
     }
     let made = moves.into_iter().map(|(name, controls)| put_in_hidden_group(groups, &name, controls)).collect::<Result<_, _>>()?;
@@ -253,7 +300,7 @@ fn regroup_drafts(groups: &mut Vec<Value>, requested: Vec<MoveGroup>, assistant:
     Ok(made)
 }
 
-fn drop_emptied(groups: &mut Vec<Value>, touched: &std::collections::BTreeSet<String>) {
+fn drop_emptied(groups: &mut Vec<Value>, touched: &Ids) {
     groups.retain(|group| {
         let emptied = group.get("controls").and_then(Value::as_array).is_some_and(Vec::is_empty) && str_of(group, "id").is_some_and(|id| touched.contains(id));
         !(emptied && hidden(group))
@@ -407,9 +454,15 @@ impl Session {
         json(crate::setup::edit_worn(&self.app, |file| add_drafts(&mut file.groups, request.groups, &self.created_by(), &avatar))?)
     }
 
-    #[tool(title = "Sort drafts into groups", description = "Sorts draft controls you made into other hidden groups, by name. Controls the host made or kept can't be moved. Moves all of them or none, and removes a hidden group this leaves empty.")]
+    #[tool(title = "Sort drafts into groups", description = "Sorts draft controls you made into other hidden groups, by name. Controls the host made or kept can't be moved. Moves all of them or none, and removes a hidden group this leaves empty. For a group viewers already see, use move_to_shown_groups.")]
     fn move_drafts(&self, Parameters(request): Parameters<MoveRequest>) -> Result<String, String> {
         json(crate::setup::edit_worn(&self.app, |file| regroup_drafts(&mut file.groups, request.groups, &self.name()))?)
+    }
+
+    #[tool(title = "Move controls to shown groups", description = "Moves controls you made, drafts or kept, into groups viewers already see, who can then use them. Only once the host has tried them and said viewers may use them. Controls the host made can't be moved. Moves all of them or none, and removes a hidden group this leaves empty.")]
+    fn move_to_shown_groups(&self, Parameters(request): Parameters<MoveToShownRequest>) -> Result<String, String> {
+        let moved = crate::setup::edit_worn(&self.app, |file| move_to_shown(&mut file.groups, request.groups, &self.name()))?;
+        json(json!({ "moved": moved }))
     }
 
     #[tool(title = "Keep drafts", description = "Marks your draft controls in these groups as kept, and shows the groups to viewers if asked. Only once the host has reviewed them and said they're fine. Kept controls are the host's: you can't move or delete them anymore.")]
@@ -590,6 +643,26 @@ mod tests {
 
         for refused in [vec!["kept"], vec!["other"], vec!["missing"], vec!["a", "a"], vec![]] {
             assert!(regroup_drafts(&mut start.clone(), vec![ask("Body", &refused)], "x").is_err(), "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn only_what_the_assistant_made_moves_to_a_shown_group() {
+        let draft = |id: &str, assistant: &str| json!({ "id": id, "name": id, "createdBy": { "assistant": assistant, "at": 1 } });
+        let marked = |id: &str, action: &str| json!({ "id": id, "name": id, "ai": { "assistant": "x", "at": 1, "action": action } });
+        let start = vec![
+            json!({ "id": "shown", "name": "Clothes", "controls": [{ "id": "own", "name": "own" }] }),
+            json!({ "id": "new", "name": "New", "hidden": true, "controls": [draft("a", "x"), marked("kept", "created")] }),
+            json!({ "id": "rest", "name": "Rest", "hidden": true, "controls": [draft("other", "y"), marked("edited", "edited")] })
+        ];
+        let ask = |id: &str, ids: &[&str]| vec![ShownGroup { group_id: id.into(), control_ids: ids.iter().map(|id| id.to_string()).collect() }];
+
+        let mut groups = start.clone();
+        assert_eq!(move_to_shown(&mut groups, ask("shown", &["kept", "a"]), "x"), Ok(2));
+        assert_eq!(shape(&groups), [row("Clothes", false, &["own", "kept", "a"]), row("Rest", true, &["other", "edited"])]);
+
+        for (group, ids) in [("rest", vec!["a"]), ("nope", vec!["a"]), ("shown", vec![]), ("shown", vec!["own"]), ("shown", vec!["other"]), ("shown", vec!["edited"]), ("shown", vec!["a", "a"]), ("shown", vec!["missing"])] {
+            assert!(move_to_shown(&mut start.clone(), ask(group, &ids), "x").is_err(), "{group} {ids:?}");
         }
     }
 
