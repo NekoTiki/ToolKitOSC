@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 
 use serde::Serialize;
 use tauri::{AppHandle, State};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 use crate::state::AppState;
 
@@ -46,6 +47,16 @@ pub fn set_minimize_to_tray(state: State<AppState>, enabled: bool) {
     if let Some(tray) = state.tray_icon.lock().unwrap().as_ref() {
         let _ = tray.set_visible(enabled);
     }
+}
+
+pub fn remembered_window_state() -> StateFlags {
+    StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED
+}
+
+#[tauri::command]
+pub fn save_window_state(app: AppHandle) -> Result<(), String> {
+    app.save_window_state(remembered_window_state())
+        .map_err(|e| e.to_string())
 }
 
 /// What the JS `Update` class from `@tauri-apps/plugin-updater` is built from - mirrors the

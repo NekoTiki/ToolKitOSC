@@ -136,6 +136,11 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(app::remembered_window_state())
+                .build(),
+        )
         .manage(state::AppState::default())
         .invoke_handler(tauri::generate_handler![
             // The app itself, SteamVR and VRCX
@@ -150,6 +155,7 @@ pub fn run() {
             vrcx::commands::vrcx_set_read_data,
             app::set_minimize_to_tray,
             app::updater_check_tag,
+            app::save_window_state,
             // OSC and presets
             osc::commands::send_osc_message,
             osc::commands::ready,

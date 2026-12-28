@@ -44,7 +44,7 @@ function installUpdate(update: Update, toast: ReturnType<typeof useToast>): void
   installing.value = true
 
   // Tracks whichever of the toasts below is currently showing, so each step can remove exactly
-  // that one before adding the next - downloadAndInstall can still reject after its 'Finished'
+  // that one before adding the next - the update can still fail after the download's 'Finished'
   // event already fired (e.g. a bad signature is only caught once the full download's in hand),
   // so the catch below can't assume it's cleaning up the "downloading" toast specifically.
   let currentToastId = `app-update-progress-${Date.now()}`
@@ -60,7 +60,7 @@ function installUpdate(update: Update, toast: ReturnType<typeof useToast>): void
   // On Windows the installer exits and relaunches the app itself once installed, so there's
   // nothing left to do here if that succeeds.
   update
-    .downloadAndInstall((event) => {
+    .download((event) => {
       if (event.event === 'Finished') {
         toast.remove(currentToastId)
         currentToastId = `app-update-installing-${Date.now()}`
@@ -73,6 +73,8 @@ function installUpdate(update: Update, toast: ReturnType<typeof useToast>): void
         })
       }
     })
+    .then(() => api.saveWindowState().catch((err: unknown) => console.error('Failed to save the window state', err)))
+    .then(() => update.install())
     .catch((err: unknown) => {
       console.error('Failed to download/install update', err)
       installing.value = false
