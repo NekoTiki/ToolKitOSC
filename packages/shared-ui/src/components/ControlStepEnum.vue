@@ -3,6 +3,7 @@ import { computed } from 'vue'
 
 import { useOscMessages } from '../composables/useOscMessages'
 import type { StepEnumControl } from '../types/controls'
+import { shownOptions } from '../utils/optionNames'
 import ControlBase from './ControlBase.vue'
 
 // A one-cell alternative to the Enum picker: shows only the current option, with large previous /
@@ -14,23 +15,28 @@ const props = defineProps<{
   icon?: string
   address: string
   items: StepEnumControl['options']
+  showUnnamed?: boolean
 }>()
 
 const emit = defineEmits<{ (e: 'update:value', index: number): void }>()
 
+const shown = computed(() => shownOptions(props.items, props.showUnnamed))
+
 const currentIndex = computed(() => {
   const value = get<number>(props.address, 0)
-  const index = props.items.findIndex((item) => item.value === value)
 
-  return index === -1 ? 0 : index
+  return shown.value.findIndex((item) => item.value === value)
 })
 
-const current = computed(() => props.items[currentIndex.value])
+const current = computed(() => shown.value[currentIndex.value])
 
 const step = (delta: number): void => {
-  if (!props.items.length) return
+  const count = shown.value.length
+  if (!count) return
 
-  emit('update:value', (currentIndex.value + delta + props.items.length) % props.items.length)
+  const from = currentIndex.value === -1 && delta < 0 ? 0 : currentIndex.value
+
+  emit('update:value', shown.value[(from + delta + count) % count]!.index)
 }
 </script>
 
@@ -46,7 +52,7 @@ const step = (delta: number): void => {
           class="truncate text-(length:--tile-value) leading-none font-semibold text-highlighted"
           :title="current?.name"
         >{{ current?.name ?? '—' }}</span>
-        <span class="font-mono text-[11px] text-muted">{{ currentIndex + 1 }} of {{ items.length }}</span>
+        <span class="font-mono text-[11px] text-muted">{{ current ? currentIndex + 1 : '—' }} of {{ shown.length }}</span>
       </div>
     </template>
 

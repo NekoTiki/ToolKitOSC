@@ -29,6 +29,7 @@ import {
 import { EASY_HELD, seconds } from '@renderer/utils/automationSentence'
 import type { Hand } from '@renderer/utils/builtinParameters'
 import { GESTURES, gestureTrigger, HAND_ADDRESS, handOf, YOU_STATES, youState, youTrigger } from '@renderer/utils/builtinParameters'
+import { optionLabel } from '@toolkitosc/shared-ui'
 import { computed, ref } from 'vue'
 
 // Easy mode, "what starts it": what kind of thing, then which one and how it should react, in
@@ -210,7 +211,7 @@ const conditionValue = computed({
 // An Int's options, named by the control that drives it when there is one.
 const intOptions = computed(() => {
   const control = paramWhen.value ? describeContext.value.controlForParameter?.(paramWhen.value.parameter) : undefined
-  return control?.type === 'enum' || control?.type === 'step-enum' ? control.options.map((o) => ({ value: String(o.value), label: o.name })) : null
+  return control?.type === 'enum' || control?.type === 'step-enum' ? control.options.map((o) => ({ value: String(o.value), label: optionLabel(o) })) : null
 })
 
 const isState = computed(() => !!paramWhen.value && !CONDITIONS[paramWhen.value.condition.type].moment && paramWhen.value.condition.type !== 'any')

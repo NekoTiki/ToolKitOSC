@@ -5,7 +5,7 @@ use tauri::AppHandle;
 
 use super::View;
 use crate::overlay::panel::pinned::{self, Live, Playing};
-use crate::server::limits::{is_option_disabled, limit_range, normalize_limits, HOST_PATTERN_ID, OFF_ID, PATTERN_MAX_MS, PATTERN_SAMPLE_MS, VIEWER_PATTERN_ID};
+use crate::server::limits::{is_option_disabled, is_unnamed, limit_range, normalize_limits, HOST_PATTERN_ID, OFF_ID, PATTERN_MAX_MS, PATTERN_SAMPLE_MS, VIEWER_PATTERN_ID};
 use crate::setup::viewers::now_ms;
 use crate::voicefx::model::Effect;
 use crate::wrist::protocol::{Pinned, RemotePerson, Tile, ToApp};
@@ -131,7 +131,7 @@ fn blocked(control: &Value) -> Vec<usize> {
         _ => return Vec::new()
     };
     let items = control.get(list).and_then(Value::as_array).into_iter().flatten().enumerate();
-    items.filter(|(_, item)| item.get(key).is_some_and(|key| is_option_disabled(control.get("limits"), key))).map(|(i, _)| i + first).collect()
+    items.filter(|(_, item)| (list == "options" && is_unnamed(item)) || item.get(key).is_some_and(|key| is_option_disabled(control.get("limits"), key))).map(|(i, _)| i + first).collect()
 }
 
 fn tile(room: &Room, group_id: &str, control: &Value, stopped: bool) -> Option<Tile> {
@@ -330,6 +330,8 @@ mod tests {
         let none = Devices::default();
         let options = json!({ "id": "a", "type": "enum", "options": [{ "value": 4 }, { "value": 9 }], "limits": { "disabledOptions": [9] } });
         assert_eq!(tile_of(&options, json!({}), &none).blocked, [1]);
+        let unnamed = json!({ "id": "a", "type": "enum", "options": [{ "name": "", "value": 4 }, { "name": "Skirt", "value": 9 }] });
+        assert_eq!(tile_of(&unnamed, json!({}), &none).blocked, [0]);
         let patterns = json!({ "id": "a", "type": "intiface-pattern", "allowedPatterns": [{ "id": "wave" }, { "id": "pulse" }], "limits": { "disabledOptions": ["pulse"] } });
         let tile = tile_of(&patterns, json!({}), &none);
         assert_eq!(tile.blocked, [2], "Off comes first");

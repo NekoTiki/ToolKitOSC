@@ -1,8 +1,10 @@
 import { useAiGenerationStatus } from '@renderer/composables/useAiGenerationStatus'
 import { useAvatarDetails } from '@renderer/composables/useAvatarDetails'
+import { useOscMessages } from '@renderer/composables/useOscMessages'
 import { usePresets } from '@renderer/composables/usePresets'
 import { serverWsUrl } from '@renderer/composables/useWebsocketSettings'
 import { api } from '@renderer/lib/tauri-bridge'
+import { withRealOptions } from '@renderer/utils/parameterControls'
 import type { ControlGroup } from '@toolkitosc/shared-ui'
 import { ref } from 'vue'
 
@@ -48,6 +50,7 @@ export function useAiControlSuggestions(): {
   const { includedParameters } = usePresets()
   const { avatarDetails } = useAvatarDetails()
   const { waitForResult } = useAiGenerationStatus()
+  const { get } = useOscMessages()
 
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -103,7 +106,13 @@ export function useAiControlSuggestions(): {
 
       const { requestId } = response.body as { requestId: string }
 
-      return await waitForResult(requestId)
+      const groups = await waitForResult(requestId)
+      const kinds = new Map(parameters.map((param) => [param.address, param.kind]))
+
+      return groups.map((group) => ({
+        ...group,
+        controls: group.controls.map((control) => withRealOptions(control, (address) => kinds.get(address), (address) => Number(get<number>(address, 0))))
+      }))
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err)
       throw err

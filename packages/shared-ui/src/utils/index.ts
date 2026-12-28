@@ -1,5 +1,6 @@
 export * from './commandValue'
 export * from './controlLimits'
 export * from './guestName'
+export * from './optionNames'
 export * from './shortLink'
 export * from './tiles'

@@ -17,11 +17,15 @@ import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { useAddons } from '@renderer/composables/useAddons'
 import { useAddonSwitch } from '@renderer/composables/useAddonSwitch'
 import type { ControlEditor } from '@renderer/composables/useControlEditor'
+import { useOscMessages } from '@renderer/composables/useOscMessages'
+import { usePickableParameters } from '@renderer/composables/usePickableParameters'
+import { unnamedOptions } from '@renderer/utils/valueNames'
 import type { BooleanEnumControl, BooleanGroupControl, ControlType, EnumControl, IntifacePatternControl, IntifaceToyControl } from '@toolkitosc/shared-ui'
 import { isOpenShockType } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 const props = defineProps<{ editor: ControlEditor }>()
+const emit = defineEmits<{ nameValues: [] }>()
 const { model, type, addresses, presetId, openShockAvailable, intiface, shockerList } = props.editor
 
 const { offAddonForControlType } = useAddons()
@@ -65,6 +69,18 @@ const familyType = computed<ControlType['type']>({
   }
 })
 const hasParameter = computed(() => ['boolean', 'button', 'enum', 'step-enum', 'slider'].includes(type.value ?? ''))
+
+const { get } = useOscMessages()
+const { byAddress } = usePickableParameters()
+const sliderOnInt = computed(() => type.value === 'slider' && byAddress.value.get(model.value.inputAddress ?? '')?.kind === 'Int')
+
+const turnIntoOptions = (): void => {
+  const inputAddress = model.value.inputAddress ?? ''
+
+  type.value = 'enum'
+  Object.assign(model.value, { inputAddress, options: unnamedOptions(Number(get<number>(inputAddress, 0))) })
+  emit('nameValues')
+}
 
 const autoWidth = computed(() => {
   if (type.value === 'bhaptics' || type.value === 'owo') return 'Always 2×2, with room for the body.'
@@ -166,6 +182,16 @@ const voiceFxOptions = computed<VoiceFxOptions>({
     />
   </UFormField>
 
+  <UAlert
+    v-if="sliderOnInt"
+    color="warning"
+    variant="subtle"
+    icon="i-lucide-list"
+    title="A slider can't reach every value"
+    description="This parameter is a whole number, one per choice. A slider only gets to 0 and 1."
+    :actions="[{ label: 'Turn into options', icon: 'i-lucide-list', color: 'neutral', variant: 'subtle', onClick: turnIntoOptions }]"
+  />
+
   <UFormField
     v-if="hasParameter"
     label="Parameter"
@@ -184,9 +210,19 @@ const voiceFxOptions = computed<VoiceFxOptions>({
   <UFormField
     v-if="type === 'enum' || type === 'step-enum'"
     label="Options"
-    description="Press Try to see what a number does, then name it."
+    description="Viewers only see the options that have a name."
     :ui="{ container: 'grid gap-2' }"
   >
+    <UButton
+      icon="i-lucide-tags"
+      variant="subtle"
+      block
+      class="min-h-11"
+      :disabled="!model.inputAddress"
+      @click="emit('nameValues')"
+    >
+      Name the values one by one
+    </UButton>
     <EnumOptionsField
       v-model="enumOptions"
       :address="model.inputAddress"

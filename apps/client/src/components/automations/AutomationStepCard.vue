@@ -42,7 +42,7 @@ import {
   stepCanWait,
   stepKindsFor
 } from '@renderer/utils/automations'
-import { CONTROL_TYPE_LABELS, isOpenShockType } from '@toolkitosc/shared-ui'
+import { CONTROL_TYPE_LABELS, isOpenShockType, optionLabel } from '@toolkitosc/shared-ui'
 import { computed, defineAsyncComponent, ref } from 'vue'
 
 // Async: it shows the options of "one of these" with this card, which would import itself.
@@ -370,7 +370,7 @@ const choiceItems = computed((): { label: string; value: string }[] => {
   switch (control?.type) {
     case 'enum':
     case 'step-enum':
-      return control.options.map((option, index) => ({ label: option.name, value: String(index) }))
+      return control.options.map((option, index) => ({ label: optionLabel(option), value: String(index) }))
     case 'boolean-enum':
       return control.inputs.map((input, index) => ({ label: input.name, value: String(index) }))
     case 'intiface-pattern':

@@ -1,5 +1,11 @@
 [
   {
+    "name": "an option without a name is dropped",
+    "control": { "id": "c", "name": "C", "type": "enum", "inputAddress": "/a", "options": [{ "name": "A", "value": 0 }, { "name": " ", "value": 1 }] },
+    "command": { "type": "enum", "value": 1 },
+    "expected": null
+  },
+  {
     "name": "boolean passes a boolean",
     "control": { "id": "c", "name": "C", "type": "boolean", "inputAddress": "/a" },
     "command": { "type": "boolean", "value": true },

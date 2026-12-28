@@ -1,5 +1,6 @@
 import type { ParameterKind, PickableParameter } from '@renderer/utils/pickableParameters'
 import { getUUID } from '@renderer/utils/uuid'
+import { unnamedOptions } from '@renderer/utils/valueNames'
 import type { ControlType } from '@toolkitosc/shared-ui'
 
 export type ParameterControlType = 'boolean' | 'button' | 'enum' | 'step-enum' | 'slider'
@@ -21,7 +22,13 @@ export const controlForParameter = (param: PickableParameter, type: ParameterCon
 
   if (type !== 'enum' && type !== 'step-enum') return { ...base, type }
 
-  const count = Math.min(16, Math.max(1, Math.trunc(current) || 0) + 1)
+  return { ...base, type, options: unnamedOptions(current) }
+}
 
-  return { ...base, type, options: Array.from({ length: count }, (_, value) => ({ name: String(value), value, icon: '' })) }
+export const withRealOptions = (control: ControlType, kindOf: (address: string) => ParameterKind | undefined, currentOf: (address: string) => number): ControlType => {
+  if ((control.type !== 'slider' && control.type !== 'step-enum' && control.type !== 'enum') || kindOf(control.inputAddress) !== 'Int') return control
+
+  const { id, name, icon, inputAddress } = control
+
+  return { id, name, icon, inputAddress, type: 'enum', options: unnamedOptions(currentOf(inputAddress)) }
 }

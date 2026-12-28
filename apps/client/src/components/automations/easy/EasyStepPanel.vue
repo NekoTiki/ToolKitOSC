@@ -33,7 +33,7 @@ import {
   stepKindsFor
 } from '@renderer/utils/automations'
 import { EASY_DELAYS, EASY_PULSES, seconds } from '@renderer/utils/automationSentence'
-import { isOpenShockControl, isOpenShockType } from '@toolkitosc/shared-ui'
+import { isOpenShockControl, isOpenShockType, optionLabel } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 // Easy mode, one thing the automation does: what kind of thing, which one, and how, in plain
@@ -225,7 +225,7 @@ const choiceItems = computed((): { label: string; value: string }[] => {
   switch (control?.type) {
     case 'enum':
     case 'step-enum':
-      return control.options.map((option, index) => ({ label: option.name, value: String(index) }))
+      return control.options.map((option, index) => ({ label: optionLabel(option), value: String(index) }))
     case 'boolean-enum':
       return control.inputs.map((input, index) => ({ label: input.name, value: String(index) }))
     case 'intiface-pattern':
@@ -317,7 +317,7 @@ const paramValue = computed({
 // An Int's options, named by the control that drives it when there is one.
 const paramOptions = computed(() => {
   const control = param.value?.parameter ? describeContext.value.controlForParameter?.(param.value.parameter) : undefined
-  return control?.type === 'enum' || control?.type === 'step-enum' ? control.options.map((o) => ({ value: String(o.value), label: o.name })) : null
+  return control?.type === 'enum' || control?.type === 'step-enum' ? control.options.map((o) => ({ value: String(o.value), label: optionLabel(o) })) : null
 })
 
 // ---- Profile

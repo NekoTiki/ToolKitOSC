@@ -12,7 +12,7 @@ import type { DescribeContext } from '@renderer/utils/automations'
 import { CONDITIONS, describeVoiceFxStep, describeVoiceFxWhen, formatClock, formatMinutes, parameterName, toysLabel, triggerCondition, WEEKDAYS } from '@renderer/utils/automations'
 import { builtinGuardText, builtinWhenText } from '@renderer/utils/builtinParameters'
 import type { ControlType } from '@toolkitosc/shared-ui'
-import { BHAPTICS_EFFECTS, BHAPTICS_LAYOUT, isOpenShockControl, OWO_SENSATIONS } from '@toolkitosc/shared-ui'
+import { BHAPTICS_EFFECTS, BHAPTICS_LAYOUT, isOpenShockControl, optionLabel, OWO_SENSATIONS } from '@toolkitosc/shared-ui'
 
 // An automation as one plain sentence ("When Boop turns on, buzz Lush at 60% for 2 s, any time,
 // every time."), for the list and the Easy editor. Names and values are `strong`, so the page can
@@ -62,7 +62,7 @@ const parameterValue = (address: string, valueType: ParameterValueType, value: n
   if (valueType === 'Float') return pct(value)
   const control = context?.controlForParameter?.(address)
   const option = control?.type === 'enum' || control?.type === 'step-enum' ? control.options.find((o) => o.value === value) : undefined
-  return option?.name ?? String(value)
+  return option ? optionLabel(option) : String(value)
 }
 
 const describeEvent = (event: AppEvent, context?: DescribeContext): Rich => {
@@ -171,7 +171,7 @@ const controlValue = (control: ControlType | undefined, value: boolean | number 
   switch (control?.type) {
     case 'enum':
     case 'step-enum':
-      return control.options[Number(value)]?.name ?? String(value)
+      return control.options[Number(value)] ? optionLabel(control.options[Number(value)]!) : String(value)
     case 'boolean-enum':
       return control.inputs[Number(value)]?.name ?? String(value)
     case 'intiface-pattern':

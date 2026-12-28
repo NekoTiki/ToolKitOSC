@@ -10,7 +10,7 @@ import type { GroupOverrides, LockedControlGroup } from '@renderer/composables/u
 import { groupOverrideCounts, profileCounts, profileSummary, useLockedControls } from '@renderer/composables/useLockedControls'
 import { useViewerGroups } from '@renderer/composables/useViewerGroups'
 import type { ControlLimits, ControlType, ViewerGroupRule } from '@toolkitosc/shared-ui'
-import { CONTROL_TYPE_LABELS, isOpenShockControl, isOptionDisabled, LIMITABLE_CONTROL_TYPES, limitRange, normalizeLimits } from '@toolkitosc/shared-ui'
+import { CONTROL_TYPE_LABELS, isOpenShockControl, isOptionDisabled, LIMITABLE_CONTROL_TYPES, limitRange, normalizeLimits, optionLabel } from '@toolkitosc/shared-ui'
 import _ from 'lodash'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
@@ -241,7 +241,7 @@ interface LimitOption {
 // The choices a viewer sees on the tile, keyed the way ControlLimits.disabledOptions stores them.
 // A Toy Pattern's "Off" isn't listed: it can't be blocked.
 const optionsOf = (control: ControlType): LimitOption[] => {
-  if (control.type === 'enum') return control.options.map((option) => ({ key: option.value, name: option.name, icon: option.icon }))
+  if (control.type === 'enum') return control.options.map((option) => ({ key: option.value, name: optionLabel(option), icon: option.icon }))
   if (control.type === 'boolean-enum') return control.inputs.map((input) => ({ key: input.id, name: input.name, icon: input.icon }))
   if (control.type === 'intiface-pattern') return control.allowedPatterns.map((pattern) => ({ key: pattern.id, name: pattern.name, icon: pattern.icon }))
 

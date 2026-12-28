@@ -2,6 +2,7 @@
 import { computed, provide } from 'vue'
 
 import type { CommandWithoutIds, ControlLimits, ControlType, LastUser, ViewerGroupInfo } from '../types/controls'
+import { hasUnnamed } from '../utils/optionNames'
 import ControlBhaptics from './ControlBhaptics.vue'
 import ControlBoolean from './ControlBoolean.vue'
 import ControlBooleanEnum from './ControlBooleanEnum.vue'
@@ -35,6 +36,7 @@ type Props = {
   lockedIndicator?: boolean
   unavailableIndicator?: boolean
   limitedIndicator?: boolean
+  showUnnamed?: boolean
   // Toy Pattern on the share page: whether this viewer can record their own pattern (see
   // ControlIntifacePattern.vue), and whether the one playing is theirs.
   patternMaker?: 'allowed' | 'sign-in'
@@ -76,6 +78,9 @@ provide(
       : []),
     ...(props.unavailableIndicator && !props.lockedIndicator
       ? [{ key: 'unavailable', icon: 'i-lucide-shield-off', label: `${unavailableReason.value}, so viewers can't use it`, tone: 'warning' as const }]
+      : []),
+    ...(props.showUnnamed && (props.control.type === 'enum' || props.control.type === 'step-enum') && hasUnnamed(props.control.options)
+      ? [{ key: 'unnamed', icon: 'i-lucide-tag', label: 'Needs names: viewers only see the options that have one', tone: 'warning' as const }]
       : []),
     ...(props.viaGroup ? [{ key: 'via-group', color: props.viaGroup.color, label: `You can use more of this as part of ${props.viaGroup.name}` }] : []),
     ...(props.lastUser ? [{ key: 'last-user', avatar: props.lastUser.avatar, label: `Last used by ${props.lastUser.displayName}` }] : [])
@@ -127,6 +132,7 @@ const blocker = computed<{ icon: string; label: string } | null>(() => {
       :title="control.name"
       :address="control.inputAddress"
       :items="control.options"
+      :show-unnamed="showUnnamed"
       :disabled-options="limits?.disabledOptions"
       @update:value="$emit('command', { type: 'enum', value: $event })"
     />
@@ -144,6 +150,7 @@ const blocker = computed<{ icon: string; label: string } | null>(() => {
       :title="control.name"
       :address="control.inputAddress"
       :items="control.options"
+      :show-unnamed="showUnnamed"
       @update:value="$emit('command', { type: 'step-enum', value: $event })"
     />
     <control-open-shock

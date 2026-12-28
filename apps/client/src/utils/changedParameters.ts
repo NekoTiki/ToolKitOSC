@@ -1,6 +1,5 @@
 import type { PickableParameter } from '@renderer/utils/pickableParameters'
 
-const MAX_SHOWN = 6
 const RESTLESS_AFTER = 4
 
 export const noteChange = (shown: string[], changes: Map<string, number>, param: PickableParameter): string[] => {
@@ -13,5 +12,5 @@ export const noteChange = (shown: string[], changes: Map<string, number>, param:
     if (count > RESTLESS_AFTER) return shown.filter((address) => address !== param.address)
   }
 
-  return shown.includes(param.address) ? shown : [param.address, ...shown].slice(0, MAX_SHOWN)
+  return shown.includes(param.address) ? shown : [param.address, ...shown]
 }

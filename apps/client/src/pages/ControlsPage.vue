@@ -26,7 +26,7 @@ import { aiMarkOf, keptControl } from '@renderer/utils/aiMark'
 import { withControlsMoved, withControlsRestored, withoutControls } from '@renderer/utils/groupEdits'
 import { getUUID } from '@renderer/utils/uuid'
 import type { CommandWithoutIds, ControlGroup, ControlType, PresetControl } from '@toolkitosc/shared-ui'
-import { Control, controlTileSpan } from '@toolkitosc/shared-ui'
+import { Control, controlTileSpan, hasUnnamed } from '@toolkitosc/shared-ui'
 import { computed, nextTick, ref, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import { useRoute, useRouter } from 'vue-router'
@@ -290,7 +290,7 @@ const change = (title: string, icon: string, ids: string[], next: ControlGroup[]
 
 const countLabel = (items: ControlType[]): string => (items.length === 1 ? items[0]!.name : `${items.length} controls`)
 
-const addControls = (made: ControlType[], newGroup?: string): void => {
+const addControls = async (made: ControlType[], newGroup?: string): Promise<void> => {
   const groupId = newGroup === undefined ? selectedGroup.value?.id : addGroup(newGroup)
   const group = controls.value.find((g) => g.id === groupId)
 
@@ -302,7 +302,13 @@ const addControls = (made: ControlType[], newGroup?: string): void => {
     made.map((control) => control.id),
     controls.value.map((g) => (g.id === groupId ? { ...g, controls: [...g.controls, ...made] } : g))
   )
-  if (newGroup !== undefined) selectGroup(group.id)
+  if (newGroup !== undefined) {
+    query.value = ''
+    await router.replace(`/controls/${group.id}`)
+  }
+
+  const [only] = made
+  if (made.length === 1 && (only?.type === 'enum' || only?.type === 'step-enum') && hasUnnamed(only.options)) await editControl(only.id)
 }
 
 const deleteItems = (items: ShownControl[]): void => {
@@ -955,6 +961,7 @@ const mode = computed<'use' | 'edit'>({
                   :locked-indicator="item.control.locked"
                   :unavailable-indicator="item.control.unavailable"
                   :limited-indicator="!!item.control.limits"
+                  show-unnamed
                   :class="offAddonForControlType(item.control.type) && 'opacity-55 saturate-50'"
                   @command="onCommand(item, $event)"
                 />

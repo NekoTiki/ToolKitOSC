@@ -3,6 +3,7 @@ import { computed } from 'vue'
 
 import { useOscMessages } from '../composables/useOscMessages'
 import type { EnumControl } from '../types/controls'
+import { shownOptions } from '../utils/optionNames'
 import ControlBase from './ControlBase.vue'
 import ControlOptions from './ControlOptions.vue'
 
@@ -15,14 +16,17 @@ const props = defineProps<{
   disabledOptions?: (string | number)[]
   address: string
   items: EnumControl['options']
+  showUnnamed?: boolean
 }>()
 
 const emit = defineEmits<{ (e: 'update:value', index: number): void }>()
 
 const currentValue = computed(() => get<number>(props.address, 0))
 
+const items = computed(() => shownOptions(props.items, props.showUnnamed))
+
 const options = computed(() =>
-  props.items.map((item) => ({ key: item.value, name: item.name, icon: item.icon, disabled: !!props.disabledOptions?.includes(item.value), selected: item.value === currentValue.value }))
+  items.value.map((item) => ({ key: item.value, name: item.name, icon: item.icon, disabled: !!props.disabledOptions?.includes(item.value), selected: item.value === currentValue.value }))
 )
 </script>
 
@@ -35,7 +39,7 @@ const options = computed(() =>
   >
     <ControlOptions
       :options="options"
-      @select="emit('update:value', $event)"
+      @select="emit('update:value', items[$event]!.index)"
     />
   </control-base>
 </template>

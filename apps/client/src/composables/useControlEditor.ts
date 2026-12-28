@@ -238,7 +238,7 @@ export function useControlEditor(source: ControlType | ControlType['type']): Con
       case 'enum':
       case 'step-enum':
         if (!m.inputAddress) return 'Pick the parameter this control changes.'
-        if (!m.options?.length || m.options.some((option) => !option.name.trim())) return 'Every option needs a name.'
+        if (!m.options?.length) return 'Add at least one option.'
         break
       case 'boolean-group':
         if (!(m.inputs as BooleanGroupControl['inputs'] | undefined)?.some((input) => input.inputAddress)) return 'Add at least one parameter.'

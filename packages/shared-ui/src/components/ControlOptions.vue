@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 // The option buttons shared by every picker tile (Enum, Toggle Logic, Toy Pattern). All options
 // stay visible and tappable at once instead of hiding behind a dropdown - a dropdown is a poor fit
 // for a VR pointer. Up to four per row; a 2×2 tile (see utils/tiles.ts) scrolls when even that
@@ -24,7 +26,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ (e: 'select', index: number): void }>()
 
-const columns = Math.min(4, Math.max(1, props.options.length))
+const columns = computed(() => Math.min(4, Math.max(1, props.options.length)))
 </script>
 
 <template>
