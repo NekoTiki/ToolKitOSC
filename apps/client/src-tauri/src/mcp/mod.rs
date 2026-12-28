@@ -193,7 +193,7 @@ impl crate::addons::Addon for Addon {
             group: "assistants",
             pitch: "Let Claude, Cursor and other AI assistants on this PC read your avatar and play with your controls, within limits you set",
             platforms: &["windows", "linux"],
-            badges: &["beta"],
+            badges: &[],
             needs: &[],
             needs_any: &[],
             control_types: &[],
