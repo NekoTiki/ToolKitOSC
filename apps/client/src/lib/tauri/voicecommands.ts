@@ -15,6 +15,15 @@ export interface VoiceCommandsUndress {
   ask: boolean
 }
 
+export interface VoiceCommandsDevices {
+  toys: boolean
+  toyLimit: number
+  shocks: boolean
+  ask: boolean
+  shockPower: number
+  shockMs: number
+}
+
 export interface VoiceCommandsSettings {
   language: VoiceCommandsLanguage
   mic: string | null
@@ -23,6 +32,7 @@ export interface VoiceCommandsSettings {
   talk: boolean
   hotkey: string
   undress: VoiceCommandsUndress
+  devices: VoiceCommandsDevices
   messages: boolean
   sounds: boolean
   soundPack: VoiceCommandsSoundPack
@@ -55,7 +65,7 @@ export interface VoiceCommandsControl {
   groupId: string
   controlId: string
   name: string
-  kind: 'toggle' | 'options' | 'slider' | 'preset'
+  kind: 'toggle' | 'options' | 'slider' | 'preset' | 'toy' | 'pattern' | 'shocker'
   options: string[]
   phrases: string[]
   category: VoiceCommandsCategory

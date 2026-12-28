@@ -1,5 +1,6 @@
 mod audio;
 pub mod commands;
+mod devices;
 mod download;
 mod listen;
 mod model;

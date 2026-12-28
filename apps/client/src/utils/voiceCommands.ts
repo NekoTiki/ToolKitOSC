@@ -14,17 +14,20 @@ const VERBS: Record<VoiceCommandsLanguage, string[]> = {
 }
 
 export interface VoiceCommandsGroup {
-  category: VoiceCommandsCategory | 'preset'
+  category: VoiceCommandsCategory | 'preset' | 'device'
   label: string
   controls: VoiceCommandsControl[]
 }
+
+export const isDevice = (control: VoiceCommandsControl): boolean => ['toy', 'pattern', 'shocker'].includes(control.kind)
 
 export const groupByCategory = (controls: VoiceCommandsControl[], search: string): VoiceCommandsGroup[] => {
   const wanted = search.trim().toLowerCase()
   const found = controls.filter((control) => [control.name, ...control.phrases].some((text) => text.toLowerCase().includes(wanted)))
 
   return [
-    ...CATEGORIES.map(({ category, label }) => ({ category, label, controls: found.filter((control) => control.kind !== 'preset' && control.category === category) })),
+    ...CATEGORIES.map(({ category, label }) => ({ category, label, controls: found.filter((control) => control.kind !== 'preset' && !isDevice(control) && control.category === category) })),
+    { category: 'device' as const, label: 'Toys and shockers', controls: found.filter(isDevice) },
     { category: 'preset' as const, label: 'Presets', controls: found.filter((control) => control.kind === 'preset') }
   ].filter((group) => group.controls.length)
 }
@@ -40,6 +43,12 @@ export const sayings = (control: VoiceCommandsControl): string[] => {
       return [`${name} fifty percent`, `set ${name} to maximum`]
     case 'preset':
       return [`load ${name}`]
+    case 'toy':
+      return [`set ${name} to thirty`, `stop ${name}`]
+    case 'pattern':
+      return [`play ${control.options.find(Boolean) ?? 'one'} on ${name}`, `stop ${name}`]
+    case 'shocker':
+      return [`fire ${name}`]
     default:
       return [`${name} on`, `${name} off`]
   }

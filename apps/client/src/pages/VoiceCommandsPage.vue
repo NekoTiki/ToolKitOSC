@@ -4,6 +4,7 @@ import CardColumns from '@renderer/components/ui/CardColumns.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
+import VoiceDevices from '@renderer/components/VoiceDevices.vue'
 import VoiceUndressing from '@renderer/components/VoiceUndressing.vue'
 import { useAddons } from '@renderer/composables/useAddons'
 import { useControls } from '@renderer/composables/useControls'
@@ -18,11 +19,12 @@ const toast = useToast()
 const { settings, state, controls, hotkeyError, change, correct, talk } = useVoiceCommands()
 
 const route = useRoute()
-const tab = ref<'listening' | 'phrases' | 'undressing'>(route.query.tab === 'phrases' ? 'phrases' : 'listening')
+const tab = ref<'listening' | 'phrases' | 'undressing' | 'devices'>(route.query.tab === 'phrases' ? 'phrases' : 'listening')
 const TABS = [
   { value: 'listening' as const, label: 'Listening', icon: 'i-lucide-mic' },
   { value: 'phrases' as const, label: 'What you can say', icon: 'i-lucide-message-square' },
-  { value: 'undressing' as const, label: 'Undressing', icon: 'i-lucide-shirt' }
+  { value: 'undressing' as const, label: 'Undressing', icon: 'i-lucide-shirt' },
+  { value: 'devices' as const, label: 'Toys and shocks', icon: 'i-lucide-zap' }
 ]
 
 const failed = (title: string) => (error: unknown) => toast.add({ title, description: String(error), color: 'error', icon: 'i-lucide-circle-x' })
@@ -209,7 +211,7 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
       <div class="grid gap-3.5">
         <SegmentedControl
           v-model="tab"
-          class="w-full *:flex-1 @4xl:max-w-2xl"
+          class="w-full *:flex-1 @4xl:max-w-4xl"
           :items="TABS"
           accent
           aria-label="Voice commands sections"
@@ -601,7 +603,21 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
           @list="tab = 'phrases'"
         />
 
+        <VoiceDevices
+          v-else-if="tab === 'devices'"
+          @change="save({ devices: $event })"
+          @list="tab = 'phrases'"
+        />
+
         <template v-else>
+          <FormSection
+            title="Stop everything"
+            :description="`Say “${settings.wake ? `${settings.wakeWord}, ` : ''}stop everything”.`"
+          >
+            <p class="text-[13px] text-muted">
+              Same as the red Stop button, and it never asks for a “yes”. Your voice can't resume: do that in the app. Keep the button, its hotkey or <code class="font-mono text-[12.5px] text-toned">TKOSC/Panic</code> within reach too, as a microphone can miss you.
+            </p>
+          </FormSection>
           <EmptyState
             v-if="!controls.length"
             icon="i-lucide-message-square"

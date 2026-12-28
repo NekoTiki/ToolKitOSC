@@ -57,6 +57,21 @@ describe('other kinds of controls', () => {
   })
 })
 
+describe('toys and shockers', () => {
+  const plug = { ...control('Plug', 'intimate'), kind: 'toy' as const }
+  const fun = { ...control('Fun', 'other'), kind: 'pattern' as const, options: ['', 'wave'] }
+  const leg = { ...control('Leg', 'other'), kind: 'shocker' as const }
+
+  it('have their own group and wordings, whatever their name sounds like', () => {
+    expect(groupByCategory([plug, fun, leg], '').map((group) => [group.category, group.controls.length])).toEqual([['device', 3]])
+    expect([plug, fun, leg].map((device) => sayings(device)[0])).toEqual(['set plug to thirty', 'play wave on fun', 'fire leg'])
+  })
+
+  it('are never suggested', () => {
+    expect(examples([plug, fun, leg], 'english')).toEqual([])
+  })
+})
+
 describe('questionFor', () => {
   it('asks nothing about a clear name', () => {
     expect(questionFor(control('Choker', 'accessory'))).toBeUndefined()

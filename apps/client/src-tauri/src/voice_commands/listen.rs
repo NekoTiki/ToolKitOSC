@@ -36,7 +36,7 @@ struct Ears {
     guesses: Vec<Guess>,
     ignored: Vec<bool>,
     phrases: Phrases,
-    asks: bool,
+    asks: [bool; 2],
     asked: Option<(Heard, Instant)>,
     waiting: Option<Recognizer>,
     held: Option<Recognizer>
@@ -113,7 +113,7 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
     let wake_word = (settings.wake && unknown.is_empty()).then_some(wake_word);
     show(app, |view| view.unknown_wake_words = if settings.wake { unknown } else { Vec::new() });
 
-    let asks = settings.undress.allow && settings.undress.ask;
+    let asks = [settings.undress.allow && settings.undress.ask, settings.devices.shocks && settings.devices.ask];
     let targets = run::all_targets(app);
     let avatar_id = crate::setup::avatar_id(app).unwrap_or_default();
     let choices: Vec<Option<Choice>> = targets.iter().map(|target| settings.choice(&avatar_id, &target.control_id, &target.control.parameters).cloned()).collect();
@@ -150,10 +150,10 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
             (own.with_kind(&target.control, settings.language, &known), unknown)
         })
         .unzip();
-    let phrases = Phrases::new(&names, settings.language);
+    let phrases = Phrases::new(&names, settings.language).asking_to_fire(asks[1]);
     let recognizer = |before: &str| {
         let mut lines = phrases.grammar(before, &known);
-        lines.extend(asks.then(|| YES.to_owned()));
+        lines.extend(asks.contains(&true).then(|| YES.to_owned()));
         model.recognizer(audio::RATE as f32, lines)
     };
     let waiting = wake_word.as_deref().map(recognizer).transpose()?;

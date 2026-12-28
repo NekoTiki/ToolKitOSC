@@ -18,7 +18,10 @@ pub enum Kind {
     Toggle,
     Options(Vec<String>),
     Slider,
-    Preset
+    Preset,
+    Toy,
+    Patterns(Vec<String>),
+    Shocker
 }
 
 impl Kind {
@@ -27,8 +30,15 @@ impl Kind {
             Kind::Toggle => "toggle",
             Kind::Options(_) => "options",
             Kind::Slider => "slider",
-            Kind::Preset => "preset"
+            Kind::Preset => "preset",
+            Kind::Toy => "toy",
+            Kind::Patterns(_) => "pattern",
+            Kind::Shocker => "shocker"
         }
+    }
+
+    pub fn is_device(&self) -> bool {
+        matches!(self, Kind::Toy | Kind::Patterns(_) | Kind::Shocker)
     }
 }
 
@@ -178,7 +188,7 @@ pub struct Spoken {
 
 impl Spoken {
     pub fn with_kind(self, control: &Control, language: Language, known: &dyn Fn(&str) -> bool) -> Self {
-        let Kind::Options(names) = &control.kind else {
+        let (Kind::Options(names) | Kind::Patterns(names)) = &control.kind else {
             return Self { kind: control.kind.clone(), ..self };
         };
         let own = tokens(&control.name);

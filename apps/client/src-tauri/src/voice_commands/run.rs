@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
+use super::devices::{self, Answer};
 use super::model::Undress;
 use super::names::{exposes, guess, off_option, undresses, Control, Guess, Kind};
 use super::phrases::{Act, Heard};
@@ -43,6 +44,12 @@ pub fn targets(groups: &[Value]) -> Vec<Target> {
                     let count = names.len();
                     (Kind::Options(names), count)
                 }
+                Some("intiface-toy") => (Kind::Toy, 0),
+                Some("intiface-pattern") => {
+                    let patterns = control.get("allowedPatterns").and_then(Value::as_array);
+                    (Kind::Patterns(patterns.into_iter().flatten().map(|pattern| text(pattern, "name")).collect()), 0)
+                }
+                Some(kind) if crate::openshock::is_shocker(kind) => (Kind::Shocker, 0),
                 _ => continue
             };
             let writes = |value: Value| crate::controls::writes(control, &value).unwrap_or_default();
@@ -327,9 +334,47 @@ pub fn note(app: &AppHandle, outcome: Outcome, text: String, detail: String) -> 
     last
 }
 
+fn tell_device(app: &AppHandle, answer: Answer) -> bool {
+    let (outcome, text) = match answer {
+        Answer::Done(text) => (Outcome::Done, text),
+        Answer::Refused(text) => (Outcome::Refused, text),
+        Answer::Ask(text) => (Outcome::Asking, text)
+    };
+    report(app, outcome, text);
+    outcome == Outcome::Asking
+}
+
 pub fn run(app: &AppHandle, avatar: &Avatar, command: &Heard, taken: &mut Vec<Taken>, confirmed: bool) -> bool {
+    if command.act == Act::Stop {
+        crate::setup::stop::stop_now(app);
+        report(app, Outcome::Done, "Stopped everything. Resume from the app".into());
+        return false;
+    }
+    let (used, worn): (Vec<usize>, Vec<usize>) = command.controls.iter().partition(|&&at| avatar.targets[at].control.kind.is_device());
+    let mut stopped = None;
+    if command.act == Act::Off {
+        for &at in &used {
+            stopped = Some(devices::run(app, &avatar.targets[at], command.act, command.ends_cleanly, confirmed));
+        }
+    }
+    if let (Some(answer), true) = (stopped, worn.is_empty()) {
+        return tell_device(app, answer);
+    }
+    let command = &Heard { controls: if command.act == Act::Off { worn } else { command.controls.clone() }, ..command.clone() };
     if crate::automations::is_paused(app) {
         report(app, Outcome::Refused, "Stop everything is on".into());
+        return false;
+    }
+    if let ([at], [_]) = (used.as_slice(), command.controls.as_slice()) {
+        return tell_device(app, devices::run(app, &avatar.targets[*at], command.act, command.ends_cleanly, confirmed));
+    }
+    if command.act == Act::Fire {
+        let name = {
+            let controls = super::voice_commands(app).controls.lock().unwrap();
+            command.controls.iter().find_map(|&at| controls.get(at)?.phrases.first().cloned())
+        };
+        let hint = name.map_or_else(|| "Give each its own name".to_owned(), |name| format!("Say \"fire {name}\""));
+        report(app, Outcome::Refused, format!("Not done: you have several shockers. {hint}"));
         return false;
     }
     let now = |address: &str| {
@@ -527,18 +572,22 @@ mod tests {
     }
 
     #[test]
-    fn only_avatar_controls_are_offered() {
+    fn avatar_controls_toys_and_shockers_are_offered() {
         let groups = [json!({ "id": "g", "name": "Clothes", "controls": [
             toggle("Hat"),
             { "id": "b", "type": "open-shock-shocker", "name": "Shock" },
             { "id": "c", "type": "boolean-group", "name": "Rings", "inputs": [{ "inputAddress": "/x" }, { "inputAddress": "/y" }] },
             { "id": "d", "type": "boolean-enum", "name": "Top", "inputs": [{ "name": "Tank", "inputAddress": { "true": ["/1"], "false": ["/2"] } }] },
             slider("Tail"),
-            { "id": "e", "type": "intiface-toy", "name": "Toy" }
+            { "id": "e", "type": "intiface-toy", "name": "Toy" },
+            { "id": "f", "type": "intiface-pattern", "name": "Fun", "allowedPatterns": [{ "id": "wave", "name": "Wave" }] },
+            { "id": "h", "type": "bhaptics", "name": "Vest" }
         ] })];
         let targets = targets(&groups);
-        assert_eq!(targets.iter().map(|target| target.control_id.as_str()).collect::<Vec<_>>(), ["Hat", "c", "d", "Tail"]);
-        assert_eq!(targets[1].control.parameters, ["/x", "/y"]);
-        assert_eq!(targets[2].options, [vec![to("/1", json!(true)), to("/2", json!(false))]]);
+        assert_eq!(targets.iter().map(|target| target.control_id.as_str()).collect::<Vec<_>>(), ["Hat", "b", "c", "d", "Tail", "e", "f"]);
+        assert!(targets.iter().filter(|target| target.control.kind.is_device()).all(|target| target.control.parameters.is_empty()));
+        assert_eq!(targets[6].control.kind, Kind::Patterns(vec!["Wave".into()]));
+        assert_eq!(targets[2].control.parameters, ["/x", "/y"]);
+        assert_eq!(targets[3].options, [vec![to("/1", json!(true)), to("/2", json!(false))]]);
     }
 }

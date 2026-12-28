@@ -14,6 +14,7 @@ pub struct Settings {
     pub talk: bool,
     pub hotkey: String,
     pub undress: Undress,
+    pub devices: Devices,
     pub messages: bool,
     pub sounds: bool,
     pub sound_pack: Pack,
@@ -33,6 +34,23 @@ pub struct Undress {
 impl Default for Undress {
     fn default() -> Self {
         Self { allow: false, places: vec![Access::Friends, Access::InvitePlus, Access::Invite], ask: false }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Devices {
+    pub toys: bool,
+    pub toy_limit: f64,
+    pub shocks: bool,
+    pub ask: bool,
+    pub shock_power: f64,
+    pub shock_ms: f64
+}
+
+impl Default for Devices {
+    fn default() -> Self {
+        Self { toys: false, toy_limit: 0.5, shocks: false, ask: true, shock_power: 10.0, shock_ms: 500.0 }
     }
 }
 
@@ -58,14 +76,14 @@ pub struct Correction {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { language: Language::English, mic: None, wake: true, wake_word: "toolkit".into(), talk: true, hotkey: String::new(), undress: Undress::default(), messages: true, sounds: true, sound_pack: Pack::Beeps, listening_parameter: true, corrections: Vec::new() }
+        Self { language: Language::English, mic: None, wake: true, wake_word: "toolkit".into(), talk: true, hotkey: String::new(), undress: Undress::default(), devices: Devices::default(), messages: true, sounds: true, sound_pack: Pack::Beeps, listening_parameter: true, corrections: Vec::new() }
     }
 }
 
 impl Settings {
     pub fn choice(&self, avatar_id: &str, control_id: &str, parameters: &[String]) -> Option<&Choice> {
         let own = self.corrections.iter().find(|saved| saved.avatar_id == avatar_id && saved.control_id == control_id);
-        let same = || self.corrections.iter().rev().find(|saved| saved.choice.everywhere && !parameters.is_empty() && saved.parameters == parameters);
+        let same = || self.corrections.iter().rev().find(|saved| saved.choice.everywhere && saved.parameters == parameters && (!parameters.is_empty() || saved.control_id == control_id));
         own.or_else(same).map(|saved| &saved.choice).filter(|choice| **choice != Choice::default())
     }
 
@@ -121,6 +139,24 @@ mod tests {
         settings.correct(correction("one", "a", "boots", true));
         let json = serde_json::to_string(&settings).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
+    }
+
+    #[test]
+    fn a_device_left_out_stays_out_on_your_other_avatars() {
+        let mut settings = Settings::default();
+        let choice = Choice { ignored: true, everywhere: true, ..Default::default() };
+        settings.correct(Correction { avatar_id: "one".into(), control_id: "shock".into(), parameters: Vec::new(), choice });
+        assert!(settings.choice("two", "shock", &[]).is_some_and(|choice| choice.ignored));
+        assert_eq!(settings.choice("two", "toy", &[]), None);
+    }
+
+    #[test]
+    fn an_older_file_allows_no_toy_and_no_shock() {
+        let settings: Settings = serde_json::from_str(r#"{"wake":true}"#).unwrap();
+        assert_eq!(settings.devices, Devices { toys: false, toy_limit: 0.5, shocks: false, ask: true, shock_power: 10.0, shock_ms: 500.0 });
+        let partly: Settings = serde_json::from_str(r#"{"devices":{"shocks":true}}"#).unwrap();
+        assert!(partly.devices.ask);
+        assert_eq!((partly.devices.shock_power, partly.devices.shock_ms), (10.0, 500.0));
     }
 
     #[test]
