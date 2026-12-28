@@ -11,7 +11,7 @@ use super::phrases::{Heard, Phrases, Token, MIN_CONFIDENCE, UNKNOWN};
 use super::run::{self, Avatar, Taken, Target};
 use super::vosk::{Model, Recognizer};
 use super::words::{Category, Language};
-use super::{set_listening, show, store, talking, voice_commands, Ask, ControlView, Outcome, Phase};
+use super::{set_listening, show, store, talking, voice_commands, Ask, ControlView, Outcome, Phase, YES_WITHIN};
 
 fn note(app: &AppHandle, words: &[Token]) {
     let heard = words.iter().map(|token| if token.word == UNKNOWN { "..." } else { &token.word }).collect::<Vec<_>>().join(" ");
@@ -26,7 +26,6 @@ const TAIL: Duration = Duration::from_millis(400);
 const SILENT_AFTER: Duration = Duration::from_secs(5);
 const SILENCE: u16 = 30;
 const YES: &str = "yes";
-const YES_WITHIN: Duration = Duration::from_secs(6);
 const LEVEL_EVERY: Duration = Duration::from_millis(100);
 
 struct Ears {
@@ -65,6 +64,10 @@ impl Ears {
 fn says_yes(words: &[Token], wake: Option<&str>) -> bool {
     let mut said = words.iter().filter(|token| token.word != UNKNOWN && !wake.is_some_and(|wake| wake.split(' ').any(|word| word == token.word))).peekable();
     said.peek().is_some() && said.all(|token| token.word == YES && token.confidence >= MIN_CONFIDENCE)
+}
+
+fn tried(words: &[Token], wake: &str) -> bool {
+    words.iter().any(|token| token.word != UNKNOWN && token.confidence >= MIN_CONFIDENCE && !wake.split(' ').any(|word| word == token.word))
 }
 
 fn pause(keep: &AtomicBool, how_long: Duration) {
@@ -311,7 +314,12 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
                             note(app, &words);
                         }
                         if !ears.obey(app, &words, Some(&wake_word), &mut taken) && called {
-                            run::report(app, Outcome::NotUnderstood, "No command for this avatar in that".into());
+                            let why = "No command for this avatar in that".to_owned();
+                            if tried(&words, &wake_word) {
+                                run::report(app, Outcome::NotUnderstood, why);
+                            } else {
+                                run::note(app, Outcome::NotUnderstood, why, String::new());
+                            }
                         }
                     }
                     None => set_listening(app, format!(" {} ", waiting.so_far()).contains(&format!(" {wake_word} ")))
@@ -341,6 +349,14 @@ mod tests {
         assert!(!says_yes(&said("yes", 0.5), Some("toolkit")));
         assert!(!says_yes(&said("[unk]", 1.0), None));
         assert!(!says_yes(&said("yes pants", 1.0), None));
+    }
+
+    #[test]
+    fn a_wake_word_said_by_accident_stays_quiet() {
+        let said = |text: &str, confidence| text.split(' ').map(|word| Token { word: word.into(), confidence }).collect::<Vec<_>>();
+        assert!(!tried(&said("hey toolkit [unk]", 1.0), "hey toolkit"));
+        assert!(!tried(&said("toolkit pants", 0.5), "toolkit"));
+        assert!(tried(&said("toolkit turn off [unk]", 1.0), "toolkit"));
     }
 
     #[test]

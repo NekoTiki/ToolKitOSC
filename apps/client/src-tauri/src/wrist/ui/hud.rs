@@ -11,7 +11,8 @@ use super::theme::{icon, slot_color, Theme, BOLD, TILE_ROUND};
 use super::{widgets, Cx, Touch};
 use crate::addons::State as Status;
 use crate::overlay::model::{HudCard, Spot};
-use crate::wrist::protocol::{Ask, Entry, Location, RemoteFolder, RemoteLast, RemoteSlot, State, ToApp, ToyRow};
+use crate::wrist::protocol::{Ask, Entry, Location, RemoteFolder, RemoteLast, RemoteSlot, State, ToApp, ToyRow, VoiceAnswer};
+use crate::voice_commands::{Outcome, YES_WITHIN};
 
 /// One spot's layout size in points. The cards take what they need of it, from its edge; the rest
 /// stays clear, and what doesn't fit is left out.
@@ -23,6 +24,8 @@ const TEXT: f32 = 14.0;
 const SMALL: f32 = 12.0;
 const ROW: f32 = 40.0;
 const TOYS_ROW: f32 = 52.0;
+const TWO_LINES: f32 = 52.0;
+const VOICE_WIDTH: f32 = 270.0;
 const GAP: f32 = 10.0;
 /// Inside a card.
 const PAD: Vec2 = Vec2::new(10.0, 5.0);
@@ -126,6 +129,23 @@ impl Hud {
                 HudCard::ControlledBy => rows.extend(state.asking.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(ask)))),
                 HudCard::Leash => rows.extend(state.leash.is_some().then_some((ROW, 1.0, Row::Leash))),
                 HudCard::Toys => rows.extend((!toys.is_empty()).then_some((TOYS_ROW, 1.0, Row::Toys(&toys)))),
+                HudCard::VoiceCommands => {
+                    let answer = state.voice.answer.as_ref();
+                    if let Some(question) = answer.filter(|answer| answer.waits_for_yes(now_ms())) {
+                        cx.again = true;
+                        let age = Duration::from_millis(now_ms().saturating_sub(question.at));
+                        rows.push((TWO_LINES, 1.0, Row::Voice(question, 1.0 - age.as_secs_f32() / YES_WITHIN.as_secs_f32())));
+                    } else if state.voice.listening {
+                        rows.push((ROW, 1.0, Row::Listening));
+                    } else if let Some(answer) = answer.filter(|answer| answer.outcome != Outcome::Asking) {
+                        let age = Duration::from_millis(now_ms().saturating_sub(answer.at));
+                        if age < LAST_FOR + FADE {
+                            cx.again = true;
+                            let height = if answer.detail.is_empty() && answer.outcome != Outcome::Refused { ROW } else { TWO_LINES };
+                            rows.push((height, 1.0 - age.saturating_sub(LAST_FOR).as_secs_f32() / FADE.as_secs_f32(), Row::Voice(answer, 0.0)));
+                        }
+                    }
+                }
                 HudCard::Warnings => {
                     let warnings = state.addons.iter().filter(|addon| matches!(addon.state, Status::Warn | Status::Error));
                     rows.extend(warnings.take(MAX_WARNINGS).map(|addon| (ROW, 1.0, Row::Warning(&addon.name, &addon.status, addon.state == Status::Error))));
@@ -159,7 +179,9 @@ enum Row<'a> {
     Warning(&'a str, &'a str, bool),
     Radial(&'a RemoteFolder, &'a RemoteSlot, &'a RemoteLast),
     RemoteAway(&'a RemoteFolder),
-    Asking(&'a Ask)
+    Asking(&'a Ask),
+    Listening,
+    Voice(&'a VoiceAnswer, f32)
 }
 
 impl Row<'_> {
@@ -182,10 +204,7 @@ impl Row<'_> {
                 widgets::initial(ui, disc.center(), 13.0, &entry.who);
                 who_did(ui, theme, &entry.who, &entry.what, 230.0);
                 label(ui, &widgets::ago(entry.at), SMALL, theme.muted, false, 50.0);
-                let room = ui.max_rect();
-                let track = Rect::from_min_max(Pos2::new(room.left() + 6.0, room.bottom() + PAD.y - 2.0), Pos2::new(room.right() - 6.0, room.bottom() + PAD.y));
-                ui.painter().rect_filled(track, Rounding::ZERO, theme.line);
-                ui.painter().rect_filled(track.with_max_x(track.left() + track.width() * left), Rounding::same(1.0), theme.secondary);
+                time_left(ui, theme, *left);
             }
             Row::Location(location) => {
                 let pin = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover()).0;
@@ -249,6 +268,48 @@ impl Row<'_> {
                 who_did(ui, theme, &ask.name, ask.wants(), 190.0);
                 label(ui, "Answer on your wrist", SMALL, theme.muted, false, 120.0);
             }
+            Row::Listening => {
+                let disc = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover()).0;
+                ui.painter().circle_filled(disc.center(), 14.0, theme.primary.gamma_multiply(0.25));
+                for (at, half) in [(-6.0, 3.0), (-2.0, 6.5), (2.0, 4.5), (6.0, 2.5)] {
+                    let middle = disc.center() + Vec2::new(at, 0.0);
+                    ui.painter().line_segment([middle - Vec2::new(0.0, half), middle + Vec2::new(0.0, half)], Stroke::new(2.2_f32, theme.primary));
+                }
+                label(ui, "Listening…", TEXT, theme.fg, true, 120.0);
+            }
+            Row::Voice(answer, left) => {
+                let refused = answer.text.strip_prefix("Not done: ").unwrap_or(&answer.text);
+                let refused = crate::overlay::capitalize(refused);
+                let (title, detail, color) = match answer.outcome {
+                    Outcome::Done => (answer.text.as_str(), answer.detail.as_str(), theme.ok),
+                    Outcome::Refused => ("Not done", refused.as_str(), theme.hot),
+                    Outcome::Asking => (answer.text.as_str(), answer.detail.as_str(), theme.primary),
+                    Outcome::NotUnderstood => (answer.text.as_str(), answer.detail.as_str(), theme.muted)
+                };
+                let disc = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover()).0;
+                let center = disc.center();
+                ui.painter().circle_filled(center, 14.0, color.gamma_multiply(0.25));
+                if answer.outcome == Outcome::Done {
+                    let stroke = Stroke::new(2.6_f32, color);
+                    let corner = center + Vec2::new(-1.5, 4.5);
+                    ui.painter().line_segment([center + Vec2::new(-6.0, 0.0), corner], stroke);
+                    ui.painter().line_segment([corner, center + Vec2::new(6.0, -4.5)], stroke);
+                } else {
+                    let mark = if answer.outcome == Outcome::Refused { "!" } else { "?" };
+                    widgets::bold(ui, center, Align2::CENTER_CENTER, mark, 17.0, color, 28.0);
+                }
+                if detail.is_empty() {
+                    label(ui, title, TEXT, theme.fg, true, VOICE_WIDTH);
+                } else {
+                    let width = widgets::bold_width(ui, title, TEXT).max(widgets::bold_width(ui, detail, SMALL)).min(VOICE_WIDTH);
+                    let lines = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::hover()).0;
+                    widgets::bold(ui, lines.left_center(), Align2::LEFT_BOTTOM, title, TEXT, theme.fg, width);
+                    widgets::text(ui, lines.left_center() + Vec2::new(0.0, 1.0), Align2::LEFT_TOP, detail, SMALL, theme.muted, width);
+                }
+                if *left > 0.0 {
+                    time_left(ui, theme, *left);
+                }
+            }
             Row::Warning(name, status, error) => {
                 let rect = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover()).0;
                 let color = if *error { theme.stop } else { theme.hot };
@@ -280,6 +341,13 @@ fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, side: f32, alpha: f32, 
     let mut inner = line(ui, rect.shrink2(PAD), UiBuilder::new());
     widgets::pane(&inner, cx.theme, rect, TILE_ROUND);
     add(&mut inner, cx);
+}
+
+fn time_left(ui: &Ui, theme: &Theme, left: f32) {
+    let room = ui.max_rect();
+    let track = Rect::from_min_max(Pos2::new(room.left() + 6.0, room.bottom() + PAD.y - 2.0), Pos2::new(room.right() - 6.0, room.bottom() + PAD.y));
+    ui.painter().rect_filled(track, Rounding::ZERO, theme.line);
+    ui.painter().rect_filled(track.with_max_x(track.left() + track.width() * left), Rounding::same(1.0), theme.secondary);
 }
 
 fn mini_wheel(ui: &Ui, theme: &Theme, rect: Rect, count: usize, at: usize, lit: Color32) {
@@ -518,6 +586,26 @@ mod tests {
         assert!(easing && toys[0].level > 0.0 && toys[0].level < 1.0, "{toys:?}");
         std::thread::sleep(Duration::from_millis(600));
         assert_eq!(hud.ease_toys().0[0].level, 1.0);
+    }
+
+    #[test]
+    fn your_voice_shows_while_it_listens_answers_and_waits_for_yes() {
+        let shows = |listening: bool, outcome: Option<Outcome>, age: u64| {
+            let mut hud = Hud::default();
+            hud.state.hud = crate::overlay::model::HudSettings { status: false, viewers: false, warnings: false, ..Default::default() };
+            hud.state.voice.listening = listening;
+            hud.state.voice.answer = outcome.map(|outcome| VoiceAnswer { at: now_ms() - age, outcome, text: "Not done: undressing is off in Group public instances".into(), detail: "Pants, Shirt, Boots +2".into() });
+            let bounds = draw(&mut hud).iter().fold(Rect::NOTHING, |all, rect| all.union(*rect));
+            assert!(!bounds.is_positive() || bounds.right() <= HUD_SIZE.x, "{bounds:?}");
+            bounds.is_positive().then(|| bounds.height().round())
+        };
+        let (one, two) = (shows(true, None, 0), shows(false, Some(Outcome::Done), 100));
+        assert!(one.is_some() && two > one);
+        assert_eq!(shows(false, None, 0), None);
+        assert_eq!(shows(true, Some(Outcome::Done), 100), one);
+        assert_eq!(shows(true, Some(Outcome::Asking), 7_000), two);
+        assert_eq!(shows(false, Some(Outcome::Asking), 8_100), None);
+        assert_eq!(shows(false, Some(Outcome::Refused), 7_100), None);
     }
 
     #[test]

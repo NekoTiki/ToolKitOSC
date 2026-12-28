@@ -39,6 +39,7 @@ pub fn build(app: &AppHandle) -> State {
         remote: crate::remotes::avatar::panel(app),
         asking: crate::server::waiting(app),
         avatars: crate::wardrobe::panel::view(app),
+        voice: crate::voice_commands::hud(app),
         hud: settings.hud,
         notify: settings.notify
     }

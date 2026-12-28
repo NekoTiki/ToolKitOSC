@@ -26,13 +26,14 @@ pub enum Kind {
     Control,
     Viewer,
     Stop,
-    Automation
+    Automation,
+    Voice
 }
 
 impl Kind {
     /// Never merged with anything.
     fn alone(self) -> bool {
-        matches!(self, Kind::Shock | Kind::Stop)
+        matches!(self, Kind::Shock | Kind::Stop | Kind::Voice)
     }
 }
 
@@ -63,6 +64,10 @@ pub fn capitalize(text: &str) -> String {
 /// The next toast to send from what's waiting, removed from `queue`: the first one if it goes out
 /// alone, otherwise every waiting toast that can be merged, as one.
 fn take_next(queue: &mut Vec<Toast>) -> Option<(String, String)> {
+    if let Some(at) = queue.iter().position(|toast| toast.kind == Kind::Voice) {
+        let toast = queue.remove(at);
+        return Some((toast.title(), toast.detail));
+    }
     let first = queue.first()?;
     if first.kind.alone() {
         let toast = queue.remove(0);
@@ -270,6 +275,13 @@ mod tests {
         assert_eq!(take_next(&mut queue).unwrap(), ("2 things happened".into(), "Mika set Lush to 80 % · Kit joined".into()));
         assert_eq!(take_next(&mut queue).unwrap().0, "Alex fired Shocker");
         assert_eq!(take_next(&mut queue), None);
+    }
+
+    #[test]
+    fn an_answer_to_your_voice_goes_first() {
+        let mut queue = vec![toast(Kind::Shock, "Sam", "fired Shocker"), Toast { kind: Kind::Voice, who: None, what: "choker off".into(), detail: String::new() }];
+        assert_eq!(take_next(&mut queue).unwrap().0, "Choker off");
+        assert_eq!(take_next(&mut queue).unwrap().0, "Sam fired Shocker");
     }
 
     #[test]

@@ -230,6 +230,10 @@ pub fn control_now(app: &AppHandle, id: &str) -> (Option<(Effect, f64)>, u64) {
     (hold.map(|hold| (hold.effect.unwrap_or(default), hold.level)), until.map_or(0, |until| until.saturating_duration_since(now).as_secs_f64().ceil() as u64))
 }
 
+pub fn output(app: &AppHandle) -> Option<String> {
+    store::get(app).output
+}
+
 pub fn view(app: &AppHandle) -> View {
     let settings = store::get(app);
     let v = voicefx(app);

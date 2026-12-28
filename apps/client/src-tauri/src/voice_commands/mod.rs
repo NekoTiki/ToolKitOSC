@@ -6,25 +6,31 @@ mod model;
 pub mod names;
 pub mod phrases;
 mod run;
+mod sounds;
 mod store;
 mod vosk;
 pub mod words;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::instance::Access;
 use crate::state::AppState;
 use crate::types::{OscArg, OscCommand, OscMessage};
+use crate::wrist::protocol::{Voice, VoiceAnswer};
 use model::{Choice, Settings};
+use sounds::Sound;
 use words::Category;
 
 pub const ID: &str = "voicecommands";
 const TALK_ADDRESS: &str = "/avatar/parameters/TKOSC/VoiceCommands/Talk";
 const RECENT: usize = 3;
+pub const YES_WITHIN: Duration = Duration::from_secs(8);
+const CHIME_EVERY: Duration = Duration::from_secs(2);
 const LISTENING_ADDRESS: &str = "/avatar/parameters/TKOSC/VoiceCommands/Listening";
 
 #[derive(Default)]
@@ -34,7 +40,9 @@ pub struct VoiceCommands {
     stale: AtomicBool,
     talk_parameter: AtomicBool,
     talk_hotkey: AtomicBool,
+    chimed: Mutex<Option<Instant>>,
     view: Mutex<View>,
+    answer: Mutex<Option<VoiceAnswer>>,
     controls: Mutex<Vec<ControlView>>
 }
 
@@ -49,7 +57,7 @@ pub enum Phase {
     Failed
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Outcome {
     Done,
@@ -63,6 +71,7 @@ pub struct Last {
     pub outcome: Outcome,
     pub heard: String,
     pub text: String,
+    pub detail: String,
     pub at: i64
 }
 
@@ -131,9 +140,54 @@ fn set_listening(app: &AppHandle, on: bool) {
         return;
     }
     show(app, |view| view.listening = on);
+    crate::overlay::voice_changed(app);
+    let settings = store::get(app);
+    if on && settings.sounds {
+        let before = voice_commands(app).chimed.lock().unwrap().replace(Instant::now());
+        if before.is_none_or(|before| before.elapsed() > CHIME_EVERY) {
+            sounds::play(settings.sound_pack, Sound::Listening, crate::voicefx::output(app));
+        }
+    }
+    if !settings.listening_parameter {
+        return;
+    }
     let command = OscCommand { address: LISTENING_ADDRESS.into(), args: vec![OscArg::Bool(on)] };
     if let Err(err) = crate::osc::send(&app.state::<AppState>(), &command) {
         tracing::debug!("Couldn't send {LISTENING_ADDRESS}: {err}");
+    }
+}
+
+pub fn hud(app: &AppHandle) -> Voice {
+    let v = voice_commands(app);
+    let listening = v.view.lock().unwrap().listening;
+    let answer = v.answer.lock().unwrap().clone();
+    Voice { listening, answer }
+}
+
+fn next_answer(before: Option<VoiceAnswer>, new: VoiceAnswer) -> VoiceAnswer {
+    before.filter(|before| new.outcome == Outcome::NotUnderstood && before.waits_for_yes(new.at)).unwrap_or(new)
+}
+
+fn tell(app: &AppHandle, last: &Last) {
+    let heard = !last.heard.is_empty() && matches!(last.outcome, Outcome::Refused | Outcome::NotUnderstood);
+    let detail = if heard { format!("Heard \"{}\"", last.heard) } else { last.detail.clone() };
+    {
+        let mut answer = voice_commands(app).answer.lock().unwrap();
+        let new = VoiceAnswer { at: last.at.unsigned_abs(), outcome: last.outcome, text: last.text.clone(), detail: detail.clone() };
+        *answer = Some(next_answer(answer.take(), new));
+    }
+    crate::overlay::voice_changed(app);
+    let settings = store::get(app);
+    if settings.sounds {
+        let sound = match last.outcome {
+            Outcome::Done => Sound::Done,
+            Outcome::Asking => Sound::Question,
+            Outcome::Refused | Outcome::NotUnderstood => Sound::NotDone
+        };
+        sounds::play(settings.sound_pack, sound, crate::voicefx::output(app));
+    }
+    if settings.messages && !crate::overlay::hud_shows(app, crate::overlay::model::HudCard::VoiceCommands) {
+        crate::overlay::voice_message(app, &last.text, detail);
     }
 }
 
@@ -156,6 +210,7 @@ pub fn in_instance(app: &AppHandle, access: Option<Access>) {
 
 pub fn avatar_changed(app: &AppHandle) {
     voice_commands(app).talk_parameter.store(false, Ordering::Relaxed);
+    voice_commands(app).answer.lock().unwrap().take();
 }
 
 pub fn on_parameter(app: &AppHandle, message: &OscMessage) {
@@ -184,6 +239,7 @@ fn stop(app: &AppHandle) {
         keep.store(false, Ordering::Relaxed);
     }
     v.talk_hotkey.store(false, Ordering::Relaxed);
+    v.answer.lock().unwrap().take();
     set_listening(app, false);
     show(app, |view| *view = View::default());
 }
@@ -244,5 +300,21 @@ impl crate::addons::Addon for Addon {
 
     fn was_in_use(&self, _app: &AppHandle) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_talk_doesnt_hide_the_question() {
+        let answer = |at, outcome| VoiceAnswer { at, outcome, text: String::new(), detail: String::new() };
+        let after = |at, outcome| next_answer(Some(answer(1_000, Outcome::Asking)), answer(at, outcome)).outcome;
+        assert_eq!(after(3_000, Outcome::NotUnderstood), Outcome::Asking);
+        assert_eq!(after(3_000, Outcome::Done), Outcome::Done);
+        assert_eq!(after(3_000, Outcome::Refused), Outcome::Refused);
+        assert_eq!(after(9_500, Outcome::NotUnderstood), Outcome::NotUnderstood);
+        assert_eq!(next_answer(Some(answer(1_000, Outcome::Done)), answer(2_000, Outcome::NotUnderstood)).outcome, Outcome::NotUnderstood);
     }
 }

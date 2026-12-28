@@ -6,6 +6,9 @@ export type VoiceCommandsCategory = 'clothing' | 'intimate' | 'accessory' | 'bod
 
 export type VoiceCommandsInstance = 'public' | 'group-public' | 'group-plus' | 'group' | 'friends-plus' | 'friends' | 'invite-plus' | 'invite'
 
+export type VoiceCommandsSoundPack = 'beeps' | 'marbles' | 'stardust' | 'aurora' | 'wood' | 'thumb-piano' | 'felt' | 'glass'
+export type VoiceCommandsSound = 'listening' | 'done' | 'not-done' | 'question'
+
 export interface VoiceCommandsUndress {
   allow: boolean
   places: VoiceCommandsInstance[]
@@ -20,12 +23,17 @@ export interface VoiceCommandsSettings {
   talk: boolean
   hotkey: string
   undress: VoiceCommandsUndress
+  messages: boolean
+  sounds: boolean
+  soundPack: VoiceCommandsSoundPack
+  listeningParameter: boolean
 }
 
 export interface VoiceCommandsHeard {
   outcome: 'done' | 'refused' | 'asking' | 'not-understood'
   heard: string
   text: string
+  detail: string
   at: number
 }
 
@@ -75,6 +83,7 @@ export const voiceCommandsApi = {
   voiceCommandsCorrect: (groupId: string, controlId: string, choice: VoiceCommandsChoice): Promise<void> =>
     invoke('voice_commands_correct', { groupId, controlId, choice }),
   voiceCommandsMicrophones: (): Promise<string[]> => invoke('voice_commands_microphones'),
+  voiceCommandsTrySound: (pack: VoiceCommandsSoundPack, sound: VoiceCommandsSound): Promise<void> => invoke('voice_commands_try_sound', { pack, sound }),
   voiceCommandsTalk: (on: boolean): Promise<void> => invoke('voice_commands_talk', { on }),
   onVoiceCommandsSettings: (callback: (settings: VoiceCommandsSettings) => void): void => {
     void listen<VoiceCommandsSettings>('voice-commands-settings', (event) => callback(event.payload))

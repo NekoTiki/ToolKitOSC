@@ -122,12 +122,23 @@ pub enum HudCard {
     ControlledBy,
     Leash,
     Toys,
-    Warnings
+    Warnings,
+    VoiceCommands
 }
 
 impl HudCard {
-    pub const ALL: [Self; 9] =
-        [Self::Status, Self::Location, Self::LastAction, Self::RadialHelper, Self::Remotes, Self::ControlledBy, Self::Leash, Self::Toys, Self::Warnings];
+    pub const ALL: [Self; 10] = [
+        Self::Status,
+        Self::Location,
+        Self::LastAction,
+        Self::RadialHelper,
+        Self::Remotes,
+        Self::ControlledBy,
+        Self::Leash,
+        Self::Toys,
+        Self::Warnings,
+        Self::VoiceCommands
+    ];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,7 +187,8 @@ pub struct HudSettings {
     pub location: bool,
     pub radial_helper: bool,
     pub remotes: bool,
-    pub controlled_by: bool
+    pub controlled_by: bool,
+    pub voice_commands: bool
 }
 
 impl Default for HudSettings {
@@ -200,7 +212,8 @@ impl Default for HudSettings {
             location: false,
             radial_helper: true,
             remotes: false,
-            controlled_by: true
+            controlled_by: true,
+            voice_commands: true
         }
     }
 }
@@ -216,7 +229,8 @@ impl HudSettings {
             HudCard::ControlledBy => &mut self.controlled_by,
             HudCard::Leash => &mut self.leash,
             HudCard::Toys => &mut self.toys,
-            HudCard::Warnings => &mut self.warnings
+            HudCard::Warnings => &mut self.warnings,
+            HudCard::VoiceCommands => &mut self.voice_commands
         }
     }
 
@@ -230,7 +244,8 @@ impl HudSettings {
             HudCard::ControlledBy => self.controlled_by,
             HudCard::Leash => self.leash,
             HudCard::Toys => self.toys,
-            HudCard::Warnings => self.warnings
+            HudCard::Warnings => self.warnings,
+            HudCard::VoiceCommands => self.voice_commands
         }
     }
 
