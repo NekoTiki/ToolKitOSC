@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::names::{off_option, Kind, Spoken};
-use super::words::{number, Language, SOUNDS_LIKE, WORDS};
+use super::words::{number, Language, EVERYDAY, SOUNDS_LIKE, WORDS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -327,6 +327,9 @@ impl Phrases {
             let named = self.commands.keys().filter_map(|line| line.strip_prefix("fire ")).filter(|name| name.split(' ').all(known));
             lines.extend(named.flat_map(|name| NOT_FIRE.iter().filter(|word| known(word)).map(move |word| format!("{before} {word} {name}").trim().to_owned())));
         }
+        if !before.is_empty() && self.language == Language::English {
+            lines.extend(EVERYDAY.iter().filter(|word| known(word) && !before.split(' ').any(|own| own == **word)).map(|word| (*word).to_owned()));
+        }
         let mut said: Vec<&String> = self.commands.keys().chain(&self.with_fillers).filter(|line| line.split(' ').all(known)).collect();
         said.sort_unstable();
         lines.extend(said.into_iter().map(|line| format!("{before} {line}").trim().to_owned()));
@@ -571,6 +574,15 @@ mod tests {
         assert!(!sure("domi", Kind::Toy, "turn on domi", 0.4));
         assert!(!sure("hush", Kind::Toy, "turn on hush", 0.5));
         assert!(!sure("domi", Kind::Shocker, "fire domi", 0.5) && sure("domi", Kind::Shocker, "fire domi", 0.9));
+    }
+
+    #[test]
+    fn everyday_words_are_there_to_be_heard_instead_of_the_wake_word() {
+        let phrases = Phrases::new(&[spoken(&["pants"], &[])], Language::English);
+        let has = |before: &str, line: &str| phrases.grammar(before, &|_| true).contains(&line.to_owned());
+        assert!(has("toolkit", "took") && has("hey claude", "cloud"));
+        assert!(!has("hey claude", "hey") && !has("", "took"));
+        assert_eq!(phrases.hear(&said("so toolkit pants off"), Some("toolkit")).map(|heard| heard.act), Some(Act::Off));
     }
 
     #[test]
