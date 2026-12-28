@@ -9,7 +9,7 @@
 //! `TKOSC/VoiceFXLevel` (float, in) say which and how strong, and `TKOSC/VoiceFXOn` (bool, out)
 //! is true while any effect plays, whoever started it. `TKOSC/Panic` and Stop everything end
 //! every hold; your voice keeps going through, clean.
-mod audio;
+pub mod audio;
 pub mod control;
 mod dsp;
 mod holds;

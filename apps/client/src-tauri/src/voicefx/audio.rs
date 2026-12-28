@@ -45,9 +45,22 @@ impl Shared {
         f32::from_bits(self.peak.swap(0, Ordering::Relaxed)).min(1.0)
     }
 
+    fn stream_error(&self, what: &str, err: &cpal::Error) {
+        if still_plays(err.kind()) {
+            tracing::debug!("Voice effects {what}: {err}");
+            return;
+        }
+        tracing::warn!("Voice effects {what} stopped: {err}");
+        self.failed.store(true, Ordering::Relaxed);
+    }
+
     pub fn take_failed(&self) -> bool {
         self.failed.swap(false, Ordering::Relaxed)
     }
+}
+
+pub fn still_plays(kind: cpal::ErrorKind) -> bool {
+    matches!(kind, cpal::ErrorKind::Xrun | cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied)
 }
 
 /// The open streams. Dropping it closes them.
@@ -92,7 +105,7 @@ fn output_stream(device: &cpal::Device, shared: &Arc<Shared>) -> Result<(cpal::S
     let (reader, failed) = (queue.clone(), shared.clone());
     let stream = device
         .build_output_stream(
-            &config,
+            config,
             move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
                 let mut queue = reader.lock().unwrap();
                 for frame in data.chunks_mut(channels as usize) {
@@ -100,10 +113,7 @@ fn output_stream(device: &cpal::Device, shared: &Arc<Shared>) -> Result<(cpal::S
                     frame.fill(queue.pop_front().unwrap_or(0.0));
                 }
             },
-            move |err| {
-                tracing::warn!("Voice effects output stopped: {err}");
-                failed.failed.store(true, Ordering::Relaxed);
-            },
+            move |err| failed.stream_error("output", &err),
             None
         )
         .map_err(|err| err.to_string())?;
@@ -146,7 +156,7 @@ pub fn start(mic: Option<&str>, output: &str, monitor: bool, shared: &Arc<Shared
     let (reader, failed) = (shared.clone(), shared.clone());
     let input_stream = input
         .build_input_stream(
-            &config,
+            config,
             move |data: &[f32], _: &cpal::InputCallbackInfo| {
                 let (effect, level) = reader.playing();
                 let mut peak = 0f32;
@@ -167,10 +177,7 @@ pub fn start(mic: Option<&str>, output: &str, monitor: bool, shared: &Arc<Shared
                     }
                 }
             },
-            move |err| {
-                tracing::warn!("Voice effects microphone stopped: {err}");
-                failed.failed.store(true, Ordering::Relaxed);
-            },
+            move |err| failed.stream_error("microphone", &err),
             None
         )
         .map_err(|err| format!("Couldn't open the microphone: {err}"))?;
@@ -185,6 +192,15 @@ pub fn start(mic: Option<&str>, output: &str, monitor: bool, shared: &Arc<Shared
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_stopped_stream_counts_as_failed() {
+        let shared = Shared::default();
+        shared.stream_error("output", &cpal::ErrorKind::Xrun.into());
+        assert!(!shared.take_failed());
+        shared.stream_error("output", &cpal::ErrorKind::DeviceNotAvailable.into());
+        assert!(shared.take_failed());
+    }
 
     /// Opens this machine's real devices for a moment: `cargo test --lib real_devices -- --ignored --nocapture`.
     #[test]

@@ -118,6 +118,7 @@ pub fn run_overlay() -> Option<std::process::ExitCode> {
 pub fn run() {
     logging::init();
     // Before any HTTPS client is built (OpenShock's is, with the app state).
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let builder = tauri::Builder::default();

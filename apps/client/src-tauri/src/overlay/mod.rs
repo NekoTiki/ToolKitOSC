@@ -63,7 +63,9 @@ fn destination(app: &AppHandle) -> Option<Target> {
 pub fn process_names() -> Vec<String> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
-    let mut system = System::new();
+    let Ok(mut system) = System::new() else {
+        return Vec::new();
+    };
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     system.processes().values().map(|process| process.name().to_string_lossy().to_lowercase()).collect()
 }

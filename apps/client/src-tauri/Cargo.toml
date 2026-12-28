@@ -22,8 +22,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rosc = "0.11"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }
-vrchat_osc = "2"
-directories = "5"
+vrchat_osc = "3"
+directories = "6"
 anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -31,10 +31,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Dynamically loads openvr_api.dll at runtime (see src/steamvr.rs) - avoids the CMake + bindgen/
 # libclang build-time toolchain the community openvr/openvr_sys crates require.
 libloading = "0.9"
-sysinfo = { version = "0.36.1", default-features = false, features = ["system"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 # ESP32 boards (see src/boards): mDNS browsing for _tkosc._tcp, and the plain ws:// link to each.
 # TLS is for the share server's wss:// link (see src/server), on rustls so Linux needs no OpenSSL.
-mdns-sd = "0.21"
+mdns-sd = "0.23"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 # OpenShock's REST API (see src/openshock). Same reqwest and TLS setup the updater already pulls in.
@@ -43,9 +43,9 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 # tokio-tungstenite already brings.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # Reads the signed-in user out of the share server's JWT (see src/server/auth.rs).
-base64 = "0.22"
+base64 = "0.23"
 # The intensity and duration a shock rolls (see src/openshock).
-rand = "0.9"
+rand = "0.10"
 # Tokens in the system's password store (see src/secrets.rs): Windows Credential Manager, or the
 # Secret Service on Linux over zbus, so there's no libdbus to build against.
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
@@ -64,10 +64,10 @@ png = "0.18"
 toolkitosc-raster = { path = "crates/raster" }
 # The microphone and the virtual cable of Voice effects (see src/voicefx/audio.rs). On Linux it
 # builds against ALSA (libasound2-dev).
-cpal = "0.17"
-sha2 = "0.10"
-zip = { version = "4", default-features = false, features = ["deflate"] }
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+cpal = "0.18"
+sha2 = "0.11"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 wavelink = "0.1.1"
 
 # The Stop everything hotkey (see src/composables/useStopEverything.ts), registered from the UI.

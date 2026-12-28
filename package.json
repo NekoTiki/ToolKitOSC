@@ -16,10 +16,10 @@
     "build:client": "npm run build -w apps/client"
   },
   "devDependencies": {
-    "eslint": "^10.9.1",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-simple-import-sort": "^14.0.0",
-    "prettier": "^3.9.6",
-    "typescript": "^5.9.3"
+    "prettier": "^3.10.3",
+    "typescript": "^6.0.3"
   }
 }

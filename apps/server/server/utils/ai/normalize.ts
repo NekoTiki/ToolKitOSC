@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import type { ControlGroup, ControlType } from '@toolkitosc/shared-ui'
+import type { ControlGroup, ControlType } from '@toolkitosc/shared-ui/types'
 
 import { ICON_CHOICES } from './prompt'
 import { aiAddressSchema, aiControlNameSchema, stepEnumOptionSchema } from './schemas'

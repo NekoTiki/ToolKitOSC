@@ -36,12 +36,16 @@ pub fn open(mic: Option<&str>, samples: Sender<Vec<i16>>) -> Result<Microphone, 
     let on_error = failed.clone();
     let stream = input
         .build_input_stream(
-            &config,
+            config,
             move |data: &[f32], _: &cpal::InputCallbackInfo| {
                 let mono = data.chunks(channels as usize).map(|frame| (frame.iter().sum::<f32>() / frame.len() as f32 * f32::from(i16::MAX)) as i16);
                 let _ = samples.send(mono.collect());
             },
             move |err| {
+                if crate::voicefx::audio::still_plays(err.kind()) {
+                    tracing::debug!("Voice commands microphone: {err}");
+                    return;
+                }
                 tracing::warn!("Voice commands microphone stopped: {err}");
                 on_error.store(true, Ordering::Relaxed);
             },
