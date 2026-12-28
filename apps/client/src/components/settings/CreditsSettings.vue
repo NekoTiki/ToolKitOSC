@@ -50,6 +50,12 @@ const THANKS = [
     links: [{ label: 'GitHub', url: 'https://github.com/MrMineO5/owo-skin-rs' }]
   },
   {
+    name: 'WaveLink.Client',
+    by: 'Agash · MIT',
+    text: 'Describes how to talk to Wave Link, which the Microphones add-on does.',
+    links: [{ label: 'GitHub', url: 'https://github.com/Agash/WaveLink.Client' }]
+  },
+  {
     name: 'vrc-owo-suit',
     by: 'shadorki',
     text: 'The OWO add-on reads the same avatar parameters, so avatars set up for it work as they are.',

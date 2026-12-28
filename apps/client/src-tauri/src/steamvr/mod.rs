@@ -87,6 +87,10 @@ pub fn find_openvr_api() -> Option<PathBuf> {
 
 /// The `runtime` entries of `openvrpaths.vrpath`, a JSON file SteamVR writes whenever it starts.
 fn registered_runtimes() -> Vec<PathBuf> {
+    openvr_paths("runtime")
+}
+
+fn openvr_paths(key: &str) -> Vec<PathBuf> {
     let Some(contents) = openvr_paths_file().and_then(|path| std::fs::read_to_string(path).ok()) else {
         return Vec::new();
     };
@@ -94,10 +98,39 @@ fn registered_runtimes() -> Vec<PathBuf> {
     serde_json::from_str::<serde_json::Value>(&contents)
         .ok()
         .and_then(|paths| {
-            let runtimes = paths.get("runtime")?.as_array()?;
-            Some(runtimes.iter().filter_map(|runtime| runtime.as_str().map(PathBuf::from)).collect())
+            let found = paths.get(key)?.as_array()?;
+            Some(found.iter().filter_map(|path| path.as_str().map(PathBuf::from)).collect())
         })
         .unwrap_or_default()
+}
+
+pub fn active_driver() -> Option<String> {
+    openvr_paths("config").into_iter().find_map(|config| driver_in(&std::fs::read_to_string(config.join("steamvr.vrsettings")).ok()?))
+}
+
+fn driver_in(settings: &str) -> Option<String> {
+    let settings: serde_json::Value = serde_json::from_str(settings).ok()?;
+    let driver = settings["LastKnown"]["ActualHMDDriver"].as_str()?.to_lowercase();
+    match driver.as_str() {
+        "" => None,
+        "oculus_legacy" => Some("oculus".into()),
+        _ => Some(driver)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::driver_in;
+
+    #[test]
+    fn reads_which_driver_the_headset_uses() {
+        let file = |driver: &str| format!(r#"{{"LastKnown":{{"ActualHMDDriver":"{driver}","HMDModel":"Deckard MP"}},"steamvr":{{}}}}"#);
+        assert_eq!(driver_in(&file("vrlink")).as_deref(), Some("vrlink"));
+        assert_eq!(driver_in(&file("VirtualDesktop")).as_deref(), Some("virtualdesktop"));
+        assert_eq!(driver_in(&file("oculus_legacy")).as_deref(), Some("oculus"));
+        assert_eq!(driver_in(&file("")), None);
+        assert_eq!(driver_in(r#"{"steamvr":{}}"#), None);
+    }
 }
 
 fn describe_init_error(code: i32) -> String {

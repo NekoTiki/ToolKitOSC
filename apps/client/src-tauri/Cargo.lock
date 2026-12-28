@@ -5394,6 +5394,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "vrchat_osc",
+ "wavelink",
  "windows 0.61.3",
  "winreg 0.56.0",
  "zip",
@@ -5816,6 +5817,20 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "wavelink"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4df7c24ae3c0e22ec5099969763d658a87fcc7cc89775b22e5ede56fda4680c8"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]

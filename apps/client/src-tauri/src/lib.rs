@@ -13,6 +13,7 @@ mod instance;
 mod intiface;
 mod logging;
 mod mcp;
+mod microphones;
 mod net;
 mod openshock;
 mod owo;
@@ -284,6 +285,9 @@ pub fn run() {
             voicefx::commands::voicefx_devices,
             voicefx::commands::voicefx_hold,
             voicefx::commands::voicefx_release,
+            microphones::commands::microphones_settings,
+            microphones::commands::microphones_save,
+            microphones::commands::microphones_state,
             // bHaptics
             bhaptics::commands::bhaptics_settings,
             bhaptics::commands::bhaptics_save,

@@ -3,6 +3,7 @@ import AssistantsSettings from '@renderer/components/settings/AssistantsSettings
 import BhapticsSettings from '@renderer/components/settings/BhapticsSettings.vue'
 import BoardsSettings from '@renderer/components/settings/BoardsSettings.vue'
 import IntifaceSettings from '@renderer/components/settings/IntifaceSettings.vue'
+import MicrophonesSettings from '@renderer/components/settings/MicrophonesSettings.vue'
 import OpenShockSettings from '@renderer/components/settings/OpenShockSettings.vue'
 import OverlaySettings from '@renderer/components/settings/OverlaySettings.vue'
 import OwoSettings from '@renderer/components/settings/OwoSettings.vue'
@@ -29,6 +30,7 @@ const STEPS: Record<string, Component | null> = {
   bhaptics: BhapticsSettings,
   owo: OwoSettings,
   overlay: OverlaySettings,
+  microphones: MicrophonesSettings,
   mcp: AssistantsSettings
 }
 

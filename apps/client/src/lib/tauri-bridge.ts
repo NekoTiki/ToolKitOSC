@@ -11,6 +11,7 @@ import { controlsApi } from './tauri/controls'
 import { hapticsApi } from './tauri/haptics'
 import { leashApi } from './tauri/leash'
 import { mcpApi } from './tauri/mcp'
+import { microphonesApi } from './tauri/microphones'
 import { openshockApi } from './tauri/openshock'
 import { oscApi } from './tauri/osc'
 import { overlayApi } from './tauri/overlay'
@@ -32,6 +33,7 @@ export type * from './tauri/controls'
 export type * from './tauri/haptics'
 export type * from './tauri/leash'
 export type * from './tauri/mcp'
+export type * from './tauri/microphones'
 export type * from './tauri/openshock'
 export type * from './tauri/osc'
 export type * from './tauri/overlay'
@@ -64,6 +66,7 @@ export const api = {
   ...mcpApi,
   ...voicefxApi,
   ...voiceCommandsApi,
+  ...microphonesApi,
   ...remotesApi,
   ...wardrobeApi
 }
