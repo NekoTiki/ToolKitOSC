@@ -139,6 +139,20 @@ const setWindows = (on: boolean): void => {
   api.overlaySetWindows(on).catch((error) => toast.add({ title: 'Could not switch the test windows', description: String(error), color: 'error' }))
 }
 
+const calibrating = ref(false)
+
+const calibrate = async (): Promise<void> => {
+  calibrating.value = true
+  try {
+    await api.overlayCalibrateEyes()
+    toast.add({ title: 'Eye tracking calibrated', color: 'success' })
+  } catch (error) {
+    toast.add({ title: 'Could not calibrate eye tracking', description: String(error), color: 'error' })
+  } finally {
+    calibrating.value = false
+  }
+}
+
 const sendTest = (): void => {
   api.overlayTestToast().catch((error) => toast.add({ title: 'Could not send a test toast', description: String(error), color: 'error' }))
 }
@@ -404,6 +418,44 @@ const sendTest = (): void => {
               description="The panel shows the same things."
               @update:model-value="change((s) => (s.hud.hideWithPanel = !!$event))"
             />
+            <USwitch
+              :model-value="settings.hud.gaze"
+              label="Brighten when you look at it"
+              description="The HUD stays faint until you look at a part of it. Questions and warnings always stay bright. Needs a headset with eye tracking, shared with other apps on this PC in SteamVR's settings. Without it, the HUD looks the same as usual."
+              @update:model-value="change((s) => (s.hud.gaze = !!$event))"
+            />
+            <template v-if="settings.hud.gaze">
+              <UFormField :label="`Opacity when you look away · ${Math.round(settings.hud.awayOpacity * 100)} %`">
+                <USlider
+                  :model-value="Math.round(settings.hud.awayOpacity * 100)"
+                  :min="5"
+                  :max="100"
+                  :step="5"
+                  size="lg"
+                  aria-label="Opacity when you look away"
+                  @update:model-value="change((s) => (s.hud.awayOpacity = slider($event, 25) / 100))"
+                />
+              </UFormField>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0 flex-1 basis-56">
+                  <p class="text-sm text-highlighted">
+                    {{ settings.hud.gazeFix ? 'Calibrated' : 'Not calibrated yet' }}
+                  </p>
+                  <p class="text-sm text-muted">
+                    Put your headset on: after 5 seconds, rings show one by one. Look at the dot in each, moving only your eyes. It takes about 20 seconds.
+                  </p>
+                </div>
+                <UButton
+                  icon="i-lucide-eye"
+                  color="neutral"
+                  variant="subtle"
+                  :loading="calibrating"
+                  @click="calibrate"
+                >
+                  {{ calibrating ? 'Look at the rings' : 'Calibrate' }}
+                </UButton>
+              </div>
+            </template>
           </div>
         </FormSection>
       </template>

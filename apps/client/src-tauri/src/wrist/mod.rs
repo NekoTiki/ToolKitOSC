@@ -8,6 +8,7 @@
 //! while it points at the panel. A grip on it takes it off the wrist: it floats where it's let go,
 //! and either hand can use it, until it's let go near the wrist or sent back from its Overlay page.
 //! Every press goes to the app, which acts on it the way its own window would.
+mod gaze;
 mod geometry;
 mod input;
 mod link;
@@ -25,7 +26,8 @@ use std::time::{Duration, Instant};
 
 use egui::{Pos2, Rect};
 
-use crate::overlay::model::{Follow, Hand, HudSettings, Spot, PANEL_WIDTH_CM};
+use crate::overlay::model::{Follow, Hand, HudCard, HudSettings, Spot, PANEL_WIDTH_CM};
+use gaze::{Calibration, Gaze, Look, Step};
 use geometry::{look_angle, multiply, position, ray_hit, wrist_offset};
 use openvr::{Actions, Matrix34, OpenVr, TrackedDevicePose, HMD, INVALID_DEVICE, ROLE_LEFT, ROLE_RIGHT};
 use ui::View;
@@ -72,6 +74,8 @@ const SWAP_AFTER: Duration = Duration::from_millis(50);
 const BACK_ALPHA: f32 = 0.01;
 /// The HUD's width at size 1, per meter away: it keeps its size in your view at any distance.
 const HUD_WIDTH: f32 = 0.4;
+const NO_EYES_AFTER: Duration = Duration::from_secs(2);
+const RING_WIDTH: f32 = 0.05;
 /// Lazy follow: within this many degrees of its place in your view, the HUD stays still, so the
 /// headset's small shakes don't move it. Past it, it glides back, slowly at first and at full speed
 /// once it's `LAZY_RAMP_DEG` further off.
@@ -91,7 +95,7 @@ fn lazy_rate(off: f32, catch_up: f32) -> f32 {
 pub fn main(port: u16, token: String) -> Result<(), String> {
     let vr = OpenVr::init()?;
     let link = link::connect(port, token)?;
-    let actions = vr.actions(&input::write_manifest()?)?;
+    let actions = vr.actions(&input::write_manifest(vr.eye_tracked_headset().as_deref())?)?;
     let panels = [
         vr.create_overlay("io.github.nekotiki.toolkitosc.wrist", "ToolKitOSC")?,
         vr.create_overlay("io.github.nekotiki.toolkitosc.wrist.back", "ToolKitOSC")?
@@ -115,6 +119,9 @@ pub fn main(port: u16, token: String) -> Result<(), String> {
     vr.set_raw(cursor.dot, &mut circle(64, 0.0, 1.0), 64, 64)?;
     vr.set_raw(cursor.ring, &mut circle(64, RING_INNER, 0.3), 64, 64)?;
     vr.set_raw(cursor.beam, &mut beam(64, 64), 64, 64)?;
+    let ring = vr.create_overlay("io.github.nekotiki.toolkitosc.hud.ring", "ToolKitOSC eye calibration")?;
+    vr.set_sort_order(ring, 5);
+    vr.set_raw(ring, &mut target_ring(128), 128, 128)?;
     tracing::info!("Panel: on the wrist");
     let (to_render, render_rx) = std::sync::mpsc::channel();
     let pressed = link.actions.clone();
@@ -133,9 +140,9 @@ pub fn main(port: u16, token: String) -> Result<(), String> {
             scope.spawn(move || render(ui::Hud::new(spot), vr, overlays, front, hud_rx, pressed, buzz, place));
             views.push(HudView::new(spot, overlays, front, to_hud));
         }
-        run(&vr, &link, &actions, &mut panel, cursor, to_render, &mut views, &buzz, &place)
+        run(&vr, &link, &actions, &mut panel, cursor, ring, to_render, &mut views, &buzz, &place)
     });
-    [cursor.dot, cursor.ring, cursor.beam].into_iter().for_each(|overlay| vr.destroy_overlay(overlay));
+    [cursor.dot, cursor.ring, cursor.beam, ring].into_iter().for_each(|overlay| vr.destroy_overlay(overlay));
     panels.iter().chain(huds.iter().flatten()).for_each(|&overlay| vr.destroy_overlay(overlay));
     result
 }
@@ -158,6 +165,19 @@ fn circle(size: usize, inner: f32, inside: f32) -> Vec<u8> {
             let cover = ((0.94 - d) / px).clamp(0.0, 1.0) * (inside + (1.0 - inside) * border);
             rgba[(y * size + x) * 4..][..4].copy_from_slice(&[255, 255, 255, (cover * 255.0) as u8]);
         }
+    }
+    rgba
+}
+
+fn target_ring(size: usize) -> Vec<u8> {
+    let mut rgba = vec![0u8; size * size * 4];
+    let center = size as f32 / 2.0;
+    for (i, pixel) in rgba.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i % size) as f32 + 0.5 - center, (i / size) as f32 + 0.5 - center);
+        let d = x.hypot(y);
+        let ring = (center * 0.94 - d).min(d - center * 0.76);
+        let cover = ring.max(center * 0.16 - d).clamp(0.0, 1.0);
+        pixel.copy_from_slice(&[34, 211, 238, (cover * 255.0) as u8]);
     }
     rgba
 }
@@ -236,16 +256,56 @@ struct HudView<'a> {
     /// Lazy: where it is in the world now.
     placed: Option<Matrix34>,
     /// Glued: what it was attached to the headset with.
-    glued: Option<Matrix34>
+    glued: Option<Matrix34>,
+    look: Look
 }
 
 impl<'a> HudView<'a> {
     fn new(spot: Spot, overlays: [u64; 2], front: &'a AtomicUsize, to_render: std::sync::mpsc::Sender<ToRender>) -> Self {
-        Self { spot, pair: Pair::new(overlays, front), to_render, width: 0.0, placed: None, glued: None }
+        Self { spot, pair: Pair::new(overlays, front), to_render, width: 0.0, placed: None, glued: None, look: Look::default() }
     }
 }
 
-fn update_huds(vr: &OpenVr, huds: &mut [HudView], settings: &HudSettings, hmd: Option<&TrackedDevicePose>, panel_shown: bool, dt: f32) {
+struct HudLayout {
+    width: f32,
+    distance: f32,
+    inset: f32,
+    half_size: [f32; 2]
+}
+
+impl HudLayout {
+    fn new(settings: &HudSettings) -> Self {
+        let size = settings.size.clamp(0.5, 2.0);
+        let distance = settings.distance.clamp(0.5, 3.0);
+        let half = |ratio: f32| (HUD_WIDTH * size / 2.0 * ratio).atan().to_degrees();
+        Self { width: HUD_WIDTH * distance * size, distance, inset: settings.inset_deg.clamp(0.0, 25.0), half_size: [half(1.0), half(ui::HUD_SIZE.y / ui::HUD_SIZE.x)] }
+    }
+
+    fn offset(&self, spot: Spot) -> Matrix34 {
+        geometry::hud_offset(spot, self.inset, self.distance, self.half_size[0], self.half_size[1])
+    }
+
+    fn rings(&self) -> Vec<geometry::Vec3> {
+        let ahead = [0.0, 0.0, -self.distance];
+        std::iter::once(ahead).chain(Spot::ALL.map(|spot| position(&self.offset(spot)))).chain([ahead]).collect()
+    }
+}
+
+enum Eyes {
+    Unused,
+    On(Option<Gaze>)
+}
+
+fn needs_you(state: &protocol::State, now: u64) -> Vec<Spot> {
+    let hud = &state.hud;
+    let asks = state.voice.answer.as_ref().is_some_and(|answer| answer.waits_for_yes(now));
+    let failing = state.addons.iter().any(|addon| matches!(addon.state, crate::addons::State::Warn | crate::addons::State::Error));
+    let cards = [(HudCard::VoiceCommands, asks), (HudCard::ControlledBy, !state.asking.is_empty()), (HudCard::Warnings, failing)];
+    cards.into_iter().filter(|(card, wanted)| *wanted && hud.is_on(*card)).map(|(card, _)| hud.spot_of(card)).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_huds(vr: &OpenVr, huds: &mut [HudView], settings: &HudSettings, hmd: Option<&TrackedDevicePose>, panel_shown: bool, eyes: &Eyes, bright: &[Spot], dt: f32) {
     let hmd = hmd.filter(|_| settings.enabled && !(settings.hide_with_panel && panel_shown) && !vr.dashboard_open());
     for hud in huds.iter_mut() {
         let shown = hmd.is_some() && settings.uses(hud.spot);
@@ -259,12 +319,9 @@ fn update_huds(vr: &OpenVr, huds: &mut [HudView], settings: &HudSettings, hmd: O
         }
     }
     let Some(hmd) = hmd else { return };
-    let size = settings.size.clamp(0.5, 2.0);
-    let distance = settings.distance.clamp(0.5, 3.0);
-    let width = HUD_WIDTH * distance * size;
-    let half_width = (HUD_WIDTH * size / 2.0).atan().to_degrees();
-    let half_height = (HUD_WIDTH * size / 2.0 * ui::HUD_SIZE.y / ui::HUD_SIZE.x).atan().to_degrees();
-    let offset = |spot: Spot| geometry::hud_offset(spot, settings.inset_deg.clamp(0.0, 25.0), distance, half_width, half_height);
+    let layout = HudLayout::new(settings);
+    let HudLayout { width, distance, half_size, .. } = layout;
+    let offset = |spot: Spot| layout.offset(spot);
     let head = &hmd.device_to_absolute;
     let eye = position(head);
     let target = |spot: Spot| position(&multiply(head, &offset(spot)));
@@ -281,7 +338,6 @@ fn update_huds(vr: &OpenVr, huds: &mut [HudView], settings: &HudSettings, hmd: O
             hud.pair.each(|overlay| vr.set_width(overlay, width));
             hud.width = width;
         }
-        hud.pair.set_alpha(vr, settings.opacity.clamp(0.3, 1.0));
         match settings.follow {
             Follow::Glued => {
                 let offset = offset(hud.spot);
@@ -303,6 +359,16 @@ fn update_huds(vr: &OpenVr, huds: &mut [HudView], settings: &HudSettings, hmd: O
                 }
             }
         }
+        let looked_at = match eyes {
+            Eyes::Unused => true,
+            Eyes::On(gaze) => {
+                let at = hud.placed.as_ref().map_or_else(|| position(&offset(hud.spot)), |placed| geometry::into(head, position(placed)));
+                bright.contains(&hud.spot) || gaze.as_ref().is_some_and(|gaze| gaze.on(at, half_size, settings.gaze_fix.unwrap_or_default()))
+            }
+        };
+        let opacity = settings.opacity.clamp(0.3, 1.0);
+        let away = settings.away_opacity.clamp(0.05, opacity);
+        hud.pair.set_alpha(vr, away + (opacity - away) * hud.look.step(looked_at, dt));
     }
 }
 
@@ -327,6 +393,10 @@ impl FrameTimes {
             tracing::info!("Panel: {} frames drawn, {:.1} ms on average, {:.1} ms at most", times.count, ms(times.total / times.count), ms(times.longest));
         }
     }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_millis() as u64)
 }
 
 fn let_go() -> Vec<egui::Event> {
@@ -474,9 +544,13 @@ fn render<V: View>(mut panel: V, vr: &OpenVr, panels: [u64; 2], front: &AtomicUs
 /// Tracks the hands every tick: shows and hides the panel, moves the cursor, and turns pokes and
 /// trigger pulls into presses for `render`.
 #[allow(clippy::too_many_arguments)]
-fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: Cursor, to_render: std::sync::mpsc::Sender<ToRender>, huds: &mut [HudView], buzz: &AtomicBool, place: &Mutex<Option<ui::Place>>) -> Result<(), String> {
+fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, cursor: Cursor, ring: u64, to_render: std::sync::mpsc::Sender<ToRender>, huds: &mut [HudView], buzz: &AtomicBool, place: &Mutex<Option<ui::Place>>) -> Result<(), String> {
     let mut settings = crate::overlay::model::PanelSettings::default();
     let mut hud_settings = HudSettings::default();
+    let mut latest = protocol::State::default();
+    let mut calibrations: Option<u32> = None;
+    let mut calibration: Option<Calibration> = None;
+    let mut eyes_seen: Option<Instant> = None;
     let mut hud_tick = Instant::now();
     let mut attached: Option<(u32, Matrix34)> = None;
     let mut width_set = 0.0f32;
@@ -535,6 +609,10 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                     for hud in huds.iter().filter(|hud| hud_settings.uses(hud.spot)) {
                         let _ = hud.to_render.send(ToRender::State(Box::new(state.clone())));
                     }
+                    if calibrations.replace(state.calibrations).is_some_and(|before| before != state.calibrations) {
+                        calibration = Some(Calibration::new(HudLayout::new(&hud_settings).rings()));
+                    }
+                    latest = state.clone();
                     let _ = to_render.send(ToRender::State(Box::new(state)));
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -553,7 +631,34 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         let poses = vr.poses();
         let pose = |index: u32| poses.get(index as usize).filter(|pose| index != INVALID_DEVICE && pose.valid);
         let hud_dt = std::mem::replace(&mut hud_tick, Instant::now()).elapsed().as_secs_f32();
-        update_huds(vr, huds, &hud_settings, pose(HMD), panel.visible, hud_dt);
+        let uses_eyes = (hud_settings.enabled && hud_settings.gaze) || calibration.is_some();
+        if settings.enabled || uses_eyes {
+            vr.update_actions(actions);
+        }
+        let gaze = pose(HMD).filter(|_| uses_eyes).and_then(|hmd| vr.gaze(actions, &hmd.device_to_absolute));
+        if gaze.is_some() {
+            eyes_seen = Some(Instant::now());
+        }
+        if let Some(running) = &mut calibration {
+            match running.step(gaze.as_ref(), hud_dt.min(0.1)) {
+                Step::Wait => {}
+                Step::Ring(at) => {
+                    vr.set_width(ring, RING_WIDTH * -at[2].min(-0.5));
+                    vr.attach(ring, HMD, &geometry::facing(at, [0.0; 3], [0.0, 1.0, 0.0]));
+                    vr.set_visible(ring, true);
+                }
+                Step::Done { fix, seen } => {
+                    tracing::info!("Panel: eyes calibrated: {fix:?}, eye tracking {seen}");
+                    vr.set_visible(ring, false);
+                    calibration = None;
+                    let _ = link.actions.send(protocol::ToApp::Calibrated { fix, seen });
+                }
+            }
+        }
+        let working = eyes_seen.is_some_and(|at| at.elapsed() < NO_EYES_AFTER);
+        let eyes = if hud_settings.gaze && working { Eyes::On(gaze) } else { Eyes::Unused };
+        let bright = needs_you(&latest, now_ms());
+        update_huds(vr, huds, &hud_settings, pose(HMD).filter(|_| calibration.is_none()), panel.visible, &eyes, &bright, hud_dt.min(0.1));
         if !settings.enabled {
             panel.set_visible(vr, false);
             continue;
@@ -577,7 +682,6 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         let dt = now.duration_since(last_tick).as_secs_f32().min(0.1);
         last_tick = now;
 
-        vr.update_actions(actions);
         match place.lock().ok().and_then(|mut place| place.take()) {
             Some(ui::Place::Wrist) => {
                 floating = None;
@@ -850,6 +954,22 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_question_or_a_warning_stays_bright_where_its_card_is() {
+        use crate::voice_commands::Outcome;
+        let mut state = protocol::State::default();
+        state.hud.put(HudCard::VoiceCommands, Spot::BottomCenter);
+        state.hud.put(HudCard::Warnings, Spot::TopRight);
+        assert!(needs_you(&state, 1_000).is_empty());
+        state.voice.answer = Some(protocol::VoiceAnswer { at: 1_000, outcome: Outcome::Asking, text: String::new(), detail: String::new() });
+        assert_eq!(needs_you(&state, 1_500), [Spot::BottomCenter]);
+        assert!(needs_you(&state, 60_000).is_empty());
+        state.addons = vec![protocol::AddonRow { name: "OpenShock".into(), state: crate::addons::State::Error, status: String::new(), level: None, launch: false }];
+        assert_eq!(needs_you(&state, 60_000), [Spot::TopRight]);
+        state.hud.warnings = false;
+        assert!(needs_you(&state, 60_000).is_empty());
+    }
 
     #[test]
     fn lazy_follow_ignores_shakes_and_speeds_up_smoothly() {

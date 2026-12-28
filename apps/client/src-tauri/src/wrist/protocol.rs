@@ -213,7 +213,9 @@ pub struct State {
     #[serde(default)]
     pub avatars: Option<Avatars>,
     #[serde(default)]
-    pub voice: Voice
+    pub voice: Voice,
+    #[serde(default)]
+    pub calibrations: u32
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -391,6 +393,7 @@ pub enum ToApp {
     TestToast,
     #[serde(rename_all = "camelCase")]
     Placed { at: Option<[[f32; 4]; 3]>, wrist_at: Option<[[f32; 4]; 3]> },
+    Calibrated { fix: Option<[f32; 2]>, seen: bool },
     /// Starts Intiface Central.
     LaunchIntiface,
     #[serde(rename_all = "camelCase")]

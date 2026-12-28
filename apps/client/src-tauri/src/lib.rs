@@ -306,6 +306,7 @@ pub fn run() {
             overlay::commands::overlay_pinned,
             overlay::commands::overlay_set_pinned,
             overlay::commands::overlay_status,
+            overlay::commands::overlay_calibrate_eyes,
             overlay::commands::overlay_set_windows,
             // AI assistants
             mcp::commands::mcp_settings,

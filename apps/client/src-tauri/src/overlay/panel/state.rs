@@ -40,6 +40,7 @@ pub fn build(app: &AppHandle) -> State {
         asking: crate::server::waiting(app),
         avatars: crate::wardrobe::panel::view(app),
         voice: crate::voice_commands::hud(app),
+        calibrations: panel.calibrations,
         hud: settings.hud,
         notify: settings.notify
     }
