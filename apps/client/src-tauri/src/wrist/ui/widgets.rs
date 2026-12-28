@@ -11,8 +11,8 @@ use egui::epaint::{tessellator::path, Mesh, RectShape, Vertex, WHITE_UV};
 use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, UiBuilder, Vec2};
 
 use super::theme::*;
-use super::Cx;
-use crate::wrist::protocol::{Battery, BatteryKind, Entry};
+use super::{pictures, Cx};
+use crate::wrist::protocol::{Battery, BatteryKind, Entry, ToyRow};
 
 /// Pressed this frame on `rect`: a poke going in or a trigger pull. Only for Stop: everything else
 /// acts when it's let go (`Cx::clicked`).
@@ -445,6 +445,27 @@ pub fn scroll_row(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, chips: &[(&str,
     picked
 }
 
+pub fn battery_row(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, area: Rect, batteries: &[(&Battery, f64)]) {
+    let content = battery_row_width(batteries.len());
+    drag_scroll(ui, cx, scroll, area, (content - area.width()).max(0.0), |pos| pos.x);
+    let mut row = ui.new_child(UiBuilder::new().max_rect(area));
+    row.set_clip_rect(area.intersect(ui.clip_rect()));
+    for (i, (battery, level)) in batteries.iter().enumerate() {
+        let left = area.left() - scroll.offset + i as f32 * (BATTERY_WIDTH + GAP);
+        let rect = Rect::from_min_size(Pos2::new(left, area.top()), Vec2::new(BATTERY_WIDTH, area.height()));
+        battery_icon(&row, rect.center() - Vec2::new(0.0, 7.0), battery, 28.0, cx.theme.fg);
+        let level_bar = Rect::from_center_size(rect.center_bottom() - Vec2::new(0.0, 6.0), Vec2::new(BATTERY_WIDTH, 5.0));
+        bar(&row, cx, level_bar, *level, battery_color(cx.theme, *level));
+        cx.mark(&format!("{} battery", battery.name), rect);
+    }
+}
+
+const BATTERY_WIDTH: f32 = 36.0;
+
+pub fn battery_row_width(count: usize) -> f32 {
+    (count as f32 * (BATTERY_WIDTH + GAP) - GAP).max(0.0)
+}
+
 /// One row per item, as tall as `height` says, in the rest of the page, dragged up and down to
 /// scroll, with a thin bar on the right while it doesn't all fit.
 pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T], height: impl Fn(&T) -> f32, empty_label: &str, mut each: impl FnMut(&mut Ui, &mut Cx, &T)) {
@@ -489,17 +510,39 @@ pub fn ring(ui: &mut Ui, cx: &mut Cx, level: f64, color: Color32) {
     text(ui, rect.center(), Align2::CENTER_CENTER, &format!("{}", (level * 100.0).round()), 10.0, cx.theme.fg, rect.width());
 }
 
-pub const LOW_BATTERY: f64 = 0.25;
-
-pub fn battery_color(theme: &Theme, battery: &Battery) -> Color32 {
-    if battery.level < LOW_BATTERY { theme.hot } else { theme.ok }
+pub fn toy_rings(ui: &mut Ui, cx: &Cx, toy: &ToyRow) {
+    let theme = cx.theme;
+    let rect = take(ui, 38.0, 38.0);
+    arc(ui, cx, rect.center(), 17.0, 3.0, toy.level, if toy.touched { theme.hot } else { theme.secondary });
+    if let Some(battery) = toy.battery {
+        arc(ui, cx, rect.center(), 12.0, 2.5, battery, if battery < LOW_BATTERY { theme.hot } else { theme.ok });
+    }
+    bold(ui, rect.center(), Align2::CENTER_CENTER, &format!("{}", (toy.level * 100.0).round()), 9.5, theme.fg, rect.width());
 }
 
-pub fn battery_icon(kind: BatteryKind) -> &'static str {
-    match kind {
-        BatteryKind::Toy => icon::TOY,
-        BatteryKind::Controller => icon::CONTROLLER,
-        BatteryKind::Tracker => icon::TRACKER
+pub const LOW_BATTERY: f64 = 0.25;
+
+pub fn battery_color(theme: &Theme, level: f64) -> Color32 {
+    if level < LOW_BATTERY { theme.hot } else { theme.ok }
+}
+
+pub fn battery_icon(ui: &Ui, center: Pos2, battery: &Battery, size: f32, color: Color32) {
+    if battery.icon.as_ref().is_some_and(|path| pictures::file(ui, center, size, path)) {
+        return;
+    }
+    match battery.kind {
+        BatteryKind::Headset => {
+            pictures::headset(ui, center, size, color);
+        }
+        BatteryKind::Toy => toy_icon(ui, center, &battery.name, size, color),
+        BatteryKind::Controller => icon(ui, center, icon::CONTROLLER, size * 0.8, color),
+        BatteryKind::Tracker => icon(ui, center, icon::TRACKER, size * 0.8, color)
+    }
+}
+
+pub fn toy_icon(ui: &Ui, center: Pos2, name: &str, size: f32, color: Color32) {
+    if !pictures::toy(ui, center, size, color, name) {
+        icon(ui, center, icon::TOY, size * 0.8, color);
     }
 }
 

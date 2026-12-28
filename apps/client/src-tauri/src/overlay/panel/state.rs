@@ -113,5 +113,5 @@ fn toys(app: &AppHandle) -> Vec<ToyRow> {
 }
 
 fn toy_batteries(app: &AppHandle) -> Vec<Battery> {
-    crate::intiface::devices(app).into_iter().filter_map(|toy| Some(Battery { level: toy.battery?, name: toy.name, kind: BatteryKind::Toy, charging: false })).collect()
+    crate::intiface::devices(app).into_iter().filter_map(|toy| Some(Battery { level: Some(toy.battery?), name: toy.name, kind: BatteryKind::Toy, charging: false, icon: None })).collect()
 }

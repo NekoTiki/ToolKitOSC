@@ -4,6 +4,7 @@
 //! with egui's layout; colors and sizes come from `theme`.
 mod hud;
 mod pages;
+mod pictures;
 pub mod theme;
 mod widgets;
 
@@ -246,12 +247,13 @@ pub struct Panel {
     page: usize,
     touch: Touch,
     floating: bool,
-    place: Option<Place>
+    place: Option<Place>,
+    battery_scroll: widgets::Scroll
 }
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default(), floating: false, place: None }
+        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default(), floating: false, place: None, battery_scroll: Default::default() }
     }
 }
 
@@ -268,7 +270,7 @@ impl Panel {
 
     fn merge_batteries(&mut self) {
         let mut all: Vec<Battery> = self.toy_batteries.iter().chain(&self.vr_batteries).cloned().collect();
-        all.sort_by(|a, b| a.level.total_cmp(&b.level).then_with(|| a.name.cmp(&b.name)));
+        all.sort_by(|a, b| a.level.unwrap_or(f64::MAX).total_cmp(&b.level.unwrap_or(f64::MAX)).then_with(|| a.name.cmp(&b.name)));
         self.state.batteries = all;
     }
 
@@ -277,7 +279,7 @@ impl Panel {
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
         #[cfg(test)]
         self.touch.rects.clear();
-        let Self { state, theme, pages, page, touch, floating, place, .. } = self;
+        let Self { state, theme, pages, page, touch, floating, place, battery_scroll, .. } = self;
         if !pages[*page].shown(state) {
             pages[*page].leave();
             *page = 0;
@@ -319,7 +321,7 @@ impl Panel {
                 pages[*page].leave();
                 *page = picked;
             }
-            strip(ui, &mut cx, strip_card, state);
+            strip(ui, &mut cx, strip_card, state, battery_scroll);
             let main = card.shrink(MARGIN);
             let mut ui = ui.new_child(UiBuilder::new().max_rect(main).layout(Layout::top_down(Align::Min)));
             // A little past the page, so the outlines on its edges aren't cut in half.
@@ -404,9 +406,15 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
 const TAB_WIDTH: f32 = 72.0;
 const TAB_GAP: f32 = 6.0;
 const STOP_GAP: f32 = 14.0;
-const STRIP_BATTERIES: usize = 4;
+const STRIP_BATTERIES_WIDTH: f32 = 282.0;
 
-fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
+fn strip_batteries(batteries: &[Battery]) -> Vec<(&Battery, f64)> {
+    let mut shown: Vec<_> = batteries.iter().filter_map(|battery| Some((battery, battery.level?))).collect();
+    shown.sort_by_key(|(battery, _)| (battery.kind as u8, &battery.name));
+    shown
+}
+
+fn strip(ui: &mut egui::Ui, cx: &mut Cx, card: Rect, state: &State, scroll: &mut widgets::Scroll) {
     let theme = cx.theme;
     let inner = card.shrink(8.0);
     let (label, color) = if state.paused { ("Stopped", theme.stop) } else { ("Sharing", theme.ok) };
@@ -417,14 +425,11 @@ fn strip(ui: &egui::Ui, cx: &mut Cx, card: Rect, state: &State) {
     ui.painter().circle_filled(pill.left_center() + Vec2::new(20.0, 0.0), 4.5, color);
     widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
     widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
-    let mut right = inner.right() - 4.0;
-    for battery in state.batteries.iter().take(STRIP_BATTERIES).rev() {
-        let center = Pos2::new(right - 18.0, inner.center().y);
-        widgets::arc(ui, cx, center, 16.0, 3.0, battery.level, widgets::battery_color(theme, battery));
-        widgets::icon(ui, center, widgets::battery_icon(battery.kind), 15.0, theme.fg);
-        right -= 42.0;
-    }
-    let last = inner.with_min_x(pill.right() + 14.0).with_max_x(right - 4.0);
+    let batteries = strip_batteries(&state.batteries);
+    let right = inner.right() - 10.0;
+    let left = right - widgets::battery_row_width(batteries.len()).min(STRIP_BATTERIES_WIDTH);
+    widgets::battery_row(ui, cx, scroll, inner.with_min_x(left).with_max_x(right), &batteries);
+    let last = inner.with_min_x(pill.right() + 14.0).with_max_x(left - 14.0);
     if let Some(entry) = state.activity.first() {
         let ago = widgets::text(ui, last.right_center(), Align2::RIGHT_CENTER, &widgets::ago(entry.at), theme::SMALL, theme.muted, 60.0);
         widgets::text(ui, last.left_center(), Align2::LEFT_CENTER, &widgets::entry_text(entry), 13.5, theme.muted, ago.left() - last.left() - 10.0);
@@ -1082,7 +1087,7 @@ mod tests {
     #[test]
     fn batteries_come_from_both_sides_lowest_first() {
         use crate::wrist::protocol::BatteryKind;
-        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level, charging: false };
+        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level: Some(level), charging: false, icon: None };
         let mut panel = Panel::default();
         panel.set_batteries(vec![battery("Waist", BatteryKind::Tracker, 0.5), battery("Left foot", BatteryKind::Tracker, 0.1)]);
         panel.set_state(State { batteries: vec![battery("Lush", BatteryKind::Toy, 0.3)], ..Default::default() });
@@ -1092,6 +1097,54 @@ mod tests {
         assert_eq!(names(&panel), ["Left foot", "Waist"]);
         panel.set_batteries(Vec::new());
         assert!(names(&panel).is_empty());
+    }
+
+    fn battery(name: &str, kind: crate::wrist::protocol::BatteryKind, level: f64) -> Battery {
+        Battery { name: name.into(), kind, level: Some(level), charging: false, icon: None }
+    }
+
+    #[test]
+    fn the_strip_shows_every_known_battery_in_a_set_order() {
+        use crate::wrist::protocol::BatteryKind::*;
+        let all = [battery("Lush", Toy, 0.3), battery("Waist", Tracker, 0.5), battery("Right", Controller, 0.1), battery("Left", Controller, 0.9), battery("Headset", Headset, 0.6), Battery { level: None, ..battery("Foot", Tracker, 0.0) }];
+        let names: Vec<_> = strip_batteries(&all).iter().map(|(b, _)| b.name.as_str()).collect();
+        assert_eq!(names, ["Headset", "Left", "Right", "Waist", "Lush"]);
+    }
+
+    #[test]
+    fn many_batteries_scroll_sideways() {
+        let ctx = context();
+        let mut panel = on_page("Devices");
+        panel.set_batteries((0..9).map(|i| battery(&format!("t{i}"), crate::wrist::protocol::BatteryKind::Tracker, 0.5)).collect());
+        let edge = PANE.x - 18.0;
+        let first = find(&ctx, &mut panel, "t0 battery");
+        assert_eq!(first.left(), edge - STRIP_BATTERIES_WIDTH);
+        assert!(find(&ctx, &mut panel, "t8 battery").left() > edge, "starts out of sight");
+        let start = Pos2::new(edge - 10.0, first.center().y);
+        press_down(&ctx, &mut panel, start);
+        for step in 1..=10 {
+            frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start - Vec2::new(step as f32 * 20.0, 0.0))]);
+        }
+        assert!(frame(&ctx, &mut panel, vec![button(start - Vec2::new(200.0, 0.0), false)]).is_empty());
+        assert!((find(&ctx, &mut panel, "t8 battery").right() - edge).abs() < 0.1, "scrolled to the end");
+        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, 400.0), modifiers: Default::default() };
+        frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start), wheel]);
+        assert_eq!(find(&ctx, &mut panel, "t0 battery").left(), first.left(), "the stick goes back");
+    }
+
+    #[test]
+    fn devices_list_the_headset_first_and_each_toy_once() {
+        use crate::wrist::protocol::{BatteryKind, ToyRow};
+        let battery = |name: &str, kind, level| Battery { name: name.into(), kind, level: Some(level), charging: false, icon: None };
+        let ctx = context();
+        let mut panel = on_page("Devices");
+        panel.set_batteries(vec![Battery { level: None, ..battery("Waist", BatteryKind::Tracker, 0.0) }, battery("Left controller", BatteryKind::Controller, 0.2), battery("Headset", BatteryKind::Headset, 0.9)]);
+        let toy = ToyRow { name: "Lovense Lush".into(), level: 0.0, touched: false, battery: Some(0.5) };
+        panel.set_state(State { batteries: vec![battery(&toy.name, BatteryKind::Toy, 0.5)], toys: vec![toy], ..Default::default() });
+        frame(&ctx, &mut panel, Vec::new());
+        let known = ["Headset", "Left controller", "Waist", "Lovense Lush"];
+        let listed: Vec<_> = panel.touch.rects.iter().map(|(name, _)| name.as_str()).filter(|name| known.contains(name)).collect();
+        assert_eq!(listed, known);
     }
 
     #[test]

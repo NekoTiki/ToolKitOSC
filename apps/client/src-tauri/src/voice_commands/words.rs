@@ -45,6 +45,19 @@ const fn word(category: Category, keys: &'static str, english: &'static str, fre
 
 use Category::{Accessory, Body, Clothing, Intimate};
 
+pub static SOUNDS_LIKE: &[(&str, &[&str])] = &[
+    ("domi", &["dough me", "dummy", "dom me"]),
+    ("diamo", &["d amo", "di ammo", "dynamo"]),
+    ("osci", &["aussie", "ah ski"]),
+    ("exomoon", &["exo moon"]),
+    ("hyphy", &["high fee", "hifi", "hi fi"]),
+    ("spinel", &["spin l", "spin all", "spinal"]),
+    ("tenera", &["ten era", "to nero", "ten er a"]),
+    ("velvo", &["val vo"]),
+    ("vulse", &["vols", "vault"]),
+    ("dolp", &["dope", "dollop"])
+];
+
 pub static WORDS: &[Word] = &[
     word(Clothing, "pants|pant|trousers|sweatpants|joggers", "pants|trousers", "pantalon"),
     word(Clothing, "jeans|jean", "jeans|pants", "jean|pantalon"),

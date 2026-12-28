@@ -20,11 +20,13 @@ pub const EVENT_QUIT: u32 = 700; // EVREventType_VREvent_Quit
 const BUZZ_SECONDS: f32 = 0.02;
 const BUZZ_HZ: f32 = 160.0;
 const BUZZ_AMPLITUDE: f32 = 0.2;
+const CLASS_HMD: i32 = 1;
 const CLASS_CONTROLLER: i32 = 2;
 const CLASS_TRACKER: i32 = 3;
 const PROP_IS_CHARGING: i32 = 1011;
 const PROP_BATTERY: i32 = 1012;
 const PROP_HAS_BATTERY: i32 = 1026;
+const PROP_ICON_READY: i32 = 5004;
 const PROP_CONTROLLER_TYPE: i32 = 7000;
 
 /// A rigid transform: rotation in the first three columns, translation in the last.
@@ -163,6 +165,12 @@ struct InputFnTable {
     trigger_haptic_vibration_action: unsafe extern "system" fn(u64, f32, f32, f32, f32, u64) -> i32
 }
 
+#[repr(C)]
+struct ResourcesFnTable {
+    _a: [*const c_void; 1],
+    get_resource_full_path: unsafe extern "system" fn(*const c_char, *const c_char, *mut c_char, u32) -> u32
+}
+
 type VrInitInternalFn = unsafe extern "system" fn(*mut i32, i32) -> isize;
 type VrShutdownInternalFn = unsafe extern "system" fn();
 type VrGetGenericInterfaceFn = unsafe extern "system" fn(*const c_char, *mut i32) -> isize;
@@ -171,7 +179,8 @@ pub struct OpenVr {
     lib: Library,
     system: &'static SystemFnTable,
     overlay: &'static OverlayFnTable,
-    input: &'static InputFnTable
+    input: &'static InputFnTable,
+    resources: Option<&'static ResourcesFnTable>
 }
 
 /// Handles from the action manifest (see `super::input`).
@@ -203,7 +212,8 @@ impl OpenVr {
             let system = interface::<SystemFnTable>(&lib, "IVRSystem_026")?;
             let overlay = interface::<OverlayFnTable>(&lib, "IVROverlay_028")?;
             let input = interface::<InputFnTable>(&lib, "IVRInput_011")?;
-            Ok(Self { lib, system, overlay, input })
+            let resources = interface::<ResourcesFnTable>(&lib, "IVRResources_001").ok();
+            Ok(Self { lib, system, overlay, input, resources })
         }
     }
 
@@ -223,26 +233,49 @@ impl OpenVr {
             .filter_map(|device| {
                 let class = unsafe { (self.system.get_tracked_device_class)(device) };
                 let kind = match class {
+                    CLASS_HMD => BatteryKind::Headset,
                     CLASS_CONTROLLER => BatteryKind::Controller,
                     CLASS_TRACKER => BatteryKind::Tracker,
                     _ => return None
                 };
-                if !unsafe { (self.system.is_tracked_device_connected)(device) } || !self.flag(device, PROP_HAS_BATTERY) {
+                if !unsafe { (self.system.is_tracked_device_connected)(device) } {
                     return None;
                 }
-                let mut error = 0;
-                let level = unsafe { (self.system.get_float_tracked_device_property)(device, PROP_BATTERY, &mut error) };
-                if error != 0 {
+                let level = self.battery(device);
+                if level.is_none() && kind == BatteryKind::Headset {
                     return None;
                 }
                 let name = match hands.iter().find(|(hand, _)| *hand == device) {
                     Some((_, name)) => (*name).to_owned(),
                     None if kind == BatteryKind::Tracker => tracker_name(&self.text(device, PROP_CONTROLLER_TYPE)),
+                    None if kind == BatteryKind::Headset => "Headset".to_owned(),
                     None => "Controller".to_owned()
                 };
-                Some(Battery { name, kind, level: f64::from(level), charging: self.flag(device, PROP_IS_CHARGING) })
+                Some(Battery { name, kind, level, charging: self.flag(device, PROP_IS_CHARGING), icon: self.icon(device) })
             })
             .collect()
+    }
+
+    fn battery(&self, device: u32) -> Option<f64> {
+        if !self.flag(device, PROP_HAS_BATTERY) {
+            return None;
+        }
+        let mut error = 0;
+        let level = unsafe { (self.system.get_float_tracked_device_property)(device, PROP_BATTERY, &mut error) };
+        (error == 0).then_some(f64::from(level))
+    }
+
+    fn icon(&self, device: u32) -> Option<String> {
+        let name = self.text(device, PROP_ICON_READY);
+        if name.is_empty() {
+            return None;
+        }
+        let name = CString::new(name).ok()?;
+        let mut buffer = [0u8; 1024];
+        unsafe { (self.resources?.get_resource_full_path)(name.as_ptr(), c"".as_ptr(), buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+        let path = std::ffi::CStr::from_bytes_until_nul(&buffer).ok()?.to_str().ok()?;
+        let sharp = path.replace(".png", "_2x.png");
+        Some(if std::path::Path::new(&sharp).is_file() { sharp } else { path.to_owned() })
     }
 
     fn flag(&self, device: u32, property: i32) -> bool {
