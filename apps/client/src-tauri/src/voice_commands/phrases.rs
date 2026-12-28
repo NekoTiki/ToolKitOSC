@@ -87,8 +87,9 @@ impl Phrases {
                 controls.push(at);
             }
         };
+        let chosen: HashSet<&String> = spoken.iter().filter(|spoken| spoken.chosen).flat_map(|spoken| &spoken.exact).collect();
         for (at, spoken) in spoken.iter().enumerate() {
-            spoken.exact.iter().for_each(|name| claim(name, at));
+            spoken.exact.iter().filter(|name| spoken.chosen || !chosen.contains(name)).for_each(|name| claim(name, at));
         }
         let exact: HashSet<&String> = spoken.iter().flat_map(|spoken| &spoken.exact).collect();
         for (at, spoken) in spoken.iter().enumerate() {
@@ -217,6 +218,14 @@ mod tests {
         assert_eq!(phrases.hear(&said("white pants off"), None).unwrap().controls, [3]);
         assert_eq!(phrases.hear(&said("hoodie off"), None).unwrap().controls, [1, 2]);
         assert_eq!(phrases.of(1), ["hoodie one"]);
+    }
+
+    #[test]
+    fn a_name_you_chose_is_taken_from_the_others() {
+        let yours = Spoken { chosen: true, ..spoken(&["boots"], &[]) };
+        let phrases = Phrases::new(&[spoken(&["boots", "shoes"], &[]), yours, spoken(&[], &["boots"])], Language::English);
+        assert_eq!(phrases.hear(&said("boots on"), None).unwrap().controls, [1]);
+        assert_eq!(phrases.of(0), ["shoes"]);
     }
 
     #[test]

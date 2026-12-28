@@ -41,6 +41,18 @@ export interface VoiceCommandsControl {
   category: VoiceCommandsCategory
   clue: 'name' | 'parameter' | 'icon' | 'group' | 'nothing'
   reversed: boolean
+  ask: 'name' | 'shared' | 'clothing' | 'reversed' | null
+  shared: string | null
+  unknown: string[]
+  choice: VoiceCommandsChoice | null
+}
+
+export interface VoiceCommandsChoice {
+  names: string[]
+  category: VoiceCommandsCategory | null
+  reversed: boolean | null
+  ignored: boolean
+  everywhere: boolean
 }
 
 export const voiceCommandsApi = {
@@ -48,6 +60,8 @@ export const voiceCommandsApi = {
   voiceCommandsSave: (settings: VoiceCommandsSettings): Promise<void> => invoke('voice_commands_save', { settings }),
   voiceCommandsState: (): Promise<VoiceCommandsState> => invoke('voice_commands_state'),
   voiceCommandsControls: (): Promise<VoiceCommandsControl[]> => invoke('voice_commands_controls'),
+  voiceCommandsCorrect: (groupId: string, controlId: string, choice: VoiceCommandsChoice): Promise<void> =>
+    invoke('voice_commands_correct', { groupId, controlId, choice }),
   voiceCommandsMicrophones: (): Promise<string[]> => invoke('voice_commands_microphones'),
   voiceCommandsTalk: (on: boolean): Promise<void> => invoke('voice_commands_talk', { on }),
   onVoiceCommandsSettings: (callback: (settings: VoiceCommandsSettings) => void): void => {

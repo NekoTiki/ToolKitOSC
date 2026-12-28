@@ -150,7 +150,8 @@ pub struct Spoken {
     pub exact: Vec<String>,
     pub general: Vec<String>,
     pub hints: Vec<String>,
-    pub target: String
+    pub target: String,
+    pub chosen: bool
 }
 
 impl Spoken {
@@ -199,6 +200,20 @@ pub fn spoken(control: &Control, guess: &Guess, language: Language, known: &dyn 
         }
     }
     spoken
+}
+
+pub fn chosen(names: &[String], control: &Control, language: Language, known: &dyn Fn(&str) -> bool) -> (Spoken, Vec<String>) {
+    let mut spoken = Spoken { target: control.parameters.join(" "), chosen: true, ..Default::default() };
+    let mut unknown = Vec::new();
+    for name in names {
+        let words = say(&tokens(name), language);
+        let missing: Vec<String> = words.iter().filter(|word| !known(word)).cloned().collect();
+        if missing.is_empty() && !words.is_empty() {
+            spoken.exact.push(words.join(" "));
+        }
+        unknown.extend(missing);
+    }
+    (spoken, unknown)
 }
 
 pub fn undresses(category: Category, on: bool) -> bool {
@@ -267,6 +282,14 @@ mod tests {
         assert_eq!(say("Kemono Pants 2", Language::English), (none.clone(), vec!["pants two".to_owned(), "trousers two".into(), "pants".into(), "trousers".into()]));
         assert_eq!(say("White Pants", Language::French), (vec!["pantalon blanc".to_owned()], vec!["pantalon".to_owned()]));
         assert_eq!(say("Kemono", Language::English), (none.clone(), none));
+    }
+
+    #[test]
+    fn a_name_you_chose_is_used_only_when_every_word_is_known() {
+        let known = |word: &str| word != "kemono";
+        let names = ["Kemono boots".to_owned(), "Winter-Boots 2".into(), " ".into()];
+        let (spoken, unknown) = chosen(&names, &Control::default(), Language::English, &known);
+        assert_eq!((spoken.exact, unknown), (vec!["winter boots two".to_owned()], vec!["kemono".to_owned()]));
     }
 
     #[test]

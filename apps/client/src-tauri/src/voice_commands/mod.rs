@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::state::AppState;
 use crate::types::{OscArg, OscCommand, OscMessage};
-use model::Settings;
+use model::{Choice, Settings};
 use words::Category;
 
 pub const ID: &str = "voicecommands";
@@ -88,7 +88,20 @@ pub struct ControlView {
     pub phrases: Vec<String>,
     pub category: Category,
     pub clue: names::Clue,
-    pub reversed: bool
+    pub reversed: bool,
+    pub ask: Option<Ask>,
+    pub shared: Option<String>,
+    pub unknown: Vec<String>,
+    pub choice: Option<Choice>
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Ask {
+    Name,
+    Shared,
+    Clothing,
+    Reversed
 }
 
 fn voice_commands(app: &AppHandle) -> &VoiceCommands {

@@ -5,13 +5,13 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::audio::{self, Microphone};
-use super::model::Settings;
-use super::names::{guess, spoken, Guess};
+use super::model::{Choice, Settings};
+use super::names::{self, guess, spoken, Clue, Guess, Spoken};
 use super::phrases::{Phrases, Token, UNKNOWN};
 use super::run::{self, Target};
 use super::vosk::{Model, Recognizer};
-use super::words::Language;
-use super::{set_listening, show, store, talking, voice_commands, ControlView, Outcome, Phase};
+use super::words::{Category, Language};
+use super::{set_listening, show, store, talking, voice_commands, Ask, ControlView, Outcome, Phase};
 
 fn note(app: &AppHandle, words: &[Token]) {
     let heard = words.iter().map(|token| if token.word == UNKNOWN { "..." } else { &token.word }).collect::<Vec<_>>().join(" ");
@@ -31,6 +31,7 @@ struct Ears {
     language: Language,
     wake_word: Option<String>,
     targets: Vec<Target>,
+    choices: Vec<Option<Choice>>,
     guesses: Vec<Guess>,
     phrases: Phrases,
     waiting: Option<Recognizer>,
@@ -60,6 +61,20 @@ fn load(app: &AppHandle, keep: &AtomicBool, language: Language) -> Result<Model,
     Model::load(&files.library, &files.model)
 }
 
+fn ask(guess: &Guess, choice: Option<&Choice>, phrases: &[&str], own: &Spoken) -> Option<Ask> {
+    if choice.is_some_and(|choice| choice.ignored) {
+        None
+    } else if phrases.is_empty() {
+        Some(if own.exact.is_empty() && own.general.is_empty() { Ask::Name } else { Ask::Shared })
+    } else if choice.is_some() {
+        None
+    } else if guess.category == Category::Clothing && guess.clue != Clue::Name {
+        Some(Ask::Clothing)
+    } else {
+        guess.reversed.then_some(Ask::Reversed)
+    }
+}
+
 fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<Ears>) -> Result<Ears, String> {
     let wake_word = settings.spoken_wake_word();
     let unknown: Vec<String> = wake_word.split(' ').filter(|word| !model.knows(word)).map(str::to_owned).collect();
@@ -67,16 +82,43 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
     show(app, |view| view.unknown_wake_words = if settings.wake { unknown } else { Vec::new() });
 
     let targets = crate::setup::with_groups(app, run::targets);
+    let avatar_id = crate::setup::avatar_id(app).unwrap_or_default();
+    let choices: Vec<Option<Choice>> = targets.iter().map(|target| settings.choice(&avatar_id, &target.control_id, &target.control.parameters).cloned()).collect();
     if let Some(before) = before {
-        if before.language == settings.language && before.wake_word == wake_word && before.targets == targets && before.held.is_some() == settings.talk {
+        if before.choices == choices && before.language == settings.language && before.wake_word == wake_word && before.targets == targets && before.held.is_some() == settings.talk {
             return Ok(before);
         }
     }
 
-    let guesses: Vec<Guess> = targets.iter().map(|target| guess(&target.control)).collect();
-    let names: Vec<_> = targets.iter().zip(&guesses).map(|(target, guess)| spoken(&target.control, guess, settings.language, &|word| model.knows(word))).collect();
+    let known = |word: &str| model.knows(word);
+    let guesses: Vec<Guess> = targets
+        .iter()
+        .zip(&choices)
+        .map(|(target, choice)| {
+            let mut guess = guess(&target.control);
+            if let Some(choice) = choice {
+                guess.category = choice.category.unwrap_or(guess.category);
+                guess.reversed = choice.reversed.unwrap_or(guess.reversed);
+            }
+            guess
+        })
+        .collect();
+    let (names, unknown): (Vec<Spoken>, Vec<Vec<String>>) = targets
+        .iter()
+        .zip(&guesses)
+        .zip(&choices)
+        .map(|((target, guess), choice)| {
+            let choice = choice.clone().unwrap_or_default();
+            if choice.ignored {
+                return (Spoken::default(), Vec::new());
+            }
+            let (own, unknown) = names::chosen(&choice.names, &target.control, settings.language, &known);
+            let own = if own.exact.is_empty() { spoken(&target.control, guess, settings.language, &known) } else { own };
+            (own, unknown)
+        })
+        .unzip();
     let phrases = Phrases::new(&names, settings.language);
-    let recognizer = |before: &str| model.recognizer(audio::RATE as f32, phrases.grammar(before, &|word| model.knows(word)));
+    let recognizer = |before: &str| model.recognizer(audio::RATE as f32, phrases.grammar(before, &known));
     let waiting = wake_word.as_deref().map(recognizer).transpose()?;
     let held = settings.talk.then(|| recognizer("")).transpose()?;
 
@@ -84,19 +126,27 @@ fn prepare(app: &AppHandle, model: &Model, settings: &Settings, before: Option<E
         .iter()
         .zip(&guesses)
         .enumerate()
-        .map(|(at, (target, guess))| ControlView {
-            group_id: target.group_id.clone(),
-            control_id: target.control_id.clone(),
-            name: target.control.name.clone(),
-            phrases: phrases.of(at).into_iter().map(str::to_owned).collect(),
-            category: guess.category,
-            clue: guess.clue,
-            reversed: guess.reversed
+        .map(|(at, (target, guess))| {
+            let own = phrases.of(at);
+            let ask = ask(guess, choices[at].as_ref(), &own, &names[at]);
+            ControlView {
+                group_id: target.group_id.clone(),
+                control_id: target.control_id.clone(),
+                name: target.control.name.clone(),
+                shared: names[at].exact.iter().chain(&names[at].general).next().filter(|_| ask == Some(Ask::Shared)).cloned(),
+                phrases: own.into_iter().map(str::to_owned).collect(),
+                category: guess.category,
+                clue: guess.clue,
+                reversed: guess.reversed,
+                ask,
+                unknown: unknown[at].clone(),
+                choice: choices[at].clone()
+            }
         })
         .collect();
     let _ = app.emit("voice-commands-controls", &controls);
     *voice_commands(app).controls.lock().unwrap() = controls;
-    Ok(Ears { language: settings.language, wake_word, targets, guesses, phrases, waiting, held })
+    Ok(Ears { language: settings.language, wake_word, targets, choices, guesses, phrases, waiting, held })
 }
 
 pub fn run(app: &AppHandle, keep: &AtomicBool) {
@@ -229,4 +279,34 @@ fn listen(app: &AppHandle, keep: &AtomicBool, model: &Model, language: Language)
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::names::Control;
+    use super::*;
+
+    fn asked(name: &str, group: &str, choice: Option<&Choice>, phrases: &[&str]) -> Option<Ask> {
+        let control = Control { name: name.into(), group: group.into(), toggle: true, ..Default::default() };
+        let guess = guess(&control);
+        ask(&guess, choice, phrases, &spoken(&control, &guess, Language::English, &|word| word != "sfx"))
+    }
+
+    #[test]
+    fn only_unsure_names_are_asked_about() {
+        assert_eq!(asked("Choker", "Clothing", None, &["choker"]), None);
+        assert_eq!(asked("Scanner", "Effects", None, &["scanner"]), None);
+        assert_eq!(asked("Braces", "Clothing", None, &["braces"]), Some(Ask::Clothing));
+        assert_eq!(asked("Tail Off", "Body", None, &["tail"]), Some(Ask::Reversed));
+        assert_eq!(asked("SFX", "Effects", None, &[]), Some(Ask::Name));
+        assert_eq!(asked("Hair Brush", "Hair", None, &[]), Some(Ask::Shared));
+    }
+
+    #[test]
+    fn an_answer_ends_the_question_unless_it_still_cant_be_said() {
+        let yes = Choice { category: Some(Category::Clothing), ..Default::default() };
+        assert_eq!(asked("Braces", "Clothing", Some(&yes), &["braces"]), None);
+        assert_eq!(asked("SFX", "Effects", Some(&yes), &[]), Some(Ask::Name));
+        assert_eq!(asked("SFX", "Effects", Some(&Choice { ignored: true, ..Default::default() }), &[]), None);
+    }
 }

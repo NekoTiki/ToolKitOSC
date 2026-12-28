@@ -268,6 +268,7 @@ pub fn run() {
             voice_commands::commands::voice_commands_save,
             voice_commands::commands::voice_commands_state,
             voice_commands::commands::voice_commands_controls,
+            voice_commands::commands::voice_commands_correct,
             voice_commands::commands::voice_commands_microphones,
             voice_commands::commands::voice_commands_talk,
             voicefx::commands::voicefx_settings,

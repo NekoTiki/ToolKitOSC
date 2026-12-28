@@ -3,13 +3,15 @@ import ControlSettings from '@renderer/components/controls/ControlSettings.vue'
 import SidePanel from '@renderer/components/controls/SidePanel.vue'
 import DraftNotice from '@renderer/components/DraftNotice.vue'
 import IconSelectMenu from '@renderer/components/IconSelectMenu.vue'
+import VoiceNameFields from '@renderer/components/VoiceNameFields.vue'
 import { useControlEditor } from '@renderer/composables/useControlEditor'
 import { useControls } from '@renderer/composables/useControls'
+import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import { aiMarkOf, keptControl } from '@renderer/utils/aiMark'
 import type { ControlType } from '@toolkitosc/shared-ui'
 import { isOpenShockType } from '@toolkitosc/shared-ui'
 import _ from 'lodash'
-import { computed, onBeforeUnmount, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 const SAVE_AFTER_MS = 400
 
@@ -42,6 +44,10 @@ const duplicate = (): void => {
 const keep = (): void => {
   model.value = keptControl(model.value)
 }
+
+const { controls: spoken } = useVoiceCommands()
+const voice = computed(() => spoken.value.find((entry) => entry.groupId === props.groupId && entry.controlId === controlId))
+const voiceOpen = ref(false)
 
 const mark = computed(() => aiMarkOf(model.value))
 const groupItems = computed(() => controls.value.map((group) => ({ label: group.name, value: group.id })))
@@ -90,6 +96,37 @@ const count = computed(() => controls.value.find((group) => group.id === props.g
     </UFormField>
 
     <ControlSettings :editor="editor" />
+
+    <div
+      v-if="voice"
+      class="grid gap-3.5 rounded-field bg-(--aurora-well) px-3.5 py-1.5"
+    >
+      <button
+        type="button"
+        class="flex min-h-11 cursor-pointer items-center gap-3 text-left"
+        :aria-expanded="voiceOpen"
+        @click="voiceOpen = !voiceOpen"
+      >
+        <UIcon
+          name="i-lucide-mic"
+          class="size-4.5 shrink-0 text-primary"
+        />
+        <span class="grid min-w-0 flex-1">
+          <b class="text-sm font-medium text-highlighted">By voice</b>
+          <small class="truncate text-xs text-muted">{{ voice.choice?.ignored ? 'Left out' : voice.phrases.length ? `“${voice.phrases.join('”, “')}”` : 'Needs a name' }}</small>
+        </span>
+        <UIcon
+          name="i-lucide-chevron-down"
+          class="size-4.5 shrink-0 text-muted transition-transform"
+          :class="{ 'rotate-180': voiceOpen }"
+        />
+      </button>
+      <VoiceNameFields
+        v-if="voiceOpen"
+        class="pb-2"
+        :control="voice"
+      />
+    </div>
 
     <UFormField label="Group">
       <USelect

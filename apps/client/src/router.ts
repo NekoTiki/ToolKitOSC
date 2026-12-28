@@ -66,6 +66,12 @@ export const router = createRouter({
     },
     { path: '/voicefx', name: 'voicefx', component: () => import('@renderer/pages/VoiceFxPage.vue'), meta: { addon: 'voicefx' } },
     { path: '/voice-commands', name: 'voicecommands', component: () => import('@renderer/pages/VoiceCommandsPage.vue'), meta: { addon: 'voicecommands' } },
+    {
+      path: '/voice-commands/:groupId/:controlId',
+      name: 'voicecommands-control',
+      component: () => import('@renderer/pages/VoiceCommandPage.vue'),
+      meta: { addon: 'voicecommands' }
+    },
     { path: '/leash', name: 'leash', component: () => import('@renderer/pages/LeashPage.vue'), meta: { addon: 'leash' } },
     {
       path: '/leash/setup',

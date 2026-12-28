@@ -408,6 +408,10 @@ pub fn with_groups<T>(app: &AppHandle, f: impl FnOnce(&[Value]) -> T) -> T {
     f(&setup(app).inner.lock().unwrap().snapshot.groups)
 }
 
+pub fn avatar_id(app: &AppHandle) -> Option<String> {
+    setup(app).inner.lock().unwrap().snapshot.avatar_id.clone()
+}
+
 fn find_group<'a>(groups: &'a [Value], group_id: &str) -> Option<&'a Value> {
     groups.iter().find(|group| group.get("id").and_then(Value::as_str) == Some(group_id))
 }
