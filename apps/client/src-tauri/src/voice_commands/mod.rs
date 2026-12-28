@@ -88,6 +88,8 @@ pub struct ControlView {
     pub group_id: String,
     pub control_id: String,
     pub name: String,
+    pub kind: &'static str,
+    pub options: Vec<String>,
     pub phrases: Vec<String>,
     pub category: Category,
     pub clue: names::Clue,

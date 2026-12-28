@@ -47,6 +47,8 @@ export interface VoiceCommandsControl {
   groupId: string
   controlId: string
   name: string
+  kind: 'toggle' | 'options' | 'slider' | 'preset'
+  options: string[]
   phrases: string[]
   category: VoiceCommandsCategory
   clue: 'name' | 'parameter' | 'icon' | 'group' | 'nothing'

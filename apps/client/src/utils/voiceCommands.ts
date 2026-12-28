@@ -14,7 +14,7 @@ const VERBS: Record<VoiceCommandsLanguage, string[]> = {
 }
 
 export interface VoiceCommandsGroup {
-  category: VoiceCommandsCategory
+  category: VoiceCommandsCategory | 'preset'
   label: string
   controls: VoiceCommandsControl[]
 }
@@ -23,20 +23,44 @@ export const groupByCategory = (controls: VoiceCommandsControl[], search: string
   const wanted = search.trim().toLowerCase()
   const found = controls.filter((control) => [control.name, ...control.phrases].some((text) => text.toLowerCase().includes(wanted)))
 
-  return CATEGORIES.map((entry) => ({ ...entry, controls: found.filter((control) => control.category === entry.category) })).filter(
-    (group) => group.controls.length
-  )
+  return [
+    ...CATEGORIES.map(({ category, label }) => ({ category, label, controls: found.filter((control) => control.kind !== 'preset' && control.category === category) })),
+    { category: 'preset' as const, label: 'Presets', controls: found.filter((control) => control.kind === 'preset') }
+  ].filter((group) => group.controls.length)
+}
+
+export const sayings = (control: VoiceCommandsControl): string[] => {
+  const name = control.phrases[0]
+  if (!name) return []
+
+  switch (control.kind) {
+    case 'options':
+      return [`set ${name} to ${control.options.find(Boolean) ?? 'one'}`, `next ${name}`]
+    case 'slider':
+      return [`${name} fifty percent`, `set ${name} to maximum`]
+    case 'preset':
+      return [`load ${name}`]
+    default:
+      return [`${name} on`, `${name} off`]
+  }
 }
 
 export const examples = (controls: VoiceCommandsControl[], language: VoiceCommandsLanguage): string[] => {
   const uses = new Map<string, number>()
   controls.forEach((control) => control.phrases.forEach((phrase) => uses.set(phrase, (uses.get(phrase) ?? 0) + 1)))
 
-  const safe = controls.filter((control) => control.category !== 'clothing' && control.category !== 'intimate' && control.clue === 'name')
+  const usable = controls.filter((control) => control.category !== 'clothing' && control.category !== 'intimate' && control.clue === 'name')
+  const safe = usable.filter((control) => control.kind === 'toggle')
   const known = [...safe.filter((control) => control.category !== 'other'), ...safe.filter((control) => control.category === 'other')]
   const names = known.flatMap((control) => control.phrases.filter((phrase) => uses.get(phrase) === 1).slice(0, 1))
 
-  return VERBS[language].flatMap((verb, index) => (names[index] ? [verb.replace('{}', names[index])] : []))
+  const others = (['options', 'slider', 'preset'] as const).flatMap((kind) => {
+    const control = usable.find((other) => other.kind === kind && uses.get(other.phrases[0] ?? '') === 1)
+
+    return control ? sayings(control).slice(0, 1) : []
+  })
+
+  return [...VERBS[language].flatMap((verb, index) => (names[index] ? [verb.replace('{}', names[index])] : [])), ...others]
 }
 
 export interface VoiceCommandsQuestion {

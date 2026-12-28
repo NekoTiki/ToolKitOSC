@@ -30,7 +30,7 @@ const PLACES: { label: string; items: { value: VoiceCommandsInstance; label: str
 
 const LINES = [
   { say: 'take off my pants', does: 'One thing' },
-  { say: 'get me naked', does: 'All clothing and underwear. Accessories stay.' },
+  { say: 'get me naked', does: 'All clothing and underwear. Accessories and clothes sliders stay as they are.' },
   { say: 'get dressed', does: 'Puts back only what your voice took off, until you change avatar.' }
 ]
 
@@ -165,7 +165,7 @@ const count = (category: string): number => controls.value.filter((control) => c
         :description="`${count('clothing')} clothing and ${count('intimate')} intimate controls on this avatar.`"
       >
         <p class="text-[13px] text-muted">
-          A control marked as something else isn't protected, so check that your clothes are in the right place.
+          A control marked as something else isn't protected, so check that your clothes are in the right place. A preset, or an option like “None”, counts when it takes clothes off. A clothes slider always counts.
         </p>
         <UButton
           color="neutral"

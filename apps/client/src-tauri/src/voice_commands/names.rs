@@ -13,12 +13,32 @@ pub enum Clue {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
+pub enum Kind {
+    #[default]
+    Toggle,
+    Options(Vec<String>),
+    Slider,
+    Preset
+}
+
+impl Kind {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Kind::Toggle => "toggle",
+            Kind::Options(_) => "options",
+            Kind::Slider => "slider",
+            Kind::Preset => "preset"
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Control {
     pub name: String,
     pub group: String,
     pub icon: String,
     pub parameters: Vec<String>,
-    pub toggle: bool
+    pub kind: Kind
 }
 
 #[derive(Clone)]
@@ -109,7 +129,7 @@ fn without(tokens: Vec<String>, list: &[&str]) -> Vec<String> {
 pub fn guess(control: &Control) -> Guess {
     let mut words = without(tokens(&control.name), NOISE);
     let negated = |word: Option<&String>| word.is_some_and(|word| NEGATIONS.contains(&word.as_str()));
-    let reversed = control.toggle && words.len() > 1 && (negated(words.first()) || negated(words.last()));
+    let reversed = control.kind == Kind::Toggle && words.len() > 1 && (negated(words.first()) || negated(words.last()));
     if reversed {
         words = without(words, NEGATIONS);
     }
@@ -151,10 +171,40 @@ pub struct Spoken {
     pub general: Vec<String>,
     pub hints: Vec<String>,
     pub target: String,
-    pub chosen: bool
+    pub chosen: bool,
+    pub kind: Kind,
+    pub options: Vec<Vec<String>>
 }
 
 impl Spoken {
+    pub fn with_kind(self, control: &Control, language: Language, known: &dyn Fn(&str) -> bool) -> Self {
+        let Kind::Options(names) = &control.kind else {
+            return Self { kind: control.kind.clone(), ..self };
+        };
+        let own = tokens(&control.name);
+        let options = names
+            .iter()
+            .enumerate()
+            .map(|(at, name)| {
+                let all = tokens(name);
+                let rest: Vec<String> = all.iter().filter(|token| !own.contains(token)).cloned().collect();
+                let mut said: Vec<String> = Vec::new();
+                for tokens in [all, rest] {
+                    let words: Vec<String> = say(&tokens, language).into_iter().filter(|word| known(word) && !["my", "the"].contains(&word.as_str())).collect();
+                    let name = words.join(" ");
+                    if !name.is_empty() && !said.contains(&name) {
+                        said.push(name);
+                    }
+                }
+                if said.is_empty() {
+                    said.extend(number(&(at + 1).to_string(), language).map(str::to_owned));
+                }
+                said
+            })
+            .collect();
+        Self { kind: control.kind.clone(), options, ..self }
+    }
+
     fn add(&mut self, words: Vec<String>, exact: bool, known: &dyn Fn(&str) -> bool) {
         let said: Vec<&str> = words.iter().map(String::as_str).filter(|word| known(word)).collect();
         if !said.iter().any(|word| word.chars().count() > 2) {
@@ -216,6 +266,23 @@ pub fn chosen(names: &[String], control: &Control, language: Language, known: &d
     (spoken, unknown)
 }
 
+const BARE: &[&str] = &["off", "none", "nothing", "no", "empty", "bare", "disabled", "hidden", "hide", "remove", "removed", "without", "topless", "bottomless", "nude", "naked", "naky"];
+const UNDERWEAR: &[&str] = &["underwear", "lingerie", "panties", "undies"];
+
+pub fn off_option(names: &[String]) -> Option<usize> {
+    names.iter().position(|name| tokens(name).first().is_some_and(|first| BARE.contains(&first.as_str())))
+}
+
+pub fn exposes(category: Category, option: &str) -> bool {
+    let words = tokens(option);
+    let bare = has(&words, BARE);
+    match category {
+        Category::Clothing => bare || has(&words, UNDERWEAR) || words.iter().all(|word| word.parse::<f64>().is_ok()),
+        Category::Intimate => !bare,
+        _ => self::category(&matches(&words)) == Some(Category::Intimate)
+    }
+}
+
 pub fn undresses(category: Category, on: bool) -> bool {
     match category {
         Category::Clothing => !on,
@@ -229,7 +296,7 @@ mod tests {
     use super::*;
 
     fn toggle(name: &str, group: &str, icon: &str) -> Guess {
-        guess(&Control { name: name.into(), group: group.into(), icon: icon.into(), toggle: true, ..Default::default() })
+        guess(&Control { name: name.into(), group: group.into(), icon: icon.into(), ..Default::default() })
     }
 
     #[test]
@@ -274,7 +341,7 @@ mod tests {
     fn unknown_words_are_left_out_of_what_you_say() {
         let known = |word: &str| word != "kemono";
         let say = |name: &str, language| {
-            let control = Control { name: name.into(), toggle: true, ..Default::default() };
+            let control = Control { name: name.into(), ..Default::default() };
             let spoken = spoken(&control, &guess(&control), language, &known);
             (spoken.exact, spoken.general)
         };
@@ -290,6 +357,24 @@ mod tests {
         let names = ["Kemono boots".to_owned(), "Winter-Boots 2".into(), " ".into()];
         let (spoken, unknown) = chosen(&names, &Control::default(), Language::English, &known);
         assert_eq!((spoken.exact, unknown), (vec!["winter boots two".to_owned()], vec!["kemono".to_owned()]));
+    }
+
+    #[test]
+    fn options_are_said_with_or_without_the_controls_own_words() {
+        let kind = Kind::Options(vec!["Hair 1".into(), "The Long One".into(), "".into(), "Zzyx".into()]);
+        let control = Control { name: "Hair Style".into(), kind, ..Default::default() };
+        let said = Spoken::default().with_kind(&control, Language::English, &|word| word != "zzyx");
+        assert_eq!(said.options, [vec!["hair one", "one"], vec!["long one"], vec!["three"], vec!["four"]]);
+    }
+
+    #[test]
+    fn an_option_that_shows_more_is_known_by_its_name() {
+        let shows = |category, names: &[&str]| names.iter().map(|name| exposes(category, name)).collect::<Vec<_>>();
+        assert_eq!(shows(Category::Clothing, &["Off", "Naky", "0", "", "Lingerie", "Style 1", "Skirt"]), [true, true, true, true, true, false, false]);
+        assert_eq!(shows(Category::Intimate, &["Off", "Style 1"]), [false, true]);
+        assert_eq!(shows(Category::Other, &["Naked", "Off", "Party"]), [true, false, false]);
+        assert_eq!(off_option(&["Style 1".into(), "Off".into()]), Some(1));
+        assert_eq!(off_option(&["Lace with no straps".into()]), None);
     }
 
     #[test]

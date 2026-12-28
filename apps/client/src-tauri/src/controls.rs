@@ -90,46 +90,16 @@ pub fn run(app: &AppHandle, control: &Value, command: &Value, viewer_name: Optio
         return outcome;
     }
     let value = command.get("value");
+    if let Some(writes) = value.and_then(|value| writes(control, value)) {
+        write(app, &writes);
+        return outcome;
+    }
     let control_id = text(control, "id").unwrap_or_default();
 
     match kind {
         "button" => {
             if let Some(address) = text(control, "inputAddress") {
                 press(app, address, !control.get("reverse").and_then(Value::as_bool).unwrap_or(false));
-            }
-        }
-        "boolean" => {
-            if let (Some(address), Some(value)) = (text(control, "inputAddress"), value) {
-                send(app, address, value.clone());
-            }
-        }
-        "boolean-group" => {
-            for input in control.get("inputs").and_then(Value::as_array).into_iter().flatten() {
-                if let (Some(address), Some(value)) = (text(input, "inputAddress"), value) {
-                    send(app, address, value.clone());
-                }
-            }
-        }
-        "boolean-enum" => {
-            let input = index(value).and_then(|at| control.get("inputs")?.as_array()?.get(at));
-            if let Some(input) = input {
-                for (side, on) in [("true", true), ("false", false)] {
-                    let addresses = input.pointer(&format!("/inputAddress/{side}")).and_then(Value::as_array);
-                    for address in addresses.into_iter().flatten().filter_map(Value::as_str) {
-                        send(app, address, json!(on));
-                    }
-                }
-            }
-        }
-        "enum" | "step-enum" => {
-            let option = index(value).and_then(|at| control.get("options")?.as_array()?.get(at));
-            if let (Some(address), Some(option)) = (text(control, "inputAddress"), option.and_then(|o| o.get("value"))) {
-                send(app, address, option.clone());
-            }
-        }
-        "slider" => {
-            if let (Some(address), Some(value)) = (text(control, "inputAddress"), value) {
-                send(app, address, value.clone());
             }
         }
         "preset" => run_preset(app, text(control, "presetId").unwrap_or_default()),
@@ -154,6 +124,32 @@ pub fn run(app: &AppHandle, control: &Value, command: &Value, viewer_name: Optio
     }
 
     outcome
+}
+
+pub fn writes(control: &Value, value: &Value) -> Option<Vec<(String, Value)>> {
+    let to = |from: &Value, value: &Value| text(from, "inputAddress").map(|address| (address.to_owned(), value.clone()));
+    let list = |key: &str| control.get(key).and_then(Value::as_array).into_iter().flatten();
+    let picked = |key: &str| index(Some(value)).and_then(|at| list(key).nth(at));
+    let writes = match text(control, "type")? {
+        "boolean" | "slider" => to(control, value).into_iter().collect(),
+        "boolean-group" => list("inputs").filter_map(|input| to(input, value)).collect(),
+        "boolean-enum" => [("true", true), ("false", false)]
+            .into_iter()
+            .flat_map(|(side, on)| {
+                let addresses = picked("inputs").and_then(|input| input.get("inputAddress")?.get(side)?.as_array());
+                addresses.into_iter().flatten().filter_map(Value::as_str).map(move |address| (address.to_owned(), json!(on)))
+            })
+            .collect(),
+        "enum" | "step-enum" => picked("options").and_then(|option| to(control, option.get("value")?)).into_iter().collect(),
+        _ => return None
+    };
+    Some(writes)
+}
+
+pub fn write(app: &AppHandle, writes: &[(String, Value)]) {
+    for (address, value) in writes {
+        send(app, address, value.clone());
+    }
 }
 
 fn run_pattern(app: &AppHandle, control: &Value, command: &Value, control_id: &str, viewer_name: Option<String>) -> Option<u64> {
@@ -190,21 +186,21 @@ fn run_pattern(app: &AppHandle, control: &Value, command: &Value, control_id: &s
 
 /// A preset of the avatar you're wearing: every parameter it saved, sent again.
 fn run_preset(app: &AppHandle, preset_id: &str) {
+    write(app, &preset_writes(app, preset_id));
+}
+
+pub fn preset_writes(app: &AppHandle, preset_id: &str) -> Vec<(String, Value)> {
     let state = app.state::<AppState>();
     let Some(avatar_id) = state.avatar_details.lock().unwrap().as_ref().map(|d| d.id.clone()) else {
-        return;
+        return Vec::new();
     };
     let Ok(store) = crate::presets::load(app, &avatar_id) else {
-        return;
+        return Vec::new();
     };
     let Some(preset) = store.presets.iter().find(|preset| preset.id == preset_id) else {
-        return;
+        return Vec::new();
     };
-    for parameter in &preset.parameters {
-        if let Err(err) = crate::osc::send(&state, &OscCommand { address: parameter.address.clone(), args: vec![parameter.value.clone()] }) {
-            tracing::warn!("Couldn't send {}: {err}", parameter.address);
-        }
-    }
+    preset.parameters.iter().map(|parameter| (parameter.address.clone(), json!(parameter.value))).collect()
 }
 
 #[derive(Serialize)]

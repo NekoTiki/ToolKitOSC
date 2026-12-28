@@ -1,12 +1,14 @@
 import type { VoiceCommandsControl } from '@renderer/lib/tauri-bridge'
 import { describe, expect, it } from 'vitest'
 
-import { examples, groupByCategory, questionFor } from './voiceCommands'
+import { examples, groupByCategory, questionFor, sayings } from './voiceCommands'
 
 const control = (name: string, category: VoiceCommandsControl['category'], phrases = [name.toLowerCase()]): VoiceCommandsControl => ({
   groupId: 'g',
   controlId: name,
   name,
+  kind: 'toggle',
+  options: [],
   phrases,
   category,
   clue: 'name',
@@ -37,6 +39,21 @@ describe('examples', () => {
 
   it('skips names two controls share', () => {
     expect(examples([control('Hat 1', 'accessory', ['hat']), control('Hat 2', 'accessory', ['hat'])], 'english')).toEqual([])
+  })
+})
+
+describe('other kinds of controls', () => {
+  const hair = { ...control('Hair Style', 'body'), kind: 'options' as const, options: ['', 'long'] }
+  const tail = { ...control('Tail Size', 'other'), kind: 'slider' as const }
+  const beach = { ...control('Beach', 'other'), kind: 'preset' as const }
+
+  it('are said their own way', () => {
+    expect([hair, tail, beach].map((other) => sayings(other)[0])).toEqual(['set hair style to long', 'tail size fifty percent', 'load beach'])
+    expect(examples([hair, tail, beach, ...controls], 'english').slice(-3)).toEqual(['set hair style to long', 'tail size fifty percent', 'load beach'])
+  })
+
+  it('has presets in their own group', () => {
+    expect(groupByCategory([tail, beach], '').map((group) => group.category)).toEqual(['other', 'preset'])
   })
 })
 

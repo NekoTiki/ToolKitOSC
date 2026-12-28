@@ -3,7 +3,7 @@ import ChoiceCard from '@renderer/components/ui/ChoiceCard.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { AUTOMATIC, useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import type { VoiceCommandsControl } from '@renderer/lib/tauri-bridge'
-import { CATEGORIES } from '@renderer/utils/voiceCommands'
+import { CATEGORIES, sayings } from '@renderer/utils/voiceCommands'
 import { computed } from 'vue'
 
 const props = defineProps<{ control: VoiceCommandsControl }>()
@@ -74,7 +74,7 @@ const saveNames = (event: Event): void => {
             v-else-if="control.phrases.length"
             class="text-[13px] text-toned"
           >
-            Say “{{ control.phrases[0] }} on” or “{{ control.phrases[0] }} off”.
+            Say “{{ sayings(control).join('” or “') }}”.
           </p>
           <p
             v-else-if="!control.unknown.length"
@@ -86,7 +86,10 @@ const saveNames = (event: Event): void => {
       </div>
 
       <template v-if="!choice.ignored">
-        <div class="grid min-w-0 content-start gap-2">
+        <div
+          v-if="control.kind !== 'preset'"
+          class="grid min-w-0 content-start gap-2"
+        >
           <span class="text-sm font-medium text-highlighted">What it is</span>
           <div class="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
             <ChoiceCard
@@ -100,8 +103,20 @@ const saveNames = (event: Event): void => {
           </div>
         </div>
 
-        <div class="grid min-w-0 content-start gap-5">
-          <div class="grid gap-1.5">
+        <div
+          v-if="control.kind !== 'preset'"
+          class="grid min-w-0 content-start gap-5"
+        >
+          <p
+            v-if="control.kind === 'slider' && control.category === 'clothing'"
+            class="text-[13px] text-warning"
+          >
+            A slider can't say which clothes it shows, so any change counts as undressing. If it never takes clothes off, pick “Something else”.
+          </p>
+          <div
+            v-if="control.kind === 'toggle'"
+            class="grid gap-1.5"
+          >
             <span class="text-sm font-medium text-highlighted">When it's on, it is</span>
             <SegmentedControl
               :model-value="control.reversed ? 'yes' : 'no'"

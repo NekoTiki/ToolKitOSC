@@ -13,7 +13,7 @@ const { controls } = useVoiceCommands()
 const { controls: groups } = useControls()
 
 const control = computed(() => controls.value.find((entry) => entry.groupId === route.params.groupId && entry.controlId === route.params.controlId))
-const group = computed(() => groups.value.find((entry) => entry.id === route.params.groupId)?.name)
+const group = computed(() => (control.value?.kind === 'preset' ? 'Presets' : groups.value.find((entry) => entry.id === route.params.groupId)?.name))
 </script>
 
 <template>

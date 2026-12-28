@@ -41,7 +41,7 @@ pub fn voice_commands_controls(app: AppHandle) -> Result<Vec<ControlView>, Strin
 pub fn voice_commands_correct(app: AppHandle, group_id: String, control_id: String, choice: Choice) -> Result<(), String> {
     crate::addons::require(&app, ID)?;
     let avatar_id = crate::setup::avatar_id(&app).ok_or("No avatar yet")?;
-    let targets = crate::setup::with_groups(&app, super::run::targets);
+    let targets = super::run::all_targets(&app);
     let target = targets.into_iter().find(|target| target.group_id == group_id && target.control_id == control_id).ok_or("That control isn't on this avatar anymore")?;
     super::store::with(&app, |current| {
         current.correct(Correction { avatar_id, control_id, parameters: target.control.parameters, choice });
