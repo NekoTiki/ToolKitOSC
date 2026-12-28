@@ -2,6 +2,7 @@
 import AddonOff from '@renderer/components/AddonOff.vue'
 import AddonsFirstRun from '@renderer/components/AddonsFirstRun.vue'
 import AppRail from '@renderer/components/layout/AppRail.vue'
+import SectionTabs from '@renderer/components/layout/SectionTabs.vue'
 import TopBar from '@renderer/components/layout/TopBar.vue'
 import TitleBar from '@renderer/components/TitleBar.vue'
 import { useAddons } from '@renderer/composables/useAddons'
@@ -48,22 +49,25 @@ useMcpBridge()
         class="flex min-h-0 flex-1"
       >
         <AppRail />
-        <!-- Keyed by path, so going from one control's editor to another's starts a fresh draft,
-        except routes with `meta.instance`, which share one instance across their sub-routes. -->
-        <RouterView v-slot="{ Component, route }">
-          <!-- A page of an add-on that's off (e.g. Patterns while Intiface toys is off). -->
-          <AddonOff
-            v-if="route.meta.addon && addonsLoaded && !isOn(route.meta.addon)"
-            :addon-id="route.meta.addon"
-            class="min-w-0 flex-1"
-          />
-          <component
-            :is="Component"
-            v-else
-            :key="route.meta.instance ?? route.fullPath"
-            class="min-w-0 flex-1"
-          />
-        </RouterView>
+        <div class="flex min-w-0 flex-1 flex-col">
+          <SectionTabs />
+          <!-- Keyed by path, so going from one control's editor to another's starts a fresh draft,
+          except routes with `meta.instance`, which share one instance across their sub-routes. -->
+          <RouterView v-slot="{ Component, route }">
+            <!-- A page of an add-on that's off (e.g. Patterns while Intiface toys is off). -->
+            <AddonOff
+              v-if="route.meta.addon && addonsLoaded && !isOn(route.meta.addon)"
+              :addon-id="route.meta.addon"
+              class="min-h-0 min-w-0 flex-1"
+            />
+            <component
+              :is="Component"
+              v-else
+              :key="route.meta.instance ?? route.fullPath"
+              class="min-h-0 min-w-0 flex-1"
+            />
+          </RouterView>
+        </div>
       </div>
     </div>
   </UApp>
