@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use egui::{Align, Align2, Color32, Layout, Rect, Rounding, Sense, Stroke, Ui, UiBuilder, Vec2};
+use egui::{Align, Align2, Color32, Layout, Rect, Sense, Stroke, Ui, UiBuilder, Vec2};
 
 use super::body::Body;
 use super::recorder::Recorder;
@@ -186,10 +186,10 @@ impl Grid {
                     cx.actions.truncate(before);
                     let favorite = pinned.favorites.contains(&tile.control_id);
                     if favorite {
-                        ui.painter().rect_stroke(rect.shrink(1.25), Rounding::same(TILE_ROUND), Stroke::new(2.5_f32, cx.theme.hot));
+                        ui.painter().rect_stroke(rect.shrink(1.25), TILE_ROUND, Stroke::new(2.5_f32, cx.theme.hot), egui::StrokeKind::Middle);
                         widgets::text(ui, rect.right_bottom() - Vec2::new(14.0, 10.0), Align2::RIGHT_BOTTOM, "★", 20.0, cx.theme.hot, 30.0);
                     } else {
-                        ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), Color32::from_black_alpha(120));
+                        ui.painter().rect_filled(rect, TILE_ROUND, Color32::from_black_alpha(120));
                     }
                     if cx.clicked(rect) {
                         cx.actions.push(ToApp::Favorite { control_id: tile.control_id.clone(), on: !favorite });
@@ -445,11 +445,11 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
     if on {
         widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
     } else if hold {
-        ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.stop.gamma_multiply(0.24));
+        ui.painter().rect_filled(rect, TILE_ROUND, theme.stop.gamma_multiply(0.24));
     } else {
         widgets::well(ui, theme, rect);
         if usable && !waiting && widgets::hovered(ui, rect) {
-            ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.raised.gamma_multiply(0.6));
+            ui.painter().rect_filled(rect, TILE_ROUND, theme.raised.gamma_multiply(0.6));
         }
     }
     cx.mark(&tile.name, rect);
@@ -501,7 +501,7 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             let arrows = Rect::from_min_max(rect.left_bottom() + Vec2::new(8.0, -42.0), rect.right_bottom() - Vec2::splat(8.0));
             for (half, symbol, to, side) in sides {
                 let arrow = arrows.intersect(half.shrink2(Vec2::new(3.0, 0.0)));
-                ui.painter().rect_filled(arrow, Rounding::same(13.0), theme.raised.gamma_multiply(if widgets::hovered(ui, half) { 1.8 } else { 1.0 }));
+                ui.painter().rect_filled(arrow, 13.0_f32, theme.raised.gamma_multiply(if widgets::hovered(ui, half) { 1.8 } else { 1.0 }));
                 widgets::icon(ui, arrow.center(), symbol, 20.0, theme.fg);
                 cx.mark(&format!("{} {side}", tile.name), half);
                 if cx.clicked(half) {
@@ -578,7 +578,7 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             }
             if progress > 0.0 {
                 let filled = rect.with_max_x(rect.left() + rect.width() * progress);
-                ui.painter().with_clip_rect(filled).rect_filled(rect, Rounding::same(TILE_ROUND), theme.stop.gamma_multiply(0.55));
+                ui.painter().with_clip_rect(filled).rect_filled(rect, TILE_ROUND, theme.stop.gamma_multiply(0.55));
             }
             if *wait > 0 {
                 detail(&format!("Ready in {wait} s"));

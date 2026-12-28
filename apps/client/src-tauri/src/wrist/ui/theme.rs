@@ -107,7 +107,7 @@ pub fn fonts() -> FontDefinitions {
         ("lucide", include_bytes!("../../../fonts/lucide-subset.ttf"))
     ];
     for (name, bytes) in files {
-        fonts.font_data.insert(name.into(), FontData::from_static(bytes));
+        fonts.font_data.insert(name.into(), FontData::from_static(bytes).into());
     }
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     let with_fallback = |first: &str| std::iter::once(first.to_owned()).chain(fallback.iter().cloned()).collect::<Vec<_>>();

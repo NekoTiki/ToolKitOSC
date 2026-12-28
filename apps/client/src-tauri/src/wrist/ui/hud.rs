@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Rounding, Sense, Stroke, Ui, UiBuilder, Vec2};
+use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, Vec2};
 
 use super::theme::{icon, slot_color, Theme, BOLD, TILE_ROUND};
 use super::{widgets, Cx, Touch};
@@ -159,12 +159,14 @@ impl Hud {
             rows.remove(if spot.is_top() { rows.len() - 1 } else { 0 });
         }
 
-        egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
-            let mut top = if spot.is_top() { EDGE } else { HUD_SIZE.y - EDGE - total(&rows) };
-            for (height, alpha, row) in &rows {
-                card(ui, &mut cx, top, *height, spot.side(), *alpha, row.pads(*height, state), |ui, cx| row.show(ui, cx, state));
-                top += height + SPACE;
-            }
+        ctx.root_ui(|root| {
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(root, |ui| {
+                let mut top = if spot.is_top() { EDGE } else { HUD_SIZE.y - EDGE - total(&rows) };
+                for (height, alpha, row) in &rows {
+                    card(ui, &mut cx, top, *height, spot.side(), *alpha, row.pads(*height, state), |ui, cx| row.show(ui, cx, state));
+                    top += height + SPACE;
+                }
+            });
         });
         (cx.actions, cx.again)
     }
@@ -365,8 +367,8 @@ fn card(ui: &mut Ui, cx: &mut Cx, top: f32, height: f32, side: f32, alpha: f32, 
 fn time_left(ui: &Ui, theme: &Theme, left: f32) {
     let room = ui.max_rect();
     let track = Rect::from_min_max(Pos2::new(room.left() + 16.0, room.bottom() - 2.0), Pos2::new(room.right() - 16.0, room.bottom()));
-    ui.painter().rect_filled(track, Rounding::ZERO, theme.line);
-    ui.painter().rect_filled(track.with_max_x(track.left() + track.width() * left), Rounding::same(1.0), theme.secondary);
+    ui.painter().rect_filled(track, 0.0_f32, theme.line);
+    ui.painter().rect_filled(track.with_max_x(track.left() + track.width() * left), 1.0_f32, theme.secondary);
 }
 
 fn mini_wheel(ui: &Ui, theme: &Theme, rect: Rect, count: usize, at: usize, lit: Color32) {
@@ -422,7 +424,7 @@ fn who_did(ui: &mut Ui, theme: &Theme, who: &str, what: &str, max: f32) {
     job.wrap.max_width = max;
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
-    let galley = ui.fonts(|fonts| fonts.layout_job(job));
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let rect = ui.allocate_exact_size(galley.size(), Sense::hover()).0;
     ui.painter().galley(rect.min, galley, theme.fg);
 }
@@ -432,7 +434,7 @@ fn who_did(ui: &mut Ui, theme: &Theme, who: &str, what: &str, max: f32) {
 fn pill(ui: &mut Ui, theme: &Theme, text: &str, color: Color32, count: Option<&str>) {
     let width = widgets::bold_width(ui, text, 13.0) + count.map_or(0.0, |count| 7.0 + widgets::bold_width(ui, count, 15.0));
     let rect = ui.allocate_exact_size(Vec2::new(width + 37.0, DISC), Sense::hover()).0;
-    ui.painter().rect_filled(rect, Rounding::same(14.0), color.gamma_multiply(0.18));
+    ui.painter().rect_filled(rect, 14.0_f32, color.gamma_multiply(0.18));
     let dot = rect.left_center() + Vec2::new(14.0, 0.0);
     ui.painter().circle_filled(dot, 7.0, color.gamma_multiply(0.3));
     ui.painter().circle_filled(dot, 4.0, color);
@@ -505,9 +507,10 @@ mod tests {
     fn draw(hud: &mut Hud) -> Vec<Rect> {
         let ctx = super::super::context();
         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, HUD_SIZE)), ..Default::default() };
-        let output = ctx.run(input, |ctx| {
+        let mut output = ctx.run_pass(input, |ctx| {
             hud.show(ctx);
         });
+        output.textures_delta.clear();
         output.shapes.iter().map(|shape| shape.shape.visual_bounding_rect()).filter(|rect| rect.is_positive()).collect()
     }
 
@@ -573,7 +576,7 @@ mod tests {
             let folder = RemoteFolder { person: 1, remote: None, who: None, status: String::new(), online: true, slots: vec![slot], choices: vec![] };
             hud.state.remote = Remote { people: vec![], folders: vec![folder], last: Some(RemoteLast { key: "P1/x/3".into(), value, at: now_ms() - age }) };
             let mut again = true;
-            let _ = super::super::context().run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, HUD_SIZE)), ..Default::default() }, |ctx| again = hud.show(ctx).1);
+            super::super::context().run_pass(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, HUD_SIZE)), ..Default::default() }, |ctx| again = hud.show(ctx).1).textures_delta.clear();
             again
         };
         assert!(!again("Toggle", 1.0, false, 100));

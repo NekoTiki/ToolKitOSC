@@ -489,7 +489,7 @@ fn render<V: View>(mut panel: V, vr: &OpenVr, panels: [u64; 2], front: &AtomicUs
             ..Default::default()
         };
         let mut actions = Vec::new();
-        let output = ctx.run(input, |ctx| (actions, again) = panel.show(ctx));
+        let output = ctx.run_pass(input, |ctx| (actions, again) = panel.show(ctx));
         for action in actions {
             let _ = pressed.send(action);
         }
@@ -501,7 +501,7 @@ fn render<V: View>(mut panel: V, vr: &OpenVr, panels: [u64; 2], front: &AtomicUs
                 *place = Some(wanted);
             }
         }
-        raster.update_textures(&output.textures_delta);
+        raster.update_textures(output.textures_delta);
         let primitives = ctx.tessellate(output.shapes, SCALE);
         raster.draw(&primitives, SCALE, &mut pixels, width, height);
         toolkitosc_raster::to_rgba8(&pixels, &mut bytes);
@@ -921,7 +921,7 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
                 let speed = (stick.abs() - PUSH_DEADZONE) / (1.0 - PUSH_DEADZONE) * stick.signum();
                 let pos = Pos2::new((at[0] / width_m + 0.5) * ui::SIZE.x, (0.5 - at[1] / height_m) * ui::SIZE.y);
                 events.push(egui::Event::PointerMoved(pos));
-                events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::Vec2::new(0.0, speed * SCROLL_SPEED * dt), modifiers: Default::default() });
+                events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::Vec2::new(0.0, speed * SCROLL_SPEED * dt), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() });
             }
         }
         if next != pointer {

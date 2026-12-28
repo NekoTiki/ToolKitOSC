@@ -58,7 +58,7 @@ tokio-util = "0.7"
 # rmcp uses.
 schemars = "1"
 # The wrist panel's UI (see src/wrist), drawn on the CPU into a SteamVR overlay.
-egui = "0.29"
+egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
 png = "0.18"
 # Its own crate so it can be built optimized in dev too: unoptimized, a frame takes half a second.
 toolkitosc-raster = { path = "crates/raster" }
@@ -93,7 +93,13 @@ opt-level = 3
 [profile.dev.package.egui]
 opt-level = 3
 
-[profile.dev.package.ab_glyph_rasterizer]
+[profile.dev.package.vello_cpu]
+opt-level = 3
+
+[profile.dev.package.skrifa]
+opt-level = 3
+
+[profile.dev.package.harfrust]
 opt-level = 3
 
 [profile.release]

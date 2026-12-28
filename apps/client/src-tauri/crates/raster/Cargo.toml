@@ -7,4 +7,4 @@ rust-version = "1.77"
 publish = false
 
 [dependencies]
-egui = "0.29"
+egui = "0.38"

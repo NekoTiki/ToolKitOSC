@@ -10,7 +10,7 @@ mod widgets;
 
 use std::time::{Duration, Instant};
 
-use egui::{Align, Align2, Layout, Pos2, Rect, Rounding, Stroke, UiBuilder, Vec2};
+use egui::{Align, Align2, Layout, Pos2, Rect, Stroke, UiBuilder, Vec2};
 
 use super::protocol::{Battery, State, ToApp};
 pub use hud::{Hud, HUD_SIZE};
@@ -234,7 +234,7 @@ impl View for Hud {
 pub fn context() -> egui::Context {
     let ctx = egui::Context::default();
     ctx.set_fonts(theme::fonts());
-    ctx.style_mut(|style| style.animation_time = 0.0);
+    ctx.global_style_mut(|style| style.animation_time = 0.0);
     ctx
 }
 
@@ -300,57 +300,59 @@ impl Panel {
             }
         });
         touch.pointer = ctx.input(|i| i.pointer.hover_pos());
-        if ctx.input(|i| i.raw_scroll_delta.y != 0.0) {
+        if ctx.input(|i| widgets::wheel(i) != 0.0) {
             touch.wheel_at = Some(Instant::now());
         }
         touch.over = None;
         touch.over_shape = None;
         touch.last_sliders = std::mem::take(&mut touch.sliders);
         let mut cx = Cx { theme, actions: Vec::new(), floating: *floating, place: None, again: false, clip: None, touch };
-        egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
-            let below = |above: Rect, height: f32| Rect::from_min_size(above.left_bottom() + Vec2::new(0.0, SPACE), Vec2::new(PANE.x, height));
-            let card = Rect::from_min_size(Pos2::ZERO, PANE);
-            let bar_card = below(card, BAR_HEIGHT);
-            let strip_card = below(bar_card, STRIP_HEIGHT);
-            for rect in [card, bar_card, strip_card] {
-                widgets::pane(ui, theme, rect, PANE_ROUND);
-            }
-            if state.paused {
-                resume(ui, &mut cx, bar_card);
-            } else if let Some(picked) = bar(ui, &mut cx, bar_card, pages, *page, state) {
-                pages[*page].leave();
-                *page = picked;
-            }
-            strip(ui, &mut cx, strip_card, state, battery_scroll);
-            let main = card.shrink(MARGIN);
-            let mut ui = ui.new_child(UiBuilder::new().max_rect(main).layout(Layout::top_down(Align::Min)));
-            // A little past the page, so the outlines on its edges aren't cut in half.
-            ui.set_clip_rect(main.expand(10.0));
-            ui.spacing_mut().item_spacing = Vec2::splat(GAP);
-            pages[*page].show(&mut ui, state, &mut cx);
-            let down = ui.input(|i| i.pointer.primary_down());
-            let over = cx.touch.over;
-            if let Some(rect) = over {
-                let round = if rect.width() > PANE.x - 2.0 * MARGIN { PANE_ROUND } else { TILE_ROUND.min(rect.height() / 2.0) };
-                let clip = cx.touch.over_clip.map_or(Rect::EVERYTHING, |clip| clip.expand(4.0));
-                let stroke = Stroke::new(2.5_f32, cx.theme.primary);
-                match cx.touch.over_shape.take() {
-                    Some(outline) => {
-                        ui.painter().add(egui::Shape::closed_line(outline, stroke));
-                    }
-                    None => {
-                        ui.painter().with_clip_rect(clip).rect_stroke(rect.expand(2.0), Rounding::same(round + 2.0), stroke);
+        ctx.root_ui(|root| {
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(root, |ui| {
+                let below = |above: Rect, height: f32| Rect::from_min_size(above.left_bottom() + Vec2::new(0.0, SPACE), Vec2::new(PANE.x, height));
+                let card = Rect::from_min_size(Pos2::ZERO, PANE);
+                let bar_card = below(card, BAR_HEIGHT);
+                let strip_card = below(bar_card, STRIP_HEIGHT);
+                for rect in [card, bar_card, strip_card] {
+                    widgets::pane(ui, theme, rect, PANE_ROUND);
+                }
+                if state.paused {
+                    resume(ui, &mut cx, bar_card);
+                } else if let Some(picked) = bar(ui, &mut cx, bar_card, pages, *page, state) {
+                    pages[*page].leave();
+                    *page = picked;
+                }
+                strip(ui, &mut cx, strip_card, state, battery_scroll);
+                let main = card.shrink(MARGIN);
+                let mut ui = ui.new_child(UiBuilder::new().max_rect(main).layout(Layout::top_down(Align::Min)));
+                // A little past the page, so the outlines on its edges aren't cut in half.
+                ui.set_clip_rect(main.expand(10.0));
+                ui.spacing_mut().item_spacing = Vec2::splat(GAP);
+                pages[*page].show(&mut ui, state, &mut cx);
+                let down = ui.input(|i| i.pointer.primary_down());
+                let over = cx.touch.over;
+                if let Some(rect) = over {
+                    let round = if rect.width() > PANE.x - 2.0 * MARGIN { PANE_ROUND } else { TILE_ROUND.min(rect.height() / 2.0) };
+                    let clip = cx.touch.over_clip.map_or(Rect::EVERYTHING, |clip| clip.expand(4.0));
+                    let stroke = Stroke::new(2.5_f32, cx.theme.primary);
+                    match cx.touch.over_shape.take() {
+                        Some(outline) => {
+                            ui.painter().add(egui::Shape::closed_line(outline, stroke));
+                        }
+                        None => {
+                            ui.painter().with_clip_rect(clip).rect_stroke(rect.expand(2.0), round + 2.0, stroke, egui::StrokeKind::Middle);
+                        }
                     }
                 }
-            }
-            let wheeling = cx.touch.wheel_at.is_some_and(|at| at.elapsed() < WHEEL_QUIET);
-            cx.touch.buzz |= over.is_some() && over != cx.touch.last_over && !down && !wheeling;
-            cx.touch.last_over = over;
-            // Nothing held any more: a hold or a drag ends.
-            if !down {
-                cx.touch.hold = None;
-                cx.touch.dragging = None;
-            }
+                let wheeling = cx.touch.wheel_at.is_some_and(|at| at.elapsed() < WHEEL_QUIET);
+                cx.touch.buzz |= over.is_some() && over != cx.touch.last_over && !down && !wheeling;
+                cx.touch.last_over = over;
+                // Nothing held any more: a hold or a drag ends.
+                if !down {
+                    cx.touch.hold = None;
+                    cx.touch.dragging = None;
+                }
+            });
         });
         if cx.place.is_some() {
             *place = cx.place;
@@ -374,7 +376,7 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
         if on {
             widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
         } else if widgets::hovered(ui, rect) {
-            ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.raised);
+            ui.painter().rect_filled(rect, TILE_ROUND, theme.raised);
         }
         widgets::icon(ui, rect.center(), page.icon(), 24.0, if on { theme.fg } else { theme.muted });
         let badge = page.badge(state);
@@ -390,8 +392,8 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
     }
 
     let fill = theme.stop.gamma_multiply(if widgets::hovered(ui, stop) { 0.6 } else { 0.38 });
-    ui.painter().rect_filled(stop, Rounding::same(TILE_ROUND), fill);
-    ui.painter().rect_filled(Rect::from_center_size(stop.left_center() + Vec2::new(27.0, 0.0), Vec2::splat(14.0)), Rounding::same(3.5), theme.fg);
+    ui.painter().rect_filled(stop, TILE_ROUND, fill);
+    ui.painter().rect_filled(Rect::from_center_size(stop.left_center() + Vec2::new(27.0, 0.0), Vec2::splat(14.0)), 3.5_f32, theme.fg);
     widgets::bold(ui, stop.left_center() + Vec2::new(44.0, 0.0), Align2::LEFT_CENTER, "Stop", 16.0, theme.fg, f32::INFINITY);
     cx.mark("STOP", stop);
     cx.pressable(stop);
@@ -421,7 +423,7 @@ fn strip(ui: &mut egui::Ui, cx: &mut Cx, card: Rect, state: &State, scroll: &mut
     let watching = state.home.watching.to_string();
     let (label_width, count_width) = (widgets::bold_width(ui, label, 14.0), widgets::bold_width(ui, &watching, 16.0));
     let pill = inner.with_max_x(inner.left() + 34.0 + label_width + 8.0 + count_width + 18.0);
-    ui.painter().rect_filled(pill, Rounding::same(TILE_ROUND), color.gamma_multiply(0.16));
+    ui.painter().rect_filled(pill, TILE_ROUND, color.gamma_multiply(0.16));
     ui.painter().circle_filled(pill.left_center() + Vec2::new(20.0, 0.0), 4.5, color);
     widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
     widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
@@ -445,10 +447,10 @@ fn resume(ui: &egui::Ui, cx: &mut Cx, card: Rect) {
     if done {
         cx.actions.push(ToApp::Resume);
     }
-    ui.painter().rect_filled(card, Rounding::same(PANE_ROUND), theme.stop.gamma_multiply(0.16));
+    ui.painter().rect_filled(card, PANE_ROUND, theme.stop.gamma_multiply(0.16));
     let mut fill = card;
     fill.set_width(card.width() * progress);
-    ui.painter().with_clip_rect(fill).rect_filled(card, Rounding::same(PANE_ROUND), theme.ok.gamma_multiply(0.45));
+    ui.painter().with_clip_rect(fill).rect_filled(card, PANE_ROUND, theme.ok.gamma_multiply(0.45));
     widgets::text(ui, card.center() - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, "Stopped · hold to resume", 17.0, theme.fg, card.width() - 24.0);
     widgets::text(ui, card.center() + Vec2::new(0.0, 13.0), Align2::CENTER_CENTER, "Viewers can't use your controls", 12.5, theme.muted, card.width() - 24.0);
     cx.mark("Resume", card);
@@ -470,7 +472,7 @@ mod tests {
 
     fn frame(ctx: &egui::Context, panel: &mut Panel, events: Vec<egui::Event>) -> Vec<ToApp> {
         let mut actions = Vec::new();
-        let _ = ctx.run(input(events), |ctx| actions = panel.show(ctx).0);
+        ctx.run_pass(input(events), |ctx| actions = panel.show(ctx).0).textures_delta.clear();
         actions
     }
 
@@ -796,7 +798,7 @@ mod tests {
         let ctx = context();
         let mut panel = long_list();
         let before = find(&ctx, &mut panel, "c1");
-        let wheel = |dy: f32| egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, dy), modifiers: Default::default() };
+        let wheel = |dy: f32| egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, dy), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() };
         assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(before.center()), wheel(-100.0)]).is_empty());
         assert_eq!(find(&ctx, &mut panel, "c1").top(), before.top() - 100.0);
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(Pos2::new(PANE.x / 2.0, PANE.y + 30.0)), wheel(100.0)]);
@@ -1059,14 +1061,14 @@ mod tests {
     #[test]
     fn the_icons_are_in_the_fonts() {
         let ctx = context();
-        let _ = ctx.run(Default::default(), |_| {});
+        ctx.run_pass(Default::default(), |_| {}).textures_delta.clear();
         let icons = egui::FontId::new(20.0, egui::FontFamily::Name(theme::ICONS.into()));
         for c in theme::icon::ALL.iter().flat_map(|icon| icon.chars()) {
-            assert!(ctx.fonts(|f| f.has_glyph(&icons, c)), "{c:?}");
+            assert!(ctx.fonts_mut(|f| f.has_glyph(&icons, c)), "{c:?}");
         }
         for family in [egui::FontFamily::Proportional, egui::FontFamily::Name(theme::BOLD.into())] {
             for c in "…·›%éя".chars() {
-                assert!(ctx.fonts(|f| f.has_glyph(&egui::FontId::new(20.0, family.clone()), c)), "{c}");
+                assert!(ctx.fonts_mut(|f| f.has_glyph(&egui::FontId::new(20.0, family.clone()), c)), "{c}");
             }
         }
     }
@@ -1127,7 +1129,7 @@ mod tests {
         }
         assert!(frame(&ctx, &mut panel, vec![button(start - Vec2::new(200.0, 0.0), false)]).is_empty());
         assert!((find(&ctx, &mut panel, "t8 battery").right() - edge).abs() < 0.1, "scrolled to the end");
-        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, 400.0), modifiers: Default::default() };
+        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, 400.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() };
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start), wheel]);
         assert_eq!(find(&ctx, &mut panel, "t0 battery").left(), first.left(), "the stick goes back");
     }
@@ -1167,10 +1169,10 @@ mod tests {
         state.pinned.tiles = vec![tile("Ears", TileKind::Toggle { on: true }, false)];
         panel.set_state(state);
         let mut raster = toolkitosc_raster::Raster::default();
-        let output = ctx.run(input(Vec::new()), |ctx| {
+        let output = ctx.run_pass(input(Vec::new()), |ctx| {
             panel.show(ctx);
         });
-        raster.update_textures(&output.textures_delta);
+        raster.update_textures(output.textures_delta);
         let primitives = ctx.tessellate(output.shapes, 1.0);
         let (width, height) = (SIZE.x as usize, SIZE.y as usize);
         let mut pixels = vec![[0.0f32; 4]; width * height];
@@ -1191,7 +1193,7 @@ mod tests {
         let size = find(&ctx, &mut panel, "c1");
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(size.center())]);
         panel.take_buzz();
-        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, -20.0), modifiers: Default::default() };
+        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, -20.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() };
         for _ in 0..10 {
             frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(size.center()), wheel.clone()]);
             assert!(!panel.take_buzz(), "rows sliding under the pointer");
