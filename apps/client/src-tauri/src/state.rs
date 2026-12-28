@@ -26,6 +26,7 @@ use crate::toys::patterns::Patterns;
 use crate::toys::saved::Saved;
 use crate::toys::Toys;
 use crate::types::{AvatarDetails, OscMessage};
+use crate::voice_commands::VoiceCommands;
 use crate::voicefx::VoiceFx;
 use crate::wardrobe::Wardrobe;
 
@@ -101,6 +102,7 @@ pub struct AppState {
     pub mcp: Mcp,
     /// Your microphone on its way to VRChat, and the effects held on it (see `voicefx`).
     pub voicefx: VoiceFx,
+    pub voice_commands: VoiceCommands,
     pub wardrobe: Wardrobe
 }
 
@@ -136,6 +138,7 @@ impl Default for AppState {
             overlay: Overlay::default(),
             mcp: Mcp::default(),
             voicefx: VoiceFx::default(),
+            voice_commands: VoiceCommands::default(),
             wardrobe: Wardrobe::default()
         }
     }

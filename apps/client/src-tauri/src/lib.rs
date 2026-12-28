@@ -7,7 +7,6 @@ mod boards;
 mod controls;
 mod haptics;
 mod leash;
-#[allow(dead_code)]
 mod voice_commands;
 mod voicefx;
 mod instance;
@@ -265,6 +264,12 @@ pub fn run() {
             wardrobe::commands::wardrobe_delete_folder,
             wardrobe::commands::wardrobe_place,
             // Voice effects
+            voice_commands::commands::voice_commands_settings,
+            voice_commands::commands::voice_commands_save,
+            voice_commands::commands::voice_commands_state,
+            voice_commands::commands::voice_commands_controls,
+            voice_commands::commands::voice_commands_microphones,
+            voice_commands::commands::voice_commands_talk,
             voicefx::commands::voicefx_settings,
             voicefx::commands::voicefx_save,
             voicefx::commands::voicefx_state,

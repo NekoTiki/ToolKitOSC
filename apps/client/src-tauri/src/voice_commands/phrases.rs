@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::names::Spoken;
-use super::words::Language;
+use super::words::{Language, WORDS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
@@ -124,8 +124,12 @@ impl Phrases {
         names
     }
 
-    pub fn grammar(&self, before: &str) -> Vec<String> {
+    pub fn grammar(&self, before: &str, known: &dyn Fn(&str) -> bool) -> Vec<String> {
         let mut lines = Vec::new();
+        let decoys: HashSet<&str> = WORDS.iter().flat_map(|word| word.spoken(self.language)).filter(|name| !self.names.contains_key(*name) && name.split(' ').all(known)).collect();
+        for name in decoys {
+            lines.extend(verbs(self.language).iter().map(|(_, verb)| format!("{before} {}", verb.replace("{}", name)).trim().to_owned()));
+        }
         for name in self.names.keys() {
             for (_, verb) in verbs(self.language) {
                 let command = verb.replace("{}", name);
@@ -139,8 +143,16 @@ impl Phrases {
     }
 
     pub fn hear(&self, said: &[Token], wake: Option<&str>) -> Option<Heard> {
-        let words: Vec<&Token> = said.iter().filter(|token| !fillers(self.language).contains(&token.word.as_str())).collect();
         let wake: Vec<&str> = wake.unwrap_or_default().split_whitespace().collect();
+        let mut words: Vec<Token> = Vec::new();
+        for token in said {
+            let starts = words.len() >= wake.len() && words[words.len() - wake.len()..].iter().map(|token| token.word.as_str()).eq(wake.iter().copied());
+            if starts && token.word == "mes" {
+                words.push(Token { word: "mets".into(), confidence: token.confidence });
+            } else if !fillers(self.language).contains(&token.word.as_str()) {
+                words.push(token.clone());
+            }
+        }
         let longest = self.commands.keys().map(|command| command.split(' ').count()).max()?;
 
         (0..words.len()).find_map(|start| {
@@ -224,8 +236,16 @@ mod tests {
     }
 
     #[test]
+    fn mes_right_after_the_wake_word_is_mets() {
+        let phrases = Phrases::new(&[spoken(&["pantalon"], &[])], Language::French);
+        assert_eq!(phrases.hear(&said("toolkit mes mon pantalon"), Some("toolkit")).unwrap().act, Act::On);
+        assert_eq!(phrases.hear(&said("toolkit enlève mes pantalon"), Some("toolkit")).unwrap().act, Act::Off);
+    }
+
+    #[test]
     fn the_grammar_has_every_wording() {
-        let lines = Phrases::new(&[spoken(&["pantalon"], &[])], Language::French).grammar("toolkit");
+        let lines = Phrases::new(&[spoken(&["pantalon"], &[])], Language::French).grammar("toolkit", &|word| word != "culotte");
         assert!(lines.contains(&"toolkit enlève le pantalon".to_owned()) && lines.contains(&"toolkit active pantalon".to_owned()));
+        assert!(lines.contains(&"toolkit enlève manteau".to_owned()) && !lines.contains(&"toolkit enlève culotte".to_owned()));
     }
 }

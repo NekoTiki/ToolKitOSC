@@ -397,6 +397,7 @@ pub fn refresh(app: &AppHandle) {
     sync(app, false);
     crate::automations::set_profile(app, snapshot.active_profile.clone());
     crate::overlay::setup_changed(app);
+    crate::voice_commands::controls_changed(app);
     let same_avatar = previous.avatar_id == snapshot.avatar_id;
     crate::server::policy::clamp_running(app, same_avatar.then_some(previous.groups.as_slice()), &snapshot.groups);
 }

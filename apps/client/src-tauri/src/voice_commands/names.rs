@@ -12,7 +12,7 @@ pub enum Clue {
     Nothing
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Control {
     pub name: String,
     pub group: String,

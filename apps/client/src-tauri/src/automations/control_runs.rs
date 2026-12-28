@@ -78,7 +78,7 @@ fn truthy(value: Option<Value>) -> bool {
 }
 
 /// What the control is at now, in the shape its command takes.
-fn current(app: &AppHandle, control: &Value) -> Value {
+pub fn current(app: &AppHandle, control: &Value) -> Value {
     let text = |key: &str| control.get(key).and_then(Value::as_str);
     match text("type").unwrap_or_default() {
         "boolean" => json!(truthy(arg(app, text("inputAddress")))),

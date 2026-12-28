@@ -41,6 +41,8 @@ pub struct Overlay {
     panel: Mutex<panel::Panel>
 }
 
+pub use notify::capitalize;
+
 fn overlay(app: &AppHandle) -> &Overlay {
     &app.state::<AppState>().inner().overlay
 }
