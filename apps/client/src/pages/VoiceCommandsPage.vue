@@ -3,6 +3,7 @@ import HotkeyButton from '@renderer/components/settings/HotkeyButton.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
+import VoiceUndressing from '@renderer/components/VoiceUndressing.vue'
 import { useControls } from '@renderer/composables/useControls'
 import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import type { VoiceCommandsHeard, VoiceCommandsSettings } from '@renderer/lib/tauri-bridge'
@@ -15,10 +16,11 @@ const toast = useToast()
 const { settings, state, controls, hotkeyError, change, correct, talk } = useVoiceCommands()
 
 const route = useRoute()
-const tab = ref<'listening' | 'phrases'>(route.query.tab === 'phrases' ? 'phrases' : 'listening')
+const tab = ref<'listening' | 'phrases' | 'undressing'>(route.query.tab === 'phrases' ? 'phrases' : 'listening')
 const TABS = [
   { value: 'listening' as const, label: 'Listening', icon: 'i-lucide-mic' },
-  { value: 'phrases' as const, label: 'What you can say', icon: 'i-lucide-message-square' }
+  { value: 'phrases' as const, label: 'What you can say', icon: 'i-lucide-message-square' },
+  { value: 'undressing' as const, label: 'Undressing', icon: 'i-lucide-shirt' }
 ]
 
 const failed = (title: string) => (error: unknown) => toast.add({ title, description: String(error), color: 'error', icon: 'i-lucide-circle-x' })
@@ -55,6 +57,7 @@ const headline = computed(() => {
 const OUTCOMES: Record<VoiceCommandsHeard['outcome'], { icon: string; class: string }> = {
   done: { icon: 'i-lucide-check', class: 'text-success' },
   refused: { icon: 'i-lucide-triangle-alert', class: 'text-warning' },
+  asking: { icon: 'i-lucide-message-circle-question', class: 'text-primary' },
   'not-understood': { icon: 'i-lucide-circle-help', class: 'text-muted' }
 }
 
@@ -458,6 +461,12 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
           </div>
         </div>
 
+        <VoiceUndressing
+          v-else-if="tab === 'undressing'"
+          @change="save({ undress: $event })"
+          @list="tab = 'phrases'"
+        />
+
         <template v-else>
           <EmptyState
             v-if="!controls.length"
@@ -547,7 +556,7 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
 
             <FormSection
               title="Your controls"
-              description="Press one to change what you call it. Anything that would undress you is refused."
+              :description="`Press one to change what you call it. ${settings.undress.allow ? 'Clothes only come off where you allowed it.' : 'Anything that would undress you is refused.'}`"
             >
               <UInput
                 v-model="search"

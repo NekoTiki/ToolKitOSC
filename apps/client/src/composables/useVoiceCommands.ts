@@ -16,7 +16,8 @@ const EMPTY_STATE: VoiceCommandsState = {
   silent: false,
   heard: '',
   last: null,
-  recent: []
+  recent: [],
+  instance: null
 }
 
 export const AUTOMATIC: VoiceCommandsChoice = { names: [], category: null, reversed: null, ignored: false, everywhere: true }

@@ -7,7 +7,9 @@ use super::words::{Language, WORDS};
 pub enum Act {
     On,
     Off,
-    Toggle
+    Toggle,
+    Naked,
+    Dressed
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -25,7 +27,7 @@ pub struct Token {
 }
 
 pub const UNKNOWN: &str = "[unk]";
-const MIN_CONFIDENCE: f32 = 0.8;
+pub const MIN_CONFIDENCE: f32 = 0.8;
 
 const ENGLISH: &[(Act, &str)] = &[
     (Act::On, "turn on {}"),
@@ -41,6 +43,18 @@ const ENGLISH: &[(Act, &str)] = &[
     (Act::Off, "remove {}"),
     (Act::Off, "{} off"),
     (Act::Toggle, "toggle {}")
+];
+
+const WHOLE: &[(Act, &str)] = &[
+    (Act::Naked, "get me naked"),
+    (Act::Naked, "get naked"),
+    (Act::Naked, "take off everything"),
+    (Act::Naked, "take everything off"),
+    (Act::Naked, "take off all my clothes"),
+    (Act::Dressed, "get dressed"),
+    (Act::Dressed, "get me dressed"),
+    (Act::Dressed, "put everything back on"),
+    (Act::Dressed, "put my clothes back on")
 ];
 
 const FRENCH: &[(Act, &str)] = &[
@@ -59,6 +73,13 @@ fn verbs(language: Language) -> &'static [(Act, &'static str)] {
     match language {
         Language::English => ENGLISH,
         Language::French => FRENCH
+    }
+}
+
+fn whole(language: Language) -> &'static [(Act, &'static str)] {
+    match language {
+        Language::English => WHOLE,
+        Language::French => &[]
     }
 }
 
@@ -115,6 +136,10 @@ impl Phrases {
             .keys()
             .flat_map(|name| verbs(language).iter().map(move |(act, verb)| (verb.replace("{}", name), (*act, name.clone()))))
             .collect();
+        for (act, line) in whole(language) {
+            let words: Vec<&str> = line.split(' ').filter(|word| !fillers(language).contains(word)).collect();
+            phrases.commands.entry(words.join(" ")).or_insert_with(|| (*act, String::new()));
+        }
         phrases
     }
 
@@ -131,6 +156,8 @@ impl Phrases {
         for name in decoys {
             lines.extend(verbs(self.language).iter().map(|(_, verb)| format!("{before} {}", verb.replace("{}", name)).trim().to_owned()));
         }
+        let whole = whole(self.language).iter().filter(|(_, line)| line.split(' ').all(known));
+        lines.extend(whole.map(|(_, line)| format!("{before} {line}").trim().to_owned()));
         for name in self.names.keys() {
             for (_, verb) in verbs(self.language) {
                 let command = verb.replace("{}", name);
@@ -168,7 +195,7 @@ impl Phrases {
                 sure.then(|| Heard {
                     act: *act,
                     name: name.clone(),
-                    controls: self.names[name].clone(),
+                    controls: self.names.get(name).cloned().unwrap_or_default(),
                     ends_cleanly: words.get(end).is_none_or(|token| token.word == UNKNOWN)
                 })
             })
@@ -226,6 +253,17 @@ mod tests {
         let phrases = Phrases::new(&[spoken(&["boots", "shoes"], &[]), yours, spoken(&[], &["boots"])], Language::English);
         assert_eq!(phrases.hear(&said("boots on"), None).unwrap().controls, [1]);
         assert_eq!(phrases.of(0), ["shoes"]);
+    }
+
+    #[test]
+    fn whole_commands_need_no_control() {
+        let act = |text: &str| wardrobe().hear(&said(text), Some("toolkit")).map(|heard| (heard.act, heard.ends_cleanly));
+        assert_eq!(act("toolkit get me naked"), Some((Act::Naked, true)));
+        assert_eq!(act("toolkit take off all my clothes"), Some((Act::Naked, true)));
+        assert_eq!(act("toolkit get naked pants"), Some((Act::Naked, false)));
+        assert_eq!(act("toolkit put my clothes back on"), Some((Act::Dressed, true)));
+        assert_eq!(act("get me naked"), None);
+        assert!(wardrobe().grammar("toolkit", &|word| word != "naked").iter().all(|line| !line.contains("naked")));
     }
 
     #[test]

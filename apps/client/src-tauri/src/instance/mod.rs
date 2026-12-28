@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::{Local, NaiveDateTime, TimeZone};
+use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
 use crate::wrist::protocol::Location;
@@ -31,8 +32,14 @@ pub fn start(app: AppHandle) {
         let mut friends_at: Option<Instant> = None;
         loop {
             let hud = crate::overlay::hud_settings(&app);
-            let location = if hud.enabled && hud.location {
-                let joined = log.poll();
+            let hud = hud.enabled && hud.location;
+            let voice = crate::voice_commands::follows_instance(&app);
+            let joined = (hud || voice) && log.poll();
+            if !hud && !voice {
+                log = Log::default();
+            }
+            crate::voice_commands::in_instance(&app, log.room.as_ref().filter(|_| voice).and_then(|room| room.access));
+            let location = if hud {
                 let stale = FRIENDS_STALE.swap(false, Ordering::Relaxed) || joined || friends_at.is_none_or(|at| at.elapsed() >= FRIENDS_EVERY);
                 if log.room.is_some() && stale {
                     friends_at = Some(Instant::now());
@@ -42,7 +49,6 @@ pub fn start(app: AppHandle) {
                 }
                 log.room.as_ref().map(|room| room.location(friends.as_ref(), now_ms()))
             } else {
-                log = Log::default();
                 friends = None;
                 friends_at = None;
                 None
@@ -61,8 +67,40 @@ pub fn start(app: AppHandle) {
     });
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Access {
+    Public,
+    GroupPublic,
+    GroupPlus,
+    Group,
+    FriendsPlus,
+    Friends,
+    InvitePlus,
+    Invite
+}
+
+fn access(line: &str) -> Option<Access> {
+    let (_, tags) = line[line.find("Joining wrld_")?..].split_once(':')?;
+    let tags: Vec<&str> = tags.trim_end().split('~').skip(1).collect();
+    let has = |name: &str| tags.iter().any(|tag| tag.split('(').next() == Some(name));
+    let kinds = ["hidden", "friends", "private", "group"].into_iter().filter(|kind| has(kind)).collect::<Vec<_>>();
+    match kinds.as_slice() {
+        ["hidden"] => Some(Access::FriendsPlus),
+        ["friends"] => Some(Access::Friends),
+        ["private"] if has("canRequestInvite") => Some(Access::InvitePlus),
+        ["private"] => Some(Access::Invite),
+        ["group"] if tags.contains(&"groupAccessType(public)") => Some(Access::GroupPublic),
+        ["group"] if tags.contains(&"groupAccessType(plus)") => Some(Access::GroupPlus),
+        ["group"] if tags.contains(&"groupAccessType(members)") => Some(Access::Group),
+        [] if !tags.is_empty() && tags.iter().all(|tag| tag.starts_with("region(") || *tag == "ageGate") => Some(Access::Public),
+        _ => None
+    }
+}
+
 #[derive(Debug, Default, PartialEq)]
 struct Room {
+    access: Option<Access>,
     joined_at_ms: u64,
     players: HashSet<String>
 }
@@ -123,7 +161,7 @@ fn newest_log() -> Option<PathBuf> {
 
 fn read_line(room: &mut Option<Room>, line: &str) -> bool {
     if line.contains("[Behaviour] Joining wrld_") {
-        *room = Some(Room { joined_at_ms: timestamp(line).unwrap_or_else(now_ms), players: HashSet::new() });
+        *room = Some(Room { access: access(line), joined_at_ms: timestamp(line).unwrap_or_else(now_ms), players: HashSet::new() });
         return true;
     }
     if line.contains("[Behaviour] OnLeftRoom") || line.contains("VRCApplication: HandleApplicationQuit") {
@@ -180,6 +218,22 @@ mod tests {
         let location = room.location(Some(&friends), room.joined_at_ms + 12 * 60_000 + 5_000);
         assert_eq!(location, Location { minutes: 12, people: 3, friends: Some(1) });
         assert_eq!(room.location(None, room.joined_at_ms).friends, None);
+    }
+
+    #[test]
+    fn the_kind_of_instance_comes_from_its_tags() {
+        let of = |tags: &str| access(&format!("2026.12.20 22:09:54 Debug      -  [Behaviour] Joining wrld_a:1{tags}"));
+        assert_eq!(of("~region(eu)"), Some(Access::Public));
+        assert_eq!(of("~group(grp_a)~groupAccessType(public)~region(eu)"), Some(Access::GroupPublic));
+        assert_eq!(of("~group(grp_a)~groupAccessType(plus)~ageGate~region(eu)"), Some(Access::GroupPlus));
+        assert_eq!(of("~group(grp_a)~groupAccessType(members)~region(us)"), Some(Access::Group));
+        assert_eq!(of("~hidden(usr_me)~region(eu)"), Some(Access::FriendsPlus));
+        assert_eq!(of("~friends(usr_me)~region(eu)"), Some(Access::Friends));
+        assert_eq!(of("~private(usr_me)~canRequestInvite~region(eu)"), Some(Access::InvitePlus));
+        assert_eq!(of("~private(usr_me)~region(eu)"), Some(Access::Invite));
+        for unknown in ["", "~party(usr_me)~region(eu)", "~group(grp_a)~region(eu)", "~group(grp_a)~groupAccessType(new)", "~private(usr_me)~group(grp_a)"] {
+            assert_eq!(of(unknown), None, "{unknown}");
+        }
     }
 
     #[test]

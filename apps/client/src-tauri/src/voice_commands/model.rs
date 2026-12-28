@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::words::{Category, Language};
+use crate::instance::Access;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -11,8 +12,23 @@ pub struct Settings {
     pub wake_word: String,
     pub talk: bool,
     pub hotkey: String,
+    pub undress: Undress,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub corrections: Vec<Correction>
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Undress {
+    pub allow: bool,
+    pub places: Vec<Access>,
+    pub ask: bool
+}
+
+impl Default for Undress {
+    fn default() -> Self {
+        Self { allow: false, places: vec![Access::Friends, Access::InvitePlus, Access::Invite], ask: false }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -37,7 +53,7 @@ pub struct Correction {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { language: Language::English, mic: None, wake: true, wake_word: "toolkit".into(), talk: true, hotkey: String::new(), corrections: Vec::new() }
+        Self { language: Language::English, mic: None, wake: true, wake_word: "toolkit".into(), talk: true, hotkey: String::new(), undress: Undress::default(), corrections: Vec::new() }
     }
 }
 
@@ -100,6 +116,12 @@ mod tests {
         settings.correct(correction("one", "a", "boots", true));
         let json = serde_json::to_string(&settings).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);
+    }
+
+    #[test]
+    fn an_older_file_doesnt_allow_undressing() {
+        let settings: Settings = serde_json::from_str(r#"{"wake":true,"wakeWord":"toolkit"}"#).unwrap();
+        assert_eq!(settings.undress, Undress { allow: false, places: vec![Access::Friends, Access::InvitePlus, Access::Invite], ask: false });
     }
 
     #[test]
