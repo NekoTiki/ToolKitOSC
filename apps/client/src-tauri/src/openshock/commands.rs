@@ -29,11 +29,10 @@ pub fn openshock_recheck(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn openshock_refresh(app: AppHandle) -> Result<(), String> {
+pub async fn openshock_refresh(app: AppHandle) -> Result<(), String> {
     crate::addons::require(&app, "openshock")?;
     super::refresh_hubs(&app);
-    super::refresh_key(&app);
-    Ok(())
+    super::update_key(&app).await
 }
 
 #[tauri::command]

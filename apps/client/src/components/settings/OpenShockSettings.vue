@@ -60,8 +60,21 @@ const statusInfo = computed<StatusInfo>(() => {
   }
 })
 
+const refreshing = ref(false)
+
+const refresh = async (): Promise<void> => {
+  refreshing.value = true
+  try {
+    await api.openShockRefresh()
+  } catch (error) {
+    toast.add({ title: 'Could not refresh the API key', description: String(error), color: 'error' })
+  } finally {
+    refreshing.value = false
+  }
+}
+
 onMounted(() => {
-  if (status.value === 'valid') void api.openShockRefresh()
+  if (status.value === 'valid') void refresh()
 })
 </script>
 
@@ -69,6 +82,22 @@ onMounted(() => {
   <SettingsColumns>
     <template #left>
       <FormSection title="API key">
+        <template
+          v-if="status === 'valid'"
+          #actions
+        >
+          <UTooltip text="Read the key's permissions, limits and expiry again, and your shockers">
+            <UButton
+              class="min-h-10"
+              label="Refresh"
+              icon="i-lucide-refresh-cw"
+              color="neutral"
+              variant="ghost"
+              :loading="refreshing"
+              @click="refresh"
+            />
+          </UTooltip>
+        </template>
         <UFormField
           label="API key"
           :ui="{ label: 'sr-only' }"

@@ -553,24 +553,33 @@ pub fn refresh_hubs(app: &AppHandle) {
     });
 }
 
-pub fn refresh_key(app: &AppHandle) {
-    let Some(token) = openshock(app).inner.lock().unwrap().token.clone() else {
-        return;
+pub async fn update_key(app: &AppHandle) -> Result<(), String> {
+    let token = openshock(app).inner.lock().unwrap().token.clone().ok_or("No OpenShock token saved")?;
+    let key = match rest::key(&openshock(app).client, &token).await {
+        Ok(key) => key,
+        Err(err) => {
+            if matches!(err, Failure::Key(_)) {
+                recheck(app);
+            }
+            return Err(err.to_string());
+        }
     };
+    {
+        let mut inner = openshock(app).inner.lock().unwrap();
+        if inner.token.as_ref() != Some(&token) {
+            return Ok(());
+        }
+        inner.key = Some(key);
+    }
+    emit_state(app);
+    Ok(())
+}
+
+fn refresh_key(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        match rest::key(&openshock(&app).client, &token).await {
-            Ok(key) => {
-                {
-                    let mut inner = openshock(&app).inner.lock().unwrap();
-                    if inner.token.as_ref() != Some(&token) {
-                        return;
-                    }
-                    inner.key = Some(key);
-                }
-                emit_state(&app);
-            }
-            Err(err) => tracing::warn!("Couldn't read the OpenShock key's details: {err}")
+        if let Err(err) = update_key(&app).await {
+            tracing::warn!("Couldn't read the OpenShock key's details: {err}");
         }
     });
 }
