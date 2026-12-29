@@ -22,16 +22,16 @@
     "vue": "^3.5.0"
   },
   "devDependencies": {
-    "@nuxt/ui": "^4.11.0",
-    "eslint-plugin-vue": "^10.10.0",
-    "ts-json-schema-generator": "^2.9.0",
-    "typescript-eslint": "^8.69.0",
-    "vitest": "^5.0.4",
-    "vue": "^3.5.42",
-    "vue-eslint-parser": "^10.4.1",
-    "vue-tsc": "^3.3.11"
+    "@nuxt/ui": "^4.13.3",
+    "eslint-plugin-vue": "^10.14.0",
+    "ts-json-schema-generator": "^3.0.0",
+    "typescript-eslint": "^8.78.0",
+    "vitest": "^5.1.2",
+    "vue": "^3.5.48",
+    "vue-eslint-parser": "^10.5.1",
+    "vue-tsc": "^3.4.5"
   },
   "dependencies": {
-    "@fontsource-variable/outfit": "^5.3.0"
+    "@fontsource-variable/outfit": "^6.0.0"
   }
 }

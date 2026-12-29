@@ -47,12 +47,11 @@ fn threads() -> usize {
 }
 
 impl Raster {
-    pub fn update_textures(&mut self, delta: &TexturesDelta) {
-        for (id, change) in &delta.set {
-            let (size, pixels): ([usize; 2], Vec<[f32; 4]>) = match &change.image {
-                ImageData::Color(image) => (image.size, image.pixels.iter().map(|c| rgba(*c)).collect()),
-                ImageData::Font(image) => (image.size, image.srgba_pixels(None).map(rgba).collect())
-            };
+    pub fn update_textures(&mut self, mut delta: TexturesDelta) {
+        for (id, change) in delta.set.iter().flat_map(|(id, changes)| changes.iter().map(move |change| (id, change))) {
+            let ImageData::Color(image) = &change.image;
+            let size = image.resolution();
+            let pixels: Vec<[f32; 4]> = image.pixels().iter().map(|c| rgba(*c)).collect();
             match change.pos {
                 Some([x, y]) => {
                     let Some(texture) = self.textures.get_mut(id) else {
@@ -71,6 +70,7 @@ impl Raster {
         for id in &delta.free {
             self.textures.remove(id);
         }
+        delta.clear();
     }
 
     /// Draws everything into `out` (premultiplied RGBA floats, `width` × `height`), cleared first.
@@ -218,11 +218,11 @@ mod tests {
     #[test]
     fn draws_a_filled_rect() {
         let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(20.0, 10.0))), ..Default::default() }, |ctx| {
+        let output = ctx.run_pass(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(20.0, 10.0))), ..Default::default() }, |ctx| {
             ctx.layer_painter(egui::LayerId::background()).rect_filled(egui::Rect::from_min_size(egui::pos2(5.0, 2.0), egui::vec2(10.0, 6.0)), 0.0, egui::Color32::RED);
         });
         let mut raster = Raster::default();
-        raster.update_textures(&output.textures_delta);
+        raster.update_textures(output.textures_delta);
         let primitives = ctx.tessellate(output.shapes, 1.0);
         let mut pixels = vec![[0.0; 4]; 20 * 10];
         raster.draw(&primitives, 1.0, &mut pixels, 20, 10);
@@ -239,14 +239,14 @@ mod tests {
         let ctx = egui::Context::default();
         ctx.set_pixels_per_point(scale);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width as f32 / scale, height as f32 / scale));
-        let output = ctx.run(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
+        let output = ctx.run_pass(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
             let painter = ctx.layer_painter(egui::LayerId::background());
             painter.rect_filled(screen.shrink(3.3), 22.0, egui::Color32::from_rgba_unmultiplied(20, 120, 200, 130));
             painter.circle_stroke(screen.center(), 41.7, egui::Stroke::new(5.0_f32, egui::Color32::GOLD));
             painter.text(screen.center(), egui::Align2::CENTER_CENTER, "Across every band", egui::FontId::proportional(19.0), egui::Color32::WHITE);
         });
         let mut raster = Raster::default();
-        raster.update_textures(&output.textures_delta);
+        raster.update_textures(output.textures_delta);
         let primitives = ctx.tessellate(output.shapes, scale);
         let drawn = |bands: usize| {
             let mut pixels = vec![[0.5; 4]; width * height];

@@ -1,4 +1,4 @@
-import type { ControlTypes } from '@toolkitosc/shared-ui'
+import type { ControlTypes } from '@toolkitosc/shared-ui/types'
 
 import { getSettings } from '~~/server/utils/serverSettings'
 

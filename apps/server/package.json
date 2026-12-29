@@ -15,29 +15,29 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@libsql/client": "^0.15.15",
+    "@libsql/client": "^0.18.0",
     "@nuxt/eslint": "^1.17.0",
-    "@nuxt/ui": "^4.11.0",
+    "@nuxt/ui": "^4.13.3",
     "@resvg/resvg-js": "^2.6.2",
     "@toolkitosc/shared-ui": "*",
     "@types/jsonwebtoken": "^9.0.10",
     "@vueuse/nuxt": "^14.4.0",
-    "crossws": "^0.4.12",
-    "drizzle-orm": "^0.44.6",
-    "eslint": "^10.9.1",
+    "crossws": "^0.4.17",
+    "drizzle-orm": "^0.45.4",
+    "eslint": "^10.17.0",
     "jsonwebtoken": "^9.0.3",
     "lodash": "^4.18.1",
-    "nuxt": "^4.5.2",
-    "nuxt-auth-utils": "^0.5.30",
-    "vue": "^3.5.42",
-    "vue-router": "^5.3.0",
-    "zod": "^4.6.5"
+    "nuxt": "^4.7.1",
+    "nuxt-auth-utils": "^0.5.34",
+    "vue": "^3.5.48",
+    "vue-router": "^5.7.7",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/lodash": "^4.17.25",
-    "drizzle-kit": "^0.31.5",
-    "prettier": "^3.9.6",
-    "sharp": "^0.35.4",
-    "vitest": "^5.0.5"
+    "@types/lodash": "^4.17.28",
+    "drizzle-kit": "^0.31.11",
+    "prettier": "^3.10.3",
+    "sharp": "^0.35.6",
+    "vitest": "^5.1.2"
   }
 }

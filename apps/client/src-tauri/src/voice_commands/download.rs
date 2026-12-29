@@ -133,6 +133,7 @@ mod tests {
 
     #[test]
     #[ignore]
+    #[allow(deprecated)]
     fn the_real_engine_downloads_loads_and_hears_the_microphone() {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let dir = std::env::temp_dir().join(format!("tkosc-voice-real-{}", std::process::id()));

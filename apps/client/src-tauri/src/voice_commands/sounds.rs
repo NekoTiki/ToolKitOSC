@@ -77,7 +77,7 @@ pub fn play_now(pack: Pack, sound: Sound, cable: Option<&str>) -> Result<(), Str
     let mut left = samples.into_iter();
     let stream = device
         .build_output_stream(
-            &config,
+            config,
             move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
                 for frame in data.chunks_mut(channels as usize) {
                     frame.fill(left.next().unwrap_or(0.0));

@@ -57,7 +57,7 @@ fn decode(bytes: &[u8]) -> Option<ColorImage> {
 }
 
 fn draw(ui: &Ui, center: Pos2, size: f32, color: Color32, key: &str, bytes: impl FnOnce() -> Option<Vec<u8>>) -> bool {
-    let id = Id::new(("picture", key));
+    let id = Id::unique(("picture", key));
     let known = ui.data(|data| data.get_temp::<Option<TextureHandle>>(id));
     let texture = known.unwrap_or_else(|| {
         let texture = bytes().and_then(|bytes| decode(&bytes)).map(|image| ui.ctx().load_texture(key, image, TextureOptions::LINEAR));
@@ -67,7 +67,7 @@ fn draw(ui: &Ui, center: Pos2, size: f32, color: Color32, key: &str, bytes: impl
     let Some(texture) = texture else {
         return false;
     };
-    let shape = texture.size_vec2();
+    let shape = texture.resolution_vec2();
     let rect = Rect::from_center_size(center, shape * (size / shape.max_elem()));
     ui.painter().image(texture.id(), rect, Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0)), color);
     true
@@ -108,7 +108,7 @@ mod tests {
     fn every_picture_decodes() {
         for (name, bytes) in LOVENSE.iter().chain([&HEADSET]) {
             let image = decode(bytes).unwrap_or_else(|| panic!("{name}"));
-            assert!(image.pixels.iter().any(|pixel| pixel.a() == 255), "{name}");
+            assert!(image.pixels().iter().any(|pixel| pixel.a() == 255), "{name}");
         }
         assert!(decode(b"not a picture").is_none());
     }

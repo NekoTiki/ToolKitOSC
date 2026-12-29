@@ -20,7 +20,7 @@
 //! `--osc` args (`osc::udp` still owns that fixed-port *sender*, which this supplements rather
 //! than replaces via `osc::commands::send_osc_message`'s automatic fallback).
 //!
-//! `VRChatOSC::new(None)` lets the crate auto-pick a non-loopback interface for its own mDNS
+//! `VRChatOsc::new(None)` lets the crate auto-pick a non-loopback interface for its own mDNS
 //! multicast join, rather than forcing loopback: VRChat's OSCQuery HTTP tree is loopback-only, but
 //! its OSC transport (and the mDNS traffic advertising it) is bound to `0.0.0.0` and, on a machine
 //! with a VPN/virtual adapter (e.g. Tailscale), actually observed reachable via that real
@@ -33,7 +33,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager};
-use vrchat_osc::{models::OscNode, models::OscRootNode, models::OscValue, ServiceType, VRChatOSC};
+use vrchat_osc::{models::OscNode, models::OscRootNode, models::OscValue, ServiceType, VRChatOsc};
 
 use super::udp::{flatten_packet, handle_message, Origin};
 use super::{cache, codec};
@@ -57,7 +57,7 @@ const AVATAR_LOAD_PULL_RETRY_DELAY: Duration = Duration::from_secs(2);
 /// logic for VRChat's avatar still loading, a transient GET failure, etc. - the next tick a few
 /// seconds later covers all of those, and `handle_message`'s own dedup means re-asserting an
 /// unchanged value here is a no-op rather than something this loop needs to track separately.
-async fn poll_avatar_changes(app: AppHandle, vrchat_osc: Arc<VRChatOSC>, addr: SocketAddr) {
+async fn poll_avatar_changes(app: AppHandle, vrchat_osc: Arc<VRChatOsc>, addr: SocketAddr) {
     loop {
         if let Ok(node) = vrchat_osc.get_parameter_from_addr("/avatar/change", addr).await {
             // VRChat answered, so it's still there - even if no parameter has changed (and so
@@ -84,25 +84,27 @@ async fn poll_avatar_changes(app: AppHandle, vrchat_osc: Arc<VRChatOSC>, addr: S
 }
 
 pub async fn run(app: AppHandle) -> anyhow::Result<()> {
-    let vrchat_osc = VRChatOSC::new(None).await?;
+    let vrchat_osc = Arc::new(VRChatOsc::new(None).await?);
 
     let discovery_app = app.clone();
-    let discovery_vrchat_osc = vrchat_osc.clone();
+    let discovery_vrchat_osc = Arc::downgrade(&vrchat_osc);
     vrchat_osc
         .on_connect(move |service| match service {
-            ServiceType::Osc(name, addr) if name.starts_with(VRCHAT_SERVICE_PREFIX) => {
-                tracing::info!("Discovered VRChat OSC target via OSCQuery: {name} at {addr}");
+            ServiceType::Osc(service) if service.name().starts_with(VRCHAT_SERVICE_PREFIX) => {
+                tracing::info!("Discovered VRChat OSC target via OSCQuery: {service}");
                 let state = discovery_app.state::<AppState>();
-                *state.oscquery_target.lock().unwrap() = Some(addr);
+                *state.oscquery_target.lock().unwrap() = Some(service.addr());
             }
-            ServiceType::OscQuery(name, addr) if name.starts_with(VRCHAT_SERVICE_PREFIX) => {
-                tracing::info!("Discovered VRChat OSCQuery service: {name} at {addr}");
+            ServiceType::OscQuery(service) if service.name().starts_with(VRCHAT_SERVICE_PREFIX) => {
+                tracing::info!("Discovered VRChat OSCQuery service: {service}");
                 let state = discovery_app.state::<AppState>();
-                *state.oscquery_http_target.lock().unwrap() = Some(addr);
+                *state.oscquery_http_target.lock().unwrap() = Some(service.addr());
 
                 let app = discovery_app.clone();
-                let vrchat_osc = discovery_vrchat_osc.clone();
-                let task = tokio::spawn(async move { poll_avatar_changes(app, vrchat_osc, addr).await });
+                let Some(vrchat_osc) = discovery_vrchat_osc.upgrade() else {
+                    return;
+                };
+                let task = tokio::spawn(async move { poll_avatar_changes(app, vrchat_osc, service.addr()).await });
 
                 // Replace, not just set: a rediscovery (VRChat restarted its OSCQuery service at a
                 // new address) must stop the old poll rather than leaving it running forever

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use tauri::tray::TrayIcon;
 use tokio::net::UdpSocket;
-use vrchat_osc::VRChatOSC;
+use vrchat_osc::VRChatOsc;
 
 use crate::addons::Addons;
 use crate::automations::Automations;
@@ -56,7 +56,7 @@ pub struct AppState {
     /// for a new discovery event.
     pub oscquery_http_target: Mutex<Option<SocketAddr>>,
     /// Kept alive for the app's lifetime once `osc::oscquery::run` creates it - see that module.
-    pub oscquery: Mutex<Option<Arc<VRChatOSC>>>,
+    pub oscquery: Mutex<Option<Arc<VRChatOsc>>>,
     /// The task polling VRChat's OSCQuery tree for avatar changes (see `osc::oscquery`) - aborted
     /// and replaced whenever VRChat's OSCQuery service is rediscovered at a new address, so a
     /// stale poll never keeps running against an address that's no longer VRChat.

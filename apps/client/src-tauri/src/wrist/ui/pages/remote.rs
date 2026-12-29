@@ -1,7 +1,7 @@
 use std::f32::consts::TAU;
 
 use egui::epaint::Mesh;
-use egui::{Align2, Color32, Pos2, Rect, Rounding, Shape, Stroke, Ui, Vec2};
+use egui::{Align2, Color32, Pos2, Rect, Shape, Stroke, Ui, Vec2};
 
 use super::controls::Grid;
 use super::Page;
@@ -130,7 +130,7 @@ impl Remote {
 
             let rect = row(i);
             let bound = slot.control.is_some();
-            ui.painter().rect_filled(rect, Rounding::same(ROW_ROUND), if fill == Color32::TRANSPARENT { cx.theme.well } else { fill });
+            ui.painter().rect_filled(rect, ROW_ROUND, if fill == Color32::TRANSPARENT { cx.theme.well } else { fill });
             ui.painter().circle_filled(rect.left_center() + Vec2::new(17.0, 0.0), 10.0, color);
             widgets::bold(ui, rect.left_center() + Vec2::new(17.0, 0.0), Align2::CENTER_CENTER, &slot.index.to_string(), SMALL, SLOT_INK, 20.0);
             widgets::two_line_text(ui, rect.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, slot.control.as_deref().unwrap_or("Not bound"), SMALL, if bound { cx.theme.fg } else { cx.theme.muted }, rect.width() - 42.0);
@@ -222,7 +222,7 @@ impl Remote {
                 }
             });
             if !person.connected {
-                ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), Color32::from_black_alpha(110));
+                ui.painter().rect_filled(rect, TILE_ROUND, Color32::from_black_alpha(110));
             } else if cx.clicked(rect) {
                 opened = Some(person.id.clone());
             }

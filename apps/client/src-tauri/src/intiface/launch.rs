@@ -108,7 +108,9 @@ pub async fn port_open(host: &str, port: u16) -> bool {
 pub fn running() -> bool {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
-    let mut system = System::new();
+    let Ok(mut system) = System::new() else {
+        return false;
+    };
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
 
     system.processes().values().any(|process| {

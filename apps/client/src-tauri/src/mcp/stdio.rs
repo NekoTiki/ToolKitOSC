@@ -107,6 +107,7 @@ fn parse(body: &str) -> Option<Value> {
 
 pub fn run() -> std::process::ExitCode {
     // reqwest's TLS wants it even for plain http (see lib.rs).
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let dir = data_dir();
     let key = dir.as_ref().and_then(|dir| crate::secrets::get_in(dir, super::KEY_SECRET));

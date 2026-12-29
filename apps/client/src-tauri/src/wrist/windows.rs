@@ -49,8 +49,8 @@ impl<V: View> Canvas<V> {
         let mut actions = Vec::new();
         let view = &mut self.view;
         let stale = &mut self.stale;
-        let output = self.ctx.run(input, |ctx| (actions, *stale) = view.show(ctx));
-        self.raster.update_textures(&output.textures_delta);
+        let output = self.ctx.run_pass(input, |ctx| (actions, *stale) = view.show(ctx));
+        self.raster.update_textures(output.textures_delta);
         let primitives = self.ctx.tessellate(output.shapes, scale);
         self.size = ((V::SIZE.x * scale) as usize, (V::SIZE.y * scale) as usize);
         self.pixels.resize(self.size.0 * self.size.1, [0.0; 4]);
@@ -123,7 +123,7 @@ impl Mouse {
                     MouseScrollDelta::PixelDelta(pixels) => pixels.y as f32 / scale,
                     _ => return None
                 };
-                Some(Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, y), modifiers: Default::default() })
+                Some(Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, y), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() })
             }
             _ => None
         }

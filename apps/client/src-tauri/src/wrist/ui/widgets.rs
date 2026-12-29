@@ -7,8 +7,8 @@
 //! pressed and let go on them. Stop acts the moment it's poked (`pressed`).
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use egui::epaint::{tessellator::path, Mesh, RectShape, Vertex, WHITE_UV};
-use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, UiBuilder, Vec2};
+use egui::epaint::{tessellator::path, Mesh, RectShape, RoundedRect, Vertex, WHITE_UV};
+use egui::{Align, Align2, Color32, FontFamily, FontId, Layout, Pos2, Rect, Sense, Shape, Stroke, Ui, UiBuilder, Vec2};
 
 use super::theme::*;
 use super::{pictures, Cx};
@@ -37,7 +37,7 @@ pub fn two_line_text(ui: &Ui, pos: Pos2, anchor: Align2, text: &str, size: f32, 
     let mut job = egui::text::LayoutJob::simple(text.to_owned(), FontId::proportional(size), color, width.max(0.0));
     job.wrap.max_rows = 2;
     job.halign = anchor.x();
-    let galley = ui.fonts(|fonts| fonts.layout_job(job));
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let at = Align2([Align::Min, anchor.y()]).anchor_size(pos, galley.size()).min;
     ui.painter().galley(at, galley, color);
 }
@@ -57,14 +57,18 @@ pub fn bold_width(ui: &Ui, text: &str, size: f32) -> f32 {
     egui::WidgetText::from(text).into_galley(ui, None, f32::INFINITY, FontId::new(size, FontFamily::Name(BOLD.into()))).size().x
 }
 
+pub fn wheel(input: &egui::InputState) -> f32 {
+    input.events.iter().map(|event| if let egui::Event::MouseWheel { delta, .. } = event { delta.y } else { 0.0 }).sum()
+}
+
 pub fn pane(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
-    ui.painter().rect_filled(rect, Rounding::same(round), theme.base.gamma_multiply(theme.glass));
+    ui.painter().rect_filled(rect, round, theme.base.gamma_multiply(theme.glass));
     sheen(ui, rect, round, theme.sheen);
 }
 
 fn sheen(ui: &Ui, rect: Rect, round: f32, [top, bottom]: [Color32; 2]) {
     let mut outline = Vec::new();
-    path::rounded_rectangle(&mut outline, rect, Rounding::same(round));
+    path::rounded_rectangle(&mut outline, RoundedRect::new(rect, round));
     let vertex = |pos: Pos2| Vertex { pos, uv: WHITE_UV, color: top.lerp_to_gamma(bottom, ((pos.y - rect.top()) / rect.height()).clamp(0.0, 1.0)) };
     let mut mesh = Mesh::default();
     mesh.vertices.push(vertex(rect.center() + Vec2::new(0.137, 0.271)));
@@ -75,18 +79,18 @@ fn sheen(ui: &Ui, rect: Rect, round: f32, [top, bottom]: [Color32; 2]) {
 }
 
 pub fn well(ui: &Ui, theme: &Theme, rect: Rect) {
-    ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), theme.well);
+    ui.painter().rect_filled(rect, TILE_ROUND, theme.well);
 }
 
 pub fn lit(ui: &Ui, theme: &Theme, rect: Rect, round: f32, color: Color32) {
-    ui.painter().add(RectShape::filled(rect.expand(2.0), Rounding::same(round + 2.0), color.gamma_multiply(0.22)).with_blur_width(12.0));
-    ui.painter().rect_filled(rect, Rounding::same(round), color.gamma_multiply(0.42));
+    ui.painter().add(RectShape::filled(rect.expand(2.0), round + 2.0, color.gamma_multiply(0.22)).with_blur_width(12.0));
+    ui.painter().rect_filled(rect, round, color.gamma_multiply(0.42));
     sheen(ui, rect, round, theme.sheen);
 }
 
 pub fn pressable(ui: &Ui, theme: &Theme, rect: Rect, round: f32) {
     let fill = if hovered(ui, rect) { theme.raised.gamma_multiply(1.8) } else { theme.raised };
-    ui.painter().rect_filled(rect, Rounding::same(round), fill);
+    ui.painter().rect_filled(rect, round, fill);
     sheen(ui, rect, round, theme.sheen);
 }
 
@@ -286,7 +290,7 @@ pub fn switch_in(ui: &mut Ui, cx: &mut Cx, rect: Rect, title: &str, sub: &str, o
     row_in(ui, cx, rect, 14.0, title, sub, |ui, _| {
         let track = take(ui, 58.0, 32.0);
         let (fill, knob) = if on { (theme.primary.gamma_multiply(0.75), track.right() - 16.0) } else { (theme.raised, track.left() + 16.0) };
-        ui.painter().rect_filled(track, Rounding::same(PILL), fill);
+        ui.painter().rect_filled(track, PILL, fill);
         ui.painter().circle_filled(Pos2::new(knob, track.center().y), 12.0, Color32::WHITE);
     });
     cx.clicked(rect)
@@ -302,8 +306,8 @@ pub fn track(ui: &Ui, cx: &Cx, rect: Rect, y: f32, level: f64) {
     let (left, right) = (rect.left() + TRACK_END, rect.right() - TRACK_END);
     let x = left + (right - left) * level.clamp(0.0, 1.0) as f32;
     let line = |from: f32, to: f32| Rect::from_min_max(Pos2::new(from, y - 5.0), Pos2::new(to, y + 5.0));
-    ui.painter().rect_filled(line(left - 10.0, right + 10.0), Rounding::same(PILL), Color32::from_black_alpha(110));
-    ui.painter().rect_filled(line(left - 10.0, x), Rounding::same(PILL), cx.theme.secondary);
+    ui.painter().rect_filled(line(left - 10.0, right + 10.0), PILL, Color32::from_black_alpha(110));
+    ui.painter().rect_filled(line(left - 10.0, x), PILL, cx.theme.secondary);
     ui.painter().circle_filled(Pos2::new(x, y), 11.0, Color32::WHITE);
 }
 
@@ -326,10 +330,10 @@ pub fn hold_action(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, hint: &str, co
     let theme = cx.theme;
     let held = wait == 0 && cx.held(ui, rect, true).is_some();
     let (progress, fired) = cx.hold(label, held, length);
-    ui.painter().rect_filled(rect, Rounding::same(TILE_ROUND), color.gamma_multiply(if wait > 0 { 0.10 } else { 0.28 }));
+    ui.painter().rect_filled(rect, TILE_ROUND, color.gamma_multiply(if wait > 0 { 0.10 } else { 0.28 }));
     if progress > 0.0 {
         let filled = rect.with_max_x(rect.left() + rect.width() * progress);
-        ui.painter().with_clip_rect(filled).rect_filled(rect, Rounding::same(TILE_ROUND), color.gamma_multiply(0.55));
+        ui.painter().with_clip_rect(filled).rect_filled(rect, TILE_ROUND, color.gamma_multiply(0.55));
     }
     let ready = format!("Ready in {wait} s");
     two_lines(ui, theme, rect, if wait > 0 { &ready } else if progress > 0.0 { "Keep holding" } else { label }, hint, if wait > 0 { theme.muted } else { theme.fg });
@@ -379,10 +383,10 @@ pub fn fader_in(ui: &Ui, cx: &mut Cx, rect: Rect, name: &str, value: f32, range:
 
 /// A thin bar in `rect`, filled to `level`, 0–1.
 pub fn bar(ui: &Ui, cx: &Cx, rect: Rect, level: f64, color: Color32) {
-    ui.painter().rect_filled(rect, Rounding::same(PILL), cx.theme.line);
+    ui.painter().rect_filled(rect, PILL, cx.theme.line);
     let mut fill = rect;
     fill.set_width(rect.width() * level.clamp(0.0, 1.0) as f32);
-    ui.painter().rect_filled(fill, Rounding::same(PILL), color);
+    ui.painter().rect_filled(fill, PILL, color);
 }
 
 /// Where a `scroll_list` is, kept by its page across frames.
@@ -417,9 +421,9 @@ fn drag_scroll(ui: &Ui, cx: &mut Cx, scroll: &mut Scroll, area: Rect, max: f32, 
             scroll.dragging = false;
         }
     }
-    let wheel = ui.input(|i| i.raw_scroll_delta.y);
-    if wheel != 0.0 && hovered(ui, area) {
-        scroll.offset -= wheel;
+    let turned = ui.input(wheel);
+    if turned != 0.0 && hovered(ui, area) {
+        scroll.offset -= turned;
     }
     // Clamped every frame: the list may have got shorter.
     scroll.offset = scroll.offset.clamp(0.0, max);
@@ -491,8 +495,8 @@ pub fn scroll_list<T>(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, items: &[T]
         let track = Rect::from_min_max(Pos2::new(area.right() - 4.0, area.top()), area.right_bottom());
         let thumb = (area.height() * area.height() / content).max(16.0);
         let top = track.top() + (track.height() - thumb) * scroll.offset / max;
-        ui.painter().rect_filled(track, Rounding::same(PILL), cx.theme.line);
-        ui.painter().rect_filled(Rect::from_min_size(Pos2::new(track.left(), top), Vec2::new(track.width(), thumb)), Rounding::same(PILL), cx.theme.muted);
+        ui.painter().rect_filled(track, PILL, cx.theme.line);
+        ui.painter().rect_filled(Rect::from_min_size(Pos2::new(track.left(), top), Vec2::new(track.width(), thumb)), PILL, cx.theme.muted);
     }
 }
 
