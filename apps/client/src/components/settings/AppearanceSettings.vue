@@ -2,6 +2,7 @@
 import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
+import { useCompact } from '@renderer/composables/useCompact'
 import { useControlsView } from '@renderer/composables/useControlsView'
 import type { ColorFamilyWithoutNeutral } from '@renderer/composables/useTheme'
 import { COLOR_FAMILIES, useTheme } from '@renderer/composables/useTheme'
@@ -28,6 +29,7 @@ const DEFAULT_SECONDARY: ColorFamilyWithoutNeutral = 'orange'
 
 const { selectedPrimary, selectedSecondary, setTheme } = useTheme()
 const { density } = useControlsView()
+const { compact } = useCompact()
 
 const primary = computed(() => selectedPrimary.value ?? DEFAULT_PRIMARY)
 const secondary = computed(() => selectedSecondary.value ?? DEFAULT_SECONDARY)
@@ -149,6 +151,16 @@ const previewOptions = computed(() => ['Happy', 'Blush', 'Smug', 'Sad'].map((nam
             { value: 'm', label: 'Medium' },
             { value: 'l', label: 'Large' }
           ]"
+        />
+      </FormSection>
+
+      <FormSection
+        title="Compact mode"
+        description="Shows more in less space. The Add-ons button counts your add-ons by status, and its list becomes a grid of icons."
+      >
+        <USwitch
+          v-model="compact"
+          label="Use compact mode"
         />
       </FormSection>
     </template>
