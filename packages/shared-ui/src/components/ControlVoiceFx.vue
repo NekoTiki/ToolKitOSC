@@ -123,7 +123,7 @@ const BUTTON =
       <!-- All in one: pick the effect, then the strength. -->
       <div
         v-if="pick"
-        class="grid w-full gap-1.5 [--fader-h:calc(var(--tile-control)*0.62)]"
+        class="grid w-full grid-cols-[minmax(0,1fr)] gap-1.5 [--fader-h:calc(var(--tile-control)*0.62)]"
         @click.stop
       >
         <div

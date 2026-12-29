@@ -135,6 +135,7 @@ export interface ControlEditor {
   model: Ref<AnyDraft>
   type: WritableComputedRef<ControlType['type'] | undefined>
   problem: ComputedRef<string | undefined>
+  untryable: ComputedRef<string | undefined>
   addresses: ComputedRef<{ label: string; value: string }[]>
   presetId: WritableComputedRef<string>
   openShockAvailable: ComputedRef<boolean>
@@ -224,10 +225,8 @@ export function useControlEditor(source: ControlType | ControlType['type']): Con
     { immediate: true }
   )
 
-  const problem = computed((): string | undefined => {
+  const untryable = computed((): string | undefined => {
     const m = model.value
-
-    if (!m.name?.trim()) return 'Give the control a name.'
 
     switch (m.type) {
       case 'boolean':
@@ -244,8 +243,7 @@ export function useControlEditor(source: ControlType | ControlType['type']): Con
         if (!(m.inputs as BooleanGroupControl['inputs'] | undefined)?.some((input) => input.inputAddress)) return 'Add at least one parameter.'
         break
       case 'boolean-enum':
-        if (!m.inputs?.length || (m.inputs as BooleanEnumControl['inputs']).some((input) => !input.name.trim())) return 'Every option needs a name.'
-        if (!togglesOf(m.inputs as BooleanEnumControl['inputs']).length) return 'Pick at least one toggle.'
+        if (!togglesOf((m.inputs ?? []) as BooleanEnumControl['inputs']).length) return 'Pick at least one toggle.'
         break
       case 'open-shock-shocker':
       case 'open-shock-fixed':
@@ -279,6 +277,15 @@ export function useControlEditor(source: ControlType | ControlType['type']): Con
     return undefined
   })
 
+  const problem = computed((): string | undefined => {
+    const { name, type, inputs } = model.value
+
+    if (!name?.trim()) return 'Give the control a name.'
+    if (type === 'boolean-enum' && (!inputs?.length || (inputs as BooleanEnumControl['inputs']).some((input) => !input.name.trim()))) return 'Every option needs a name.'
+
+    return untryable.value
+  })
+
   const finished = (): ControlType | undefined => {
     if (problem.value) return undefined
 
@@ -293,6 +300,7 @@ export function useControlEditor(source: ControlType | ControlType['type']): Con
     model,
     type,
     problem,
+    untryable,
     addresses,
     presetId,
     openShockAvailable,

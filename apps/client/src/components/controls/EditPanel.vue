@@ -2,6 +2,7 @@
 import ControlSettings from '@renderer/components/controls/ControlSettings.vue'
 import NameValuesPanel from '@renderer/components/controls/NameValuesPanel.vue'
 import SidePanel from '@renderer/components/controls/SidePanel.vue'
+import TryControl from '@renderer/components/controls/TryControl.vue'
 import DraftNotice from '@renderer/components/DraftNotice.vue'
 import IconSelectMenu from '@renderer/components/IconSelectMenu.vue'
 import VoiceNameFields from '@renderer/components/VoiceNameFields.vue'
@@ -9,6 +10,7 @@ import { useControlEditor } from '@renderer/composables/useControlEditor'
 import { useControls } from '@renderer/composables/useControls'
 import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import { aiMarkOf, keptControl } from '@renderer/utils/aiMark'
+import { canTry } from '@renderer/utils/tryControl'
 import type { ControlType, EnumControl } from '@toolkitosc/shared-ui'
 import { isOpenShockType, isUnnamed } from '@toolkitosc/shared-ui'
 import _ from 'lodash'
@@ -77,6 +79,12 @@ const count = computed(() => controls.value.find((group) => group.id === props.g
     close-label="Done"
     @close="emit('close')"
   >
+    <template
+      v-if="canTry(type)"
+      #top
+    >
+      <TryControl :editor="editor" />
+    </template>
     <DraftNotice
       v-if="model.createdBy"
       :created-by="model.createdBy"
