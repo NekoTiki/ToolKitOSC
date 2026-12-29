@@ -15,12 +15,13 @@
 //! logic and its `AVATAR_POLL_INTERVAL` first before reintroducing a fixed-port receiver - that
 //! path has now caused two separate incidents from being removed without a real replacement for
 //! what it was quietly covering.
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::net::UdpSocket;
 
-use super::{cache, codec};
+use super::codec;
 use crate::{avatar, state::AppState, types::OscMessage};
 
 const VRCHAT_IP: &str = "127.0.0.1";
@@ -105,7 +106,12 @@ pub(super) fn handle_message(app: &AppHandle, raw: rosc::OscMessage, origin: Ori
     let _ = app.emit("vrc-osc-message", &osc_msg);
     crate::server::on_parameter(app, &osc_msg);
 
-    if origin == Origin::Live && osc_msg.address.starts_with("/avatar/parameters/") {
+    if origin == Origin::Live {
+        crate::setup::stop::on_parameter(app, &osc_msg);
+    }
+
+    let loaded = state.avatar_values_loaded.load(Ordering::Relaxed);
+    if just_happened(origin, previous.is_some(), loaded) && osc_msg.address.starts_with("/avatar/parameters/") {
         crate::automations::on_parameter(app, &osc_msg, previous.as_ref());
         crate::haptics::on_parameter(app, &osc_msg);
         crate::leash::on_parameter(app, &osc_msg);
@@ -116,18 +122,15 @@ pub(super) fn handle_message(app: &AppHandle, raw: rosc::OscMessage, origin: Ori
         crate::overlay::on_parameter(app, &osc_msg);
         crate::mcp::on_parameter(app, &osc_msg);
         crate::remotes::avatar::on_parameter(app, &osc_msg);
-        crate::setup::stop::on_parameter(app, &osc_msg);
-    }
-
-    let avatar_id = state.avatar_details.lock().unwrap().as_ref().map(|d| d.id.clone());
-    if let Some(avatar_id) = avatar_id {
-        let cache_snapshot = state.messages.lock().unwrap().clone();
-        cache::save_throttled(app.clone(), &state.cache_throttle, avatar_id, cache_snapshot);
     }
 }
 
+fn just_happened(origin: Origin, known_before: bool, avatar_loaded: bool) -> bool {
+    origin == Origin::Live && (known_before || avatar_loaded)
+}
+
 /// Order matters and mirrors the original exactly: resolve avatar metadata, emit avatar details,
-/// swap the in-memory cache to that avatar's saved cache file, then emit the bulk replay — all
+/// forget the previous avatar's values, then emit an empty bulk so the frontend does too — all
 /// *before* the individual `/avatar/change` message itself gets emitted by the caller. Returns
 /// `false` if the avatar's OSC config couldn't be read, so the caller can retry on the next poll.
 fn on_avatar_change(app: &AppHandle, avatar_id: &str) -> bool {
@@ -144,7 +147,7 @@ fn on_avatar_change(app: &AppHandle, avatar_id: &str) -> bool {
     };
 
     tracing::info!("Avatar changed: {avatar_id}");
-    crate::automations::avatar_changed(app);
+    crate::automations::avatar_changed(app, &details.id);
     crate::haptics::avatar_changed(app, &details);
     crate::leash::avatar_changed(app);
     crate::voicefx::avatar_changed(app, &details);
@@ -158,14 +161,11 @@ fn on_avatar_change(app: &AppHandle, avatar_id: &str) -> bool {
     crate::remotes::avatar::avatar_changed(app);
     let _ = app.emit("vrc-avatar-details", &details);
 
-    let loaded_cache = cache::load(app, &details.id);
-    *state.messages.lock().unwrap() = loaded_cache.clone();
+    state.avatar_values_loaded.store(false, Ordering::Relaxed);
+    state.messages.lock().unwrap().clear();
+    let _ = app.emit("vrc-osc-message-bulk", Vec::<OscMessage>::new());
 
-    let bulk: Vec<OscMessage> = loaded_cache.into_values().collect();
-    let _ = app.emit("vrc-osc-message-bulk", &bulk);
-
-    // The swap above just discarded whatever handle_message had cached for "/avatar/change"
-    // itself (loaded_cache is disk-persisted parameter values, which never includes it).
+    // Clearing just discarded whatever handle_message had stored for "/avatar/change" itself.
     // Reinsert it so the next call to handle_message for this same address - notably
     // osc::oscquery::poll_avatar_changes, which calls in on an interval regardless of whether
     // the avatar actually changed - has something to dedup against, instead of finding nothing
@@ -178,13 +178,20 @@ fn on_avatar_change(app: &AppHandle, avatar_id: &str) -> bool {
         }
     );
 
-    // After the details and saved values, so the frontend has this avatar's controls and
-    // profiles by the time an "avatar changed" automation asks for them.
-    crate::automations::avatar_worn(app, &details.id);
-
-    // The saved values above show instantly; the avatar's real current values replace them a
-    // moment later.
     tauri::async_runtime::spawn(super::oscquery::pull_on_avatar_load(app.clone(), details.id.clone()));
 
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_first_value_while_the_avatar_loads_did_not_just_happen() {
+        assert!(!just_happened(Origin::Live, false, false));
+        assert!(just_happened(Origin::Live, true, false));
+        assert!(just_happened(Origin::Live, false, true));
+        assert!(!just_happened(Origin::Pull, true, true));
+    }
 }

@@ -1,11 +1,25 @@
-pub mod cache;
 pub mod codec;
 pub mod oscquery;
 pub mod udp;
 pub mod commands;
 
+use tauri::{AppHandle, Manager};
+
 use crate::state::AppState;
 use crate::types::OscCommand;
+
+pub fn remove_old_caches(app: &AppHandle) {
+    let Some(files) = app.path().app_data_dir().ok().and_then(|dir| std::fs::read_dir(dir).ok()) else { return };
+    let old: Vec<_> = files.flatten().filter(|file| is_old_cache(&file.file_name().to_string_lossy())).collect();
+    let removed = old.iter().filter(|file| std::fs::remove_file(file.path()).is_ok()).count();
+    if !old.is_empty() {
+        tracing::info!("Removed {removed} of {} saved avatar value files the app no longer uses", old.len());
+    }
+}
+
+fn is_old_cache(name: &str) -> bool {
+    name.starts_with("avatar-args-cache-avtr_") && name.ends_with(".json")
+}
 
 /// Sends one message to VRChat, typed by the worn avatar's parameters when it's one of them.
 pub fn send(state: &AppState, msg: &OscCommand) -> Result<(), String> {
@@ -43,4 +57,17 @@ pub fn send_message(state: &AppState, message: rosc::OscMessage) -> Result<(), S
     });
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_old_value_files_are_removed() {
+        assert!(is_old_cache("avatar-args-cache-avtr_1234.json"));
+        assert!(!is_old_cache("microphones.json"));
+        assert!(!is_old_cache("avatar-args-cache-avtr_1234.json.bak"));
+        assert!(!is_old_cache("presets-avtr_1234.json"));
+    }
 }

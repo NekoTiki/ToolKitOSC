@@ -388,6 +388,7 @@ pub fn run() {
             // (deciding which are, the first time, can read OpenShock's token).
             let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
+                osc::remove_old_caches(&handle);
                 secrets::init(&handle);
                 addons::start(&handle);
                 server::auth::start(handle);

@@ -29,6 +29,7 @@
 //! testing against a live VRChat instance: `Some(LOCALHOST)` here silently discovered nothing.
 use std::collections::HashSet;
 use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -36,7 +37,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use vrchat_osc::{models::OscNode, models::OscRootNode, models::OscValue, ServiceType, VRChatOsc};
 
 use super::udp::{flatten_packet, handle_message, Origin};
-use super::{cache, codec};
+use super::codec;
 use crate::state::AppState;
 use crate::types::OscMessage;
 
@@ -48,10 +49,11 @@ const VRCHAT_SERVICE_PREFIX: &str = "VRChat-Client-";
 const AVATAR_POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 /// How long `pull_on_avatar_load` waits after an avatar change before reading the parameter tree,
-/// so VRChat has finished swapping it over to the new avatar, and how long it waits before its
-/// one retry.
+/// so VRChat has finished swapping it over to the new avatar, and how long it waits before each
+/// retry.
 const AVATAR_LOAD_PULL_DELAY: Duration = Duration::from_secs(1);
 const AVATAR_LOAD_PULL_RETRY_DELAY: Duration = Duration::from_secs(2);
+const AVATAR_LOAD_PULL_RETRIES: usize = 3;
 
 /// Runs until aborted (see `AppState::avatar_poll_task`). Deliberately has no special-cased retry
 /// logic for VRChat's avatar still loading, a transient GET failure, etc. - the next tick a few
@@ -232,10 +234,9 @@ fn is_current_avatar(app: &AppHandle, avatar_id: &str) -> bool {
     app.state::<AppState>().avatar_details.lock().unwrap().as_ref().is_some_and(|d| d.id == avatar_id)
 }
 
-/// Run (spawned) on every avatar change, after the saved values for that avatar have been replayed:
-/// reads every parameter's current value from VRChat, so the app shows the avatar's real state -
-/// including parameters that never change and so would never be pushed, and values that changed
-/// while the app was closed - instead of only what the last session saw.
+/// Run (spawned) on every avatar change: reads every parameter's current value from VRChat, so the
+/// app shows the avatar's real state - including parameters that never change and so would never be
+/// pushed.
 ///
 /// Merged quietly rather than fed through `handle_message`: that would emit one
 /// `vrc-osc-message` per parameter, and the frontend's Parameter Log would record each one as a
@@ -243,20 +244,27 @@ fn is_current_avatar(app: &AppHandle, avatar_id: &str) -> bool {
 /// `vrc-osc-message-merge` event that the frontend merges into its store (unlike
 /// `vrc-osc-message-bulk`, which replaces it).
 pub async fn pull_on_avatar_load(app: AppHandle, avatar_id: String) {
+    load_values(&app, &avatar_id).await;
+    if is_current_avatar(&app, &avatar_id) && !app.state::<AppState>().avatar_values_loaded.swap(true, Ordering::Relaxed) {
+        crate::automations::avatar_worn(&app, &avatar_id);
+    }
+}
+
+async fn load_values(app: &AppHandle, avatar_id: &str) {
     tokio::time::sleep(AVATAR_LOAD_PULL_DELAY).await;
 
-    let mut retried = false;
+    let mut retries = 0;
     let values = loop {
         // Switched again while waiting: these values would belong to the wrong avatar.
-        if !is_current_avatar(&app, &avatar_id) {
+        if !is_current_avatar(app, avatar_id) {
             return;
         }
 
-        match fetch_parameter_values(&app).await {
+        match fetch_parameter_values(app).await {
             Ok(values) => break values,
-            Err(err) if !retried => {
+            Err(err) if retries < AVATAR_LOAD_PULL_RETRIES => {
                 tracing::debug!("Avatar-load parameter pull failed, retrying: {err}");
-                retried = true;
+                retries += 1;
                 tokio::time::sleep(AVATAR_LOAD_PULL_RETRY_DELAY).await;
             }
             Err(err) => {
@@ -267,15 +275,15 @@ pub async fn pull_on_avatar_load(app: AppHandle, avatar_id: String) {
     };
 
     // Checked again after the request: the avatar may have changed while it was in flight.
-    if !is_current_avatar(&app, &avatar_id) {
+    if !is_current_avatar(app, avatar_id) {
         return;
     }
 
     let state = app.state::<AppState>();
     let decoded: Vec<OscMessage> = values.iter().map(codec::decode_message).collect();
     for message in &decoded {
-        crate::haptics::on_avatar_setting(&app, message);
-        crate::microphones::on_parameter(&app, message);
+        crate::haptics::on_avatar_setting(app, message);
+        crate::microphones::on_parameter(app, message);
     }
     let (changed, snapshot) = {
         let mut messages = state.messages.lock().unwrap();
@@ -290,12 +298,14 @@ pub async fn pull_on_avatar_load(app: AppHandle, avatar_id: String) {
 
     tracing::info!("Loaded {} current parameter value(s) for {avatar_id} ({} changed)", values.len(), changed.len());
 
-    crate::presets::keep_original_state(&app, &avatar_id, &snapshot);
+    crate::presets::keep_original_state(app, avatar_id, &snapshot);
 
     if changed.is_empty() {
         return;
     }
 
     let _ = app.emit("vrc-osc-message-merge", &changed);
-    cache::save_throttled(app.clone(), &state.cache_throttle, avatar_id, snapshot);
+    for message in &changed {
+        crate::server::on_parameter(app, message);
+    }
 }
