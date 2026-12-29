@@ -104,6 +104,7 @@ pub fn run(app: &AppHandle, control: &Value, command: &Value, viewer_name: Optio
         }
         "preset" => run_preset(app, text(control, "presetId").unwrap_or_default()),
         kind if crate::openshock::is_shocker(kind) => outcome.shock = crate::openshock::fire_control(app, control, command, viewer_name),
+        crate::openshock::HOLD_TYPE => outcome.live = crate::openshock::live::run(app, control, command),
         // Toys only move while Intiface is connected.
         "intiface-toy" if crate::intiface::connected(app) => {
             let level = value.and_then(Value::as_f64).unwrap_or(0.0);

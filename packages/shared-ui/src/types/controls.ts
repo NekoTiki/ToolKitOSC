@@ -15,6 +15,7 @@ export type ControlTypes =
   | 'open-shock-shocker'
   | 'open-shock-fixed'
   | 'open-shock-choice'
+  | 'open-shock-hold'
   | 'intiface-toy'
   | 'intiface-pattern'
   | 'preset'
@@ -46,6 +47,7 @@ export const CONTROL_TYPE_LABELS: Record<ControlTypes, string> = {
   'open-shock-shocker': 'Shocker',
   'open-shock-fixed': 'Fixed Shocker',
   'open-shock-choice': 'Viewer Shocker',
+  'open-shock-hold': 'Hold to Vibrate',
   'intiface-toy': 'Toy',
   'intiface-pattern': 'Toy Pattern',
   preset: 'Preset',
@@ -66,6 +68,7 @@ export const CONTROL_TYPE_COLORS: Record<ControlTypes, UiColor> = {
   'open-shock-shocker': 'error',
   'open-shock-fixed': 'error',
   'open-shock-choice': 'error',
+  'open-shock-hold': 'info',
   'intiface-toy': 'success',
   // Reuses 'enum''s 'warning' - it's a chip-picker built on the exact same UX, and we're already
   // out of unique semantic colors (see the comment above).
@@ -259,6 +262,13 @@ export interface OpenShockControl extends BaseControl {
   }
   cooldown: number
   animationDuration: 3000
+}
+
+export interface OpenShockHoldControl extends BaseControl {
+  type: 'open-shock-hold'
+  shockers: string[]
+  maxIntensity: number
+  maxHoldMs: number
 }
 
 // One entry per selected Buttplug actuator, not per toy - a toy with more than one motor is asked
@@ -530,6 +540,7 @@ export type ControlType =
   | StepEnumControl
   | ButtonControl
   | OpenShockControl
+  | OpenShockHoldControl
   | IntifaceToyControl
   | IntifacePatternControl
   | PresetControl
@@ -586,6 +597,13 @@ export interface OpenShockControlCommand extends BaseControlCommand {
   type: OpenShockType
   intensity?: number
   duration?: number
+}
+
+export interface OpenShockHoldControlCommand extends BaseControlCommand {
+  type: 'open-shock-hold'
+  value: boolean
+  holdId: number
+  level?: number
 }
 
 export interface IntifaceToyControlCommand extends BaseControlCommand {
@@ -653,6 +671,7 @@ export type ControlCommand =
   | StepEnumControlCommand
   | ButtonControlCommand
   | OpenShockControlCommand
+  | OpenShockHoldControlCommand
   | IntifaceToyControlCommand
   | IntifacePatternControlCommand
   | PresetControlCommand
@@ -669,6 +688,7 @@ export type CommandWithoutIds =
   | Omit<StepEnumControlCommand, 'groupId' | 'controlId'>
   | Omit<ButtonControlCommand, 'groupId' | 'controlId'>
   | Omit<OpenShockControlCommand, 'groupId' | 'controlId'>
+  | Omit<OpenShockHoldControlCommand, 'groupId' | 'controlId'>
   | Omit<IntifaceToyControlCommand, 'groupId' | 'controlId'>
   | Omit<IntifacePatternControlCommand, 'groupId' | 'controlId'>
   | Omit<PresetControlCommand, 'groupId' | 'controlId'>

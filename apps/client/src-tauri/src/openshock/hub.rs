@@ -77,8 +77,8 @@ async fn run(app: AppHandle, id: u64, token: String, mut commands: mpsc::Unbound
     }
 }
 
-async fn connect(token: &str) -> Result<Socket, Failure> {
-    let mut request = URL.into_client_request().map_err(|e| Failure::Other(e.to_string()))?;
+pub async fn connect(url: &str, token: &str) -> Result<Socket, Failure> {
+    let mut request = url.into_client_request().map_err(|e| Failure::Other(e.to_string()))?;
     let headers = request.headers_mut();
     headers.insert("OpenShockToken", HeaderValue::from_str(token).map_err(|e| Failure::Other(e.to_string()))?);
     headers.insert("User-Agent", HeaderValue::from_static(USER_AGENT));
@@ -98,7 +98,7 @@ async fn session(
     token: &str,
     commands: &mut mpsc::UnboundedReceiver<HubCommand>
 ) -> Option<bool> {
-    let mut socket = match connect(token).await {
+    let mut socket = match connect(URL, token).await {
         Ok(socket) => socket,
         Err(err) => {
             tracing::debug!("OpenShock hub unreachable: {err}");

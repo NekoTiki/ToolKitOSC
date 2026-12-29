@@ -11,6 +11,7 @@ import ControlEnum from './ControlEnum.vue'
 import ControlIntifacePattern from './ControlIntifacePattern.vue'
 import ControlIntifaceToy from './ControlIntifaceToy.vue'
 import ControlOpenShock from './ControlOpenShock.vue'
+import ControlOpenShockHold from './ControlOpenShockHold.vue'
 import ControlOpenShockPick from './ControlOpenShockPick.vue'
 import ControlOwo from './ControlOwo.vue'
 import ControlPreset from './ControlPreset.vue'
@@ -57,6 +58,7 @@ const UNAVAILABLE_REASON: Partial<Record<ControlType['type'], string>> = {
   'open-shock-shocker': "OpenShock isn't set up",
   'open-shock-fixed': "OpenShock isn't set up",
   'open-shock-choice': "OpenShock isn't set up",
+  'open-shock-hold': "OpenShock isn't set up",
   'intiface-toy': 'Intiface or its toys are offline',
   'intiface-pattern': 'Intiface or its toys are offline',
   preset: 'This preset no longer exists',
@@ -172,6 +174,11 @@ const blocker = computed<{ icon: string; label: string } | null>(() => {
       :duration="control.duration"
       :wide="control.size === 'wide'"
       @run="$emit('command', { type: control.type, ...$event })"
+    />
+    <control-open-shock-hold
+      v-else-if="control.type === 'open-shock-hold'"
+      :control="control"
+      @command="$emit('command', $event)"
     />
     <control-intiface-toy
       v-else-if="control.type === 'intiface-toy'"

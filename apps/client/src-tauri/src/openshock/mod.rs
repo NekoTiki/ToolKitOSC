@@ -9,6 +9,7 @@
 //! The webview still rolls intensity and duration and checks the cooldown, because the tile
 //! animation and the activity log need them straight away. Rust waits, checks and sends.
 mod hub;
+pub mod live;
 mod log;
 mod rest;
 pub mod commands;
@@ -38,6 +39,7 @@ const BEEP_INTENSITY: u8 = 100;
 const USE_PERMISSION: &str = "shockers.use";
 const EXPIRES_SOON: chrono::TimeDelta = chrono::TimeDelta::days(14);
 const LOG_NAME: &str = "ToolKitOSC";
+pub const HOLD_TYPE: &str = "open-shock-hold";
 const TOKEN_KEY: &str = "openshock-token";
 const FILE: &str = "openshock.json";
 /// How long a Stop everything `Stop` lasts.
@@ -244,6 +246,7 @@ struct Inner {
     live: bool,
     online: HashSet<String>,
     key: Option<Key>,
+    vibrating: live::Live,
     pending: Vec<JoinHandle<()>>,
     /// When each control may shock again, in Unix ms.
     cooldowns: HashMap<String, u64>
@@ -269,6 +272,7 @@ impl Default for OpenShock {
                 live: false,
                 online: HashSet::new(),
                 key: None,
+                vibrating: live::Live::default(),
                 pending: Vec::new(),
                 cooldowns: HashMap::new()
             }),
@@ -326,6 +330,7 @@ fn stop(app: &AppHandle) {
     {
         let mut inner = openshock(app).inner.lock().unwrap();
         inner.enabled = false;
+        inner.vibrating.clear();
         for task in inner.pending.drain(..) {
             task.abort();
         }
@@ -903,6 +908,7 @@ async fn send(app: &AppHandle, controls: Vec<Control>, name: &str) -> bool {
 pub async fn stop_all(app: &AppHandle) -> Result<(), String> {
     let (token, status, hub, stops) = {
         let mut inner = openshock(app).inner.lock().unwrap();
+        inner.vibrating.clear();
         for task in inner.pending.drain(..) {
             task.abort();
         }
@@ -955,7 +961,7 @@ impl crate::addons::Addon for Addon {
             badges: &["shocks"],
             needs: &[],
             needs_any: &[],
-            control_types: &["open-shock-shocker", "open-shock-fixed", "open-shock-choice"],
+            control_types: &["open-shock-shocker", "open-shock-fixed", "open-shock-choice", HOLD_TYPE],
             automation_kinds: &["shock-sent", "shock-received"],
             pages: &[]
         }

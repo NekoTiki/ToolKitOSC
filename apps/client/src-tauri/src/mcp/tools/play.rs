@@ -93,7 +93,7 @@ impl Session {
     fn run_control(&self, Parameters(request): Parameters<RunRequest>) -> Result<String, String> {
         let control = crate::setup::find_control(&self.app, &request.group_id, &request.control_id).ok_or("No such control: get the ids from list_controls")?;
         let kind = control.get("type").cloned().unwrap_or(Value::Null);
-        if kind.as_str().is_some_and(crate::openshock::is_shocker) {
+        if kind.as_str().is_some_and(|kind| kind == crate::openshock::HOLD_TYPE || crate::openshock::is_shocker(kind)) {
             return Err("Shocker controls aren't something this tool fires".to_owned());
         }
         let mut message = request.extra;

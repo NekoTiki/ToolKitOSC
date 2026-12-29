@@ -1458,6 +1458,177 @@
         {
           "additionalProperties": false,
           "properties": {
+            "ai": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "created",
+                    "edited"
+                  ],
+                  "type": "string"
+                },
+                "assistant": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "action",
+                "assistant",
+                "at"
+              ],
+              "type": "object"
+            },
+            "createdBy": {
+              "additionalProperties": false,
+              "properties": {
+                "assistant": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "assistant",
+                "at"
+              ],
+              "type": "object"
+            },
+            "groupRules": {
+              "additionalProperties": {
+                "additionalProperties": false,
+                "properties": {
+                  "limits": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "disabledOptions": {
+                        "items": {
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        },
+                        "type": "array"
+                      },
+                      "max": {
+                        "type": "number"
+                      },
+                      "min": {
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "locked": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            "icon": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "limits": {
+              "additionalProperties": false,
+              "properties": {
+                "disabledOptions": {
+                  "items": {
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  },
+                  "type": "array"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "min": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "locked": {
+              "type": "boolean"
+            },
+            "maxHoldMs": {
+              "type": "number"
+            },
+            "maxIntensity": {
+              "type": "number"
+            },
+            "name": {
+              "type": "string"
+            },
+            "paused": {
+              "type": "boolean"
+            },
+            "pinned": {
+              "type": "boolean"
+            },
+            "shockers": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "size": {
+              "enum": [
+                "normal",
+                "wide"
+              ],
+              "type": "string"
+            },
+            "type": {
+              "const": "open-shock-hold",
+              "type": "string"
+            },
+            "unavailable": {
+              "type": "boolean"
+            },
+            "unavailableReason": {
+              "type": "string"
+            },
+            "viaGroup": {
+              "additionalProperties": false,
+              "properties": {
+                "color": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "color"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "id",
+            "maxHoldMs",
+            "maxIntensity",
+            "name",
+            "shockers",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
             "actuators": {
               "items": {
                 "additionalProperties": false,

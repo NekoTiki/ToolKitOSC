@@ -143,12 +143,12 @@ pub fn accepts(kind: Kind, control_type: &str) -> bool {
         Kind::Toggle => matches!(control_type, "boolean" | "boolean-group" | "voice-fx"),
         Kind::Slider => matches!(control_type, "slider" | "intiface-toy"),
         Kind::Option => matches!(control_type, "enum" | "step-enum" | "boolean-enum" | "intiface-pattern"),
-        Kind::Button => matches!(control_type, "button" | "preset" | "intiface-toy" | "intiface-pattern" | "bhaptics" | "owo") || control_type.starts_with("open-shock")
+        Kind::Button => matches!(control_type, "button" | "preset" | "intiface-toy" | "intiface-pattern" | "bhaptics" | "owo") || crate::openshock::is_shocker(control_type)
     }
 }
 
 fn needs_hold(control_type: &str) -> bool {
-    matches!(control_type, "intiface-toy" | "intiface-pattern" | "bhaptics" | "owo") || control_type.starts_with("open-shock")
+    matches!(control_type, "intiface-toy" | "intiface-pattern" | "bhaptics" | "owo") || crate::openshock::is_shocker(control_type)
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -899,7 +899,8 @@ mod tests {
         }
         assert!(types.len() >= 16, "{types:?}");
         for control_type in types {
-            assert!(!kinds_for(control_type).is_empty(), "{control_type}");
+            let held_only = control_type == crate::openshock::HOLD_TYPE;
+            assert_eq!(kinds_for(control_type).is_empty(), held_only, "{control_type}");
         }
     }
 

@@ -70,6 +70,9 @@ export const describeCommand = (control: ControlType | undefined, type: ControlT
       return isOpenShockCommandValue(value) ? `sent a ${mode} · ${formatCommandValue(value)}` : `sent a ${mode}`
     }
 
+    case 'open-shock-hold':
+      return 'held it'
+
     case 'preset':
       return 'applied it'
 

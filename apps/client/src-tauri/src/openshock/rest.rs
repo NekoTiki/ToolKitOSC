@@ -95,6 +95,31 @@ pub async fn stats(client: &Client, token: &str, tz: &str, from: Option<&str>) -
     Ok(checked(response).await?.json().await?)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Gateway {
+    host: String,
+    port: u16,
+    #[serde(default)]
+    path_prefix: String
+}
+
+impl Gateway {
+    fn live_url(&self, hub_id: &str) -> String {
+        let prefix = self.path_prefix.trim_matches('/');
+        let slash = if prefix.is_empty() { "" } else { "/" };
+        format!("wss://{}:{}{slash}{prefix}/1/ws/live/{hub_id}?tps=10", self.host, self.port)
+    }
+}
+
+pub async fn live_url(client: &Client, token: &str, hub_id: &str) -> Result<String, Failure> {
+    let response = client.get(format!("{API}/2/devices/{hub_id}/lcg")).header("OpenShockToken", token).send().await?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(Failure::Other("the hub is offline".into()));
+    }
+    Ok(checked(response).await?.json::<Gateway>().await?.live_url(hub_id))
+}
+
 pub async fn pause(client: &Client, token: &str, shocker_id: &str, paused: bool) -> Result<(), Failure> {
     let response = client
         .post(format!("{API}/1/shockers/{shocker_id}/pause"))

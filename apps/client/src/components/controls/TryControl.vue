@@ -29,10 +29,12 @@ const short = useMediaQuery('(max-height: 800px)')
 const open = ref(!large.value && !short.value)
 watch([short, large], () => (open.value = !large.value && !short.value))
 
+const onShocker = computed(() => isOpenShockType(type.value) || type.value === 'open-shock-hold')
+
 const offline = computed(() => {
-  if (isOpenShockType(type.value) && !openShockAvailable.value) return "OpenShock isn't set up."
-  if (isOpenShockType(type.value) && hubsOffline(model.value.shockers ?? [])) return "The shocker's hub is offline."
-  if (isOpenShockType(type.value) && shockersPaused(model.value.shockers ?? [])) return 'The shocker is paused on OpenShock.'
+  if (onShocker.value && !openShockAvailable.value) return "OpenShock isn't set up."
+  if (onShocker.value && hubsOffline(model.value.shockers ?? [])) return "The shocker's hub is offline."
+  if (onShocker.value && shockersPaused(model.value.shockers ?? [])) return 'The shocker is paused on OpenShock.'
   if (type.value === 'preset' && !presets.value.some((preset) => preset.id === model.value.presetId)) return 'This preset no longer exists.'
   if (type.value === 'bhaptics' && bhaptics.value.status !== 'connected') return "bHaptics Player isn't connected."
   if (type.value === 'owo' && owo.value.status !== 'connected') return "The OWO app isn't connected."
