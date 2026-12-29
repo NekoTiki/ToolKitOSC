@@ -34,6 +34,8 @@ pub const USER_AGENT: &str = concat!("ToolKitOSC/", env!("CARGO_PKG_VERSION"));
 const WARNING_MS: u64 = 2000;
 const WARNING_BEEP_MS: u16 = 500;
 const BEEP_INTENSITY: u8 = 100;
+const USE_PERMISSION: &str = "shockers.use";
+const EXPIRES_SOON: chrono::TimeDelta = chrono::TimeDelta::days(14);
 const LOG_NAME: &str = "ToolKitOSC";
 const TOKEN_KEY: &str = "openshock-token";
 const FILE: &str = "openshock.json";
@@ -58,7 +60,82 @@ pub struct Shocker {
     pub id: String,
     pub name: String,
     #[serde(default)]
-    pub is_paused: bool
+    pub is_paused: bool,
+    #[serde(default)]
+    pub permissions: Permissions,
+    #[serde(default)]
+    pub limits: Limits
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Permissions {
+    pub shock: bool,
+    pub vibrate: bool,
+    pub sound: bool,
+    pub live: bool
+}
+
+impl Default for Permissions {
+    fn default() -> Self {
+        Self { shock: true, vibrate: true, sound: true, live: true }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Limits {
+    pub intensity: Option<u8>,
+    pub duration: Option<u16>
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Key {
+    pub name: String,
+    #[serde(default)]
+    pub valid_until: Option<String>,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    pub shocker_control: KeyControl
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyControl {
+    pub paused: bool,
+    pub intensity: KeyRange,
+    pub duration: KeyRange
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyRange {
+    pub min: u16,
+    pub max: u16,
+    pub mode: String
+}
+
+impl Key {
+    fn warning(&self, now: chrono::DateTime<chrono::Utc>) -> Option<String> {
+        if self.shocker_control.paused {
+            return Some("Your API key is paused on OpenShock".into());
+        }
+        if !self.permissions.iter().any(|permission| permission == USE_PERMISSION) {
+            return Some("Your API key can't use shockers".into());
+        }
+        let until = chrono::DateTime::parse_from_rfc3339(self.valid_until.as_deref()?).ok()?;
+        let left = until.to_utc() - now;
+        if left > EXPIRES_SOON {
+            return None;
+        }
+        Some(match left.num_days() {
+            _ if left <= chrono::TimeDelta::zero() => "Your API key expired".into(),
+            0 => "Your API key expires today".into(),
+            1 => "Your API key expires in 1 day".into(),
+            days => format!("Your API key expires in {days} days")
+        })
+    }
 }
 
 /// A shocker hub (the device), with the shockers paired to it.
@@ -139,6 +216,8 @@ pub struct View {
     live: bool,
     /// Shocker hubs that are online, while `live`.
     online: Vec<String>,
+    key: Option<Key>,
+    key_warning: Option<String>,
     /// Where the token is saved.
     secret_store: secrets::Backend
 }
@@ -163,6 +242,7 @@ struct Inner {
     next_hub_id: u64,
     live: bool,
     online: HashSet<String>,
+    key: Option<Key>,
     pending: Vec<JoinHandle<()>>,
     /// When each control may shock again, in Unix ms.
     cooldowns: HashMap<String, u64>
@@ -187,6 +267,7 @@ impl Default for OpenShock {
                 next_hub_id: 0,
                 live: false,
                 online: HashSet::new(),
+                key: None,
                 pending: Vec::new(),
                 cooldowns: HashMap::new()
             }),
@@ -291,6 +372,10 @@ pub fn migrate(app: &AppHandle, token: Option<String>, enabled: Option<bool>) ->
     Ok(())
 }
 
+fn key_warning(inner: &Inner) -> Option<String> {
+    inner.key.as_ref()?.warning(chrono::Utc::now())
+}
+
 pub fn view(app: &AppHandle) -> View {
     let inner = openshock(app).inner.lock().unwrap();
     let mut online: Vec<String> = inner.online.iter().cloned().collect();
@@ -302,6 +387,8 @@ pub fn view(app: &AppHandle) -> View {
         hubs: inner.hubs.clone(),
         live: inner.live,
         online,
+        key: inner.key.clone(),
+        key_warning: key_warning(&inner),
         secret_store: secrets::backend()
     }
 }
@@ -356,6 +443,7 @@ pub fn set_token(app: &AppHandle, token: String) -> Result<(), String> {
         let mut inner = openshock(app).inner.lock().unwrap();
         inner.token = token;
         inner.hubs.clear();
+        inner.key = None;
         inner.hub.take()
     };
     if let Some((_, tx)) = old_hub {
@@ -420,6 +508,9 @@ pub fn recheck(app: &AppHandle) {
                 stop_hub(&app);
             }
             emit_state(&app);
+            if status == Status::Valid {
+                refresh_key(&app);
+            }
             if status != Status::Unreachable {
                 return;
             }
@@ -460,6 +551,47 @@ pub fn refresh_hubs(app: &AppHandle) {
             Err(err) => tracing::warn!("Couldn't refresh the OpenShock shockers: {err}")
         }
     });
+}
+
+pub fn refresh_key(app: &AppHandle) {
+    let Some(token) = openshock(app).inner.lock().unwrap().token.clone() else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match rest::key(&openshock(&app).client, &token).await {
+            Ok(key) => {
+                {
+                    let mut inner = openshock(&app).inner.lock().unwrap();
+                    if inner.token.as_ref() != Some(&token) {
+                        return;
+                    }
+                    inner.key = Some(key);
+                }
+                emit_state(&app);
+            }
+            Err(err) => tracing::warn!("Couldn't read the OpenShock key's details: {err}")
+        }
+    });
+}
+
+pub async fn pause(app: &AppHandle, shocker_id: String, paused: bool) -> Result<(), String> {
+    let token = openshock(app).inner.lock().unwrap().token.clone().ok_or("No OpenShock token saved")?;
+    let client = &openshock(app).client;
+    if paused {
+        let stop = Control { id: shocker_id.clone(), kind: ControlType::Stop, intensity: 0, duration: STOP_DURATION_MS };
+        if let Err(err) = rest::control(client, &token, &[stop], LOG_NAME).await {
+            tracing::warn!("Couldn't stop the shocker before pausing it: {err}");
+        }
+    }
+    rest::pause(client, &token, &shocker_id, paused).await.map_err(|err| err.to_string())?;
+    for shocker in openshock(app).inner.lock().unwrap().hubs.iter_mut().flat_map(|hub| &mut hub.shockers) {
+        if shocker.id == shocker_id {
+            shocker.is_paused = paused;
+        }
+    }
+    emit_state(app);
+    Ok(())
 }
 
 /// Fetches the shocker list for the control editor, and keeps it.
@@ -815,6 +947,7 @@ impl crate::addons::Addon for Addon {
             Status::Unconfigured | Status::Checking => S::new(State::Busy, "Checking your API key…"),
             Status::Invalid => S::new(State::Error, "OpenShock refused your API key"),
             Status::Unreachable => S::new(State::Warn, "Can't reach OpenShock, trying again"),
+            Status::Valid if key_warning(&inner).is_some() => S::new(State::Warn, key_warning(&inner).unwrap_or_default()),
             Status::Valid if inner.live && !inner.hubs.is_empty() && inner.online.is_empty() => S::new(State::Warn, "Hub offline"),
             Status::Valid if inner.live => S::new(State::Ok, format!("Connected · {count}")),
             Status::Valid => S::new(State::Ok, format!("Ready · {count}"))
@@ -840,7 +973,7 @@ mod tests {
     use super::*;
 
     fn shocker(id: &str, is_paused: bool) -> Shocker {
-        Shocker { id: id.into(), name: id.into(), is_paused }
+        Shocker { id: id.into(), name: id.into(), is_paused, permissions: Permissions::default(), limits: Limits::default() }
     }
 
     fn vibrate(id: &str) -> Control {
@@ -861,6 +994,31 @@ mod tests {
 
         let down = |_: Vec<Control>| async { Err(Failure::Other("down".into())) };
         assert!(deliver(vec![vibrate("ok")], down).await.is_err());
+    }
+
+    #[test]
+    fn a_key_warns_before_it_stops_working() {
+        let key = |valid_until: Value, permissions: Value, paused: bool| -> Option<String> {
+            let key: Key = serde_json::from_value(json!({
+                "id": "k", "name": "ToolKitOSC", "createdOn": "2026-01-01T00:00:00Z", "lastUsed": null,
+                "validUntil": valid_until, "permissions": permissions,
+                "shockerControl": {
+                    "paused": paused,
+                    "intensity": { "min": 0, "max": 100, "mode": "Clamp" },
+                    "duration": { "min": 300, "max": 65535, "mode": "Clamp" }
+                }
+            }))
+            .unwrap();
+            key.warning("2026-12-29T12:00:00Z".parse().unwrap())
+        };
+        let can = json!(["shockers.use"]);
+        assert_eq!(key(Value::Null, can.clone(), false), None);
+        assert_eq!(key(json!("2027-02-01T00:00:00Z"), can.clone(), false), None);
+        assert_eq!(key(json!("2027-01-05T13:00:00.123456Z"), can.clone(), false).as_deref(), Some("Your API key expires in 7 days"));
+        assert_eq!(key(json!("2026-12-29T18:00:00Z"), can.clone(), false).as_deref(), Some("Your API key expires today"));
+        assert_eq!(key(json!("2026-12-01T00:00:00Z"), can.clone(), false).as_deref(), Some("Your API key expired"));
+        assert_eq!(key(Value::Null, json!([]), false).as_deref(), Some("Your API key can't use shockers"));
+        assert_eq!(key(Value::Null, can, true).as_deref(), Some("Your API key is paused on OpenShock"));
     }
 
     #[test]
@@ -918,5 +1076,15 @@ mod tests {
         }]))
         .unwrap();
         assert_eq!(hubs[0].shockers[0].name, "Leg");
+        assert!(hubs[0].shockers[0].permissions.shock);
+
+        let limited: Shocker = serde_json::from_value(json!({
+            "id": "s1", "name": "Leg", "isPaused": true,
+            "permissions": { "vibrate": true, "sound": true, "shock": false, "live": false },
+            "limits": { "intensity": 60, "duration": null }
+        }))
+        .unwrap();
+        assert!(!limited.permissions.shock && limited.permissions.vibrate);
+        assert_eq!((limited.limits.intensity, limited.limits.duration), (Some(60), None));
     }
 }

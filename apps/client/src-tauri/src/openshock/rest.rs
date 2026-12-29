@@ -3,7 +3,7 @@ use reqwest::{Client, Response, StatusCode};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Control, Hub, API};
+use super::{Control, Hub, Key, API};
 
 /// GET /1/shockers/own wraps its list in `{ data, message }`.
 #[derive(Deserialize)]
@@ -76,6 +76,21 @@ async fn checked(response: Response) -> Result<Response, Failure> {
 pub async fn shockers(client: &Client, token: &str) -> Result<Vec<Hub>, Failure> {
     let response = client.get(format!("{API}/1/shockers/own")).header("OpenShockToken", token).send().await?;
     Ok(checked(response).await?.json::<Envelope<Vec<Hub>>>().await?.data)
+}
+
+pub async fn key(client: &Client, token: &str) -> Result<Key, Failure> {
+    let response = client.get(format!("{API}/2/tokens/self")).header("OpenShockToken", token).send().await?;
+    Ok(checked(response).await?.json().await?)
+}
+
+pub async fn pause(client: &Client, token: &str, shocker_id: &str, paused: bool) -> Result<(), Failure> {
+    let response = client
+        .post(format!("{API}/1/shockers/{shocker_id}/pause"))
+        .header("OpenShockToken", token)
+        .json(&json!({ "pause": paused }))
+        .send()
+        .await?;
+    checked(response).await.map(|_| ())
 }
 
 pub async fn control(client: &Client, token: &str, controls: &[Control], name: &str) -> Result<(), Failure> {

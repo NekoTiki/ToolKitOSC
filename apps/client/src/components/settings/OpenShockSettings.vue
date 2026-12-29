@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import OpenShockKeyDetails from '@renderer/components/settings/OpenShockKeyDetails.vue'
+import OpenShockShockers from '@renderer/components/settings/OpenShockShockers.vue'
+import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useOpenShock } from '@renderer/composables/useOpenShock'
-import { computed, ref } from 'vue'
+import { api } from '@renderer/lib/tauri-bridge'
+import { computed, onMounted, ref } from 'vue'
 
-const { hasToken, status, setToken, enabled, shockerNames, state } = useOpenShock()
+const { hasToken, status, setToken, state } = useOpenShock()
 const toast = useToast()
 
 // The saved key stays in the app (the system's password store), so this field only ever holds a
@@ -56,91 +60,78 @@ const statusInfo = computed<StatusInfo>(() => {
   }
 })
 
-const shockers = computed(() => Array.from(shockerNames.value.entries()).map(([id, name]) => ({ id, name })))
+onMounted(() => {
+  if (status.value === 'valid') void api.openShockRefresh()
+})
 </script>
 
 <template>
-  <FormSection>
-    <!-- Turned on and off on the Add-ons page: this section only shows while OpenShock is on. -->
-    <template v-if="enabled">
-      <UFormField
-        label="API key"
-        :description="keyDescription"
-      >
-        <div
-          v-if="hasToken && !replacing"
-          class="flex gap-2"
+  <SettingsColumns>
+    <template #left>
+      <FormSection title="API key">
+        <UFormField
+          label="API key"
+          :ui="{ label: 'sr-only' }"
+          :description="keyDescription"
         >
-          <UButton
-            label="Replace"
-            icon="i-lucide-key-round"
-            color="neutral"
-            variant="outline"
-            @click="replacing = true"
-          />
-          <UButton
-            label="Remove"
-            icon="i-lucide-trash-2"
-            color="error"
-            variant="soft"
-            :loading="saving"
-            @click="save('')"
-          />
-        </div>
-        <UInput
-          v-else
-          v-model="draft"
-          :type="visible ? 'text' : 'password'"
-          placeholder="Paste your OpenShock API key"
-          class="w-full"
-          autocomplete="off"
-          :disabled="saving"
-          :ui="{ base: 'font-mono' }"
-          @change="commit"
-          @keyup.enter="commit"
-          @blur="commit"
-        >
-          <template #trailing>
+          <div
+            v-if="hasToken && !replacing"
+            class="flex gap-2"
+          >
             <UButton
-              :icon="visible ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+              label="Replace"
+              icon="i-lucide-key-round"
               color="neutral"
-              variant="link"
-              size="sm"
-              :aria-label="visible ? 'Hide API key' : 'Show API key'"
-              @click="visible = !visible"
+              variant="outline"
+              @click="replacing = true"
             />
-          </template>
-        </UInput>
-      </UFormField>
-      <StatusLine :status="statusInfo" />
+            <UButton
+              label="Remove"
+              icon="i-lucide-trash-2"
+              color="error"
+              variant="soft"
+              :loading="saving"
+              @click="save('')"
+            />
+          </div>
+          <UInput
+            v-else
+            v-model="draft"
+            :type="visible ? 'text' : 'password'"
+            placeholder="Paste your OpenShock API key"
+            class="w-full"
+            autocomplete="off"
+            :disabled="saving"
+            :ui="{ base: 'font-mono' }"
+            @change="commit"
+            @keyup.enter="commit"
+            @blur="commit"
+          >
+            <template #trailing>
+              <UButton
+                :icon="visible ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+                color="neutral"
+                variant="link"
+                size="sm"
+                :aria-label="visible ? 'Hide API key' : 'Show API key'"
+                @click="visible = !visible"
+              />
+            </template>
+          </UInput>
+        </UFormField>
+        <StatusLine :status="statusInfo" />
+        <OpenShockKeyDetails
+          v-if="state?.key && status === 'valid'"
+          :api-key="state.key"
+          :warning="state.keyWarning"
+        />
+      </FormSection>
     </template>
-  </FormSection>
-
-  <FormSection
-    v-if="enabled && status === 'valid'"
-    title="Shockers"
-    :description="`${shockers.length} on this account`"
-  >
-    <div class="grid divide-y divide-(--ui-border)">
-      <div
-        v-for="shocker in shockers"
-        :key="shocker.id"
-        class="flex min-h-13 items-center gap-3"
-      >
-        <span class="grid size-10 place-items-center rounded-md bg-(--aurora-well) text-muted">
-          <UIcon
-            name="material-symbols:electric-bolt"
-            class="size-5"
-          />
-        </span>
-        <b class="font-medium text-highlighted">{{ shocker.name }}</b>
-      </div>
-      <p
-        v-if="!shockers.length"
-        class="py-1 text-sm text-muted"
-      >
-        No shockers found on this account.
-      </p>
-    </div>
-  </FormSection>
+    <template
+      v-if="state && status === 'valid'"
+      #right
+    >
+      <OpenShockShockers :state="state" />
+    </template>
+  </SettingsColumns>
 </template>
