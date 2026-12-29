@@ -8,20 +8,30 @@ const settings: MicrophonesSettings = {
   places: { desktop: { desk: false, gone: true }, vr: { desk: true } }
 }
 const state: MicrophonesState = {
-  connected: true,
-  error: null,
   vr: true,
   source: 'virtualdesktop',
-  microphones: [
-    { id: 'desk', name: 'Desk', muted: false },
-    { id: 'headset', name: 'Headset', muted: true }
-  ]
+  wavelink: {
+    connected: true,
+    error: null,
+    microphones: [
+      { id: 'desk', name: 'Desk', muted: false },
+      { id: 'headset', name: 'Headset', muted: true }
+    ]
+  },
+  voicemeeter: { connected: true, error: null, microphones: [{ id: 'voicemeeter:potato:1:Desk', name: 'Rod Mic', muted: false }] }
 }
-const [desk, headset] = microphoneRows(settings, state)
+const [desk, headset] = microphoneRows(settings, state, 'wavelink')
 
 describe('microphones', () => {
   it('lists what Wave Link has, then the ones you set up that are missing', () => {
-    expect(microphoneRows(settings, state)).toEqual([...state.microphones, { id: 'gone', name: 'Unplugged', muted: null }])
+    expect(microphoneRows(settings, state, 'wavelink')).toEqual([...state.wavelink.microphones, { id: 'gone', name: 'Unplugged', muted: null }])
+  })
+
+  it('keeps the microphones of each app apart', () => {
+    const saved = withWanted(settings, 'vr', { id: 'voicemeeter:banana:0:Old', name: 'Old', muted: null }, 'muted')
+
+    expect(microphoneRows(saved, state, 'voicemeeter').map((mic) => mic.id)).toEqual(['voicemeeter:potato:1:Desk', 'voicemeeter:banana:0:Old'])
+    expect(microphoneRows(saved, state, 'wavelink')).toEqual(microphoneRows(settings, state, 'wavelink'))
   })
 
   it('changes one microphone in one place', () => {
@@ -41,6 +51,7 @@ describe('microphones', () => {
 
   it('drops the Microphone ( ) Windows puts around a name', () => {
     expect(shortName('Microphone (Virtual Desktop Audio)')).toBe('Virtual Desktop Audio')
+    expect(shortName('Microphone (Steam Streaming Mic')).toBe('Steam Streaming Mic')
     expect(shortName('3- RODE NT-USB')).toBe('3- RODE NT-USB')
   })
 

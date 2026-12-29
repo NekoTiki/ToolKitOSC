@@ -6,12 +6,17 @@ export interface MicrophonesSettings {
   places: Record<string, Record<string, boolean>>
 }
 
-export interface MicrophonesState {
+export interface MixerState {
   connected: boolean
   error: string | null
+  microphones: { id: string; name: string; muted: boolean }[]
+}
+
+export type MixerKey = 'wavelink' | 'voicemeeter'
+
+export interface MicrophonesState extends Record<MixerKey, MixerState> {
   vr: boolean | null
   source: string | null
-  microphones: { id: string; name: string; muted: boolean }[]
 }
 
 export const microphonesApi = {

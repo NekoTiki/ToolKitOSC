@@ -1,7 +1,8 @@
 pub mod commands;
-mod link;
 mod model;
 mod store;
+mod voicemeeter;
+mod wavelink;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -15,6 +16,7 @@ use crate::types::{OscArg, OscMessage};
 use model::{Mutes, Settings};
 
 pub const ID: &str = "microphones";
+const VOICEMEETER_ID: &str = "voicemeeter:";
 const VR_MODE: &str = "/avatar/parameters/VRMode";
 const SETTLE: Duration = Duration::from_secs(2);
 const SOURCE_EVERY: Duration = Duration::from_secs(3);
@@ -23,15 +25,26 @@ const SOURCE_EVERY: Duration = Duration::from_secs(3);
 pub struct Microphones {
     settings: Mutex<Option<Settings>>,
     tasks: Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>,
-    wake: Notify,
+    wakes: [Notify; 2],
     live: Mutex<Live>
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mixer {
+    WaveLink,
+    Voicemeeter
+}
+
+#[derive(Default)]
+struct Link {
+    channels: Option<Vec<Channel>>,
+    error: Option<String>,
+    failure: Option<String>
 }
 
 #[derive(Default)]
 struct Live {
-    channels: Option<Vec<Channel>>,
-    error: Option<String>,
-    failure: Option<String>,
+    links: [Link; 2],
     heard: Option<bool>,
     heard_count: u64,
     vr: Option<bool>,
@@ -49,11 +62,52 @@ pub struct Channel {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct View {
-    connected: bool,
-    error: Option<String>,
     vr: Option<bool>,
     source: Option<String>,
+    wavelink: MixerView,
+    voicemeeter: MixerView
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MixerView {
+    connected: bool,
+    error: Option<String>,
     microphones: Vec<Channel>
+}
+
+impl View {
+    fn status(&self) -> crate::addons::Status {
+        use crate::addons::{State, Status};
+        let mixers = [("Wave Link", &self.wavelink), ("Voicemeeter", &self.voicemeeter)];
+        let connected: Vec<_> = mixers.iter().filter(|(_, mixer)| mixer.connected).collect();
+        if let Some(failure) = connected.iter().find_map(|(_, mixer)| mixer.error.clone()) {
+            return Status::new(State::Warn, failure);
+        }
+        if !connected.is_empty() {
+            let names: Vec<_> = connected.iter().map(|(name, _)| *name).collect();
+            return Status::new(State::Ok, format!("Connected to {}", names.join(" and ")));
+        }
+        if mixers.iter().any(|(_, mixer)| mixer.error.is_none()) {
+            return Status::new(State::Busy, "Looking for Wave Link and Voicemeeter…");
+        }
+        Status::new(State::Warn, "Open Wave Link or Voicemeeter")
+    }
+}
+
+impl Link {
+    fn view(&self) -> MixerView {
+        MixerView {
+            connected: self.channels.is_some(),
+            error: self.error.clone().or_else(|| self.failure.clone()),
+            microphones: self.channels.clone().unwrap_or_default()
+        }
+    }
+}
+
+impl Microphones {
+    fn wake(&self) {
+        self.wakes.iter().for_each(Notify::notify_one);
+    }
 }
 
 fn microphones(app: &AppHandle) -> &Microphones {
@@ -62,69 +116,62 @@ fn microphones(app: &AppHandle) -> &Microphones {
 
 pub fn view(app: &AppHandle) -> View {
     let live = microphones(app).live.lock().unwrap();
-    View {
-        connected: live.channels.is_some(),
-        error: live.error.clone().or_else(|| live.failure.clone()),
-        vr: live.vr,
-        source: live.source.clone(),
-        microphones: live.channels.clone().unwrap_or_default()
-    }
+    let [wavelink, voicemeeter] = &live.links;
+    View { vr: live.vr, source: live.source.clone(), wavelink: wavelink.view(), voicemeeter: voicemeeter.view() }
 }
 
 fn announce(app: &AppHandle) {
     let _ = app.emit("microphones-state", view(app));
 }
 
-fn set_channels(app: &AppHandle, channels: Vec<Channel>) {
+fn set_channels(app: &AppHandle, mixer: Mixer, channels: Vec<Channel>) {
     {
-        let mut live = microphones(app).live.lock().unwrap();
-        live.channels = Some(channels);
-        live.error = None;
+        let link = &mut microphones(app).live.lock().unwrap().links[mixer as usize];
+        link.channels = Some(channels);
+        link.error = None;
     }
     announce(app);
     crate::addons::changed(app);
 }
 
-fn set_muted(app: &AppHandle, id: &str, muted: bool) {
+fn set_muted(app: &AppHandle, mixer: Mixer, id: &str, muted: bool) {
     {
         let mut live = microphones(app).live.lock().unwrap();
-        let Some(channel) = live.channels.iter_mut().flatten().find(|channel| channel.id == id) else { return };
+        let Some(channel) = live.links[mixer as usize].channels.iter_mut().flatten().find(|channel| channel.id == id) else { return };
         channel.muted = muted;
     }
     announce(app);
 }
 
-fn set_failure(app: &AppHandle, failure: Option<String>) {
+fn set_failure(app: &AppHandle, mixer: Mixer, failure: Option<String>) {
     {
-        let mut live = microphones(app).live.lock().unwrap();
-        if live.failure == failure {
+        let link = &mut microphones(app).live.lock().unwrap().links[mixer as usize];
+        if link.failure == failure {
             return;
         }
-        live.failure = failure;
+        link.failure = failure;
     }
     announce(app);
     crate::addons::changed(app);
 }
 
-fn disconnected(app: &AppHandle, error: String) {
+fn disconnected(app: &AppHandle, mixer: Mixer, error: String) {
     {
-        let mut live = microphones(app).live.lock().unwrap();
-        if live.channels.is_none() && live.error.as_ref() == Some(&error) {
+        let link = &mut microphones(app).live.lock().unwrap().links[mixer as usize];
+        if link.channels.is_none() && link.error.as_ref() == Some(&error) {
             return;
         }
-        live.channels = None;
-        live.failure = None;
-        live.error = Some(error);
+        *link = Link { error: Some(error), ..Link::default() };
     }
     announce(app);
     crate::addons::changed(app);
 }
 
-fn take_due(app: &AppHandle) -> Vec<(Channel, bool)> {
+fn take_due(app: &AppHandle, mixer: Mixer) -> Vec<(Channel, bool)> {
     let (due, before) = {
         let mut live = microphones(app).live.lock().unwrap();
         let old = live.before.clone();
-        let due = live.take_due();
+        let due = live.take_due(mixer);
         (due, (live.before != old).then(|| live.before.clone()))
     };
     if let Some(before) = before {
@@ -134,8 +181,8 @@ fn take_due(app: &AppHandle) -> Vec<(Channel, bool)> {
 }
 
 impl Live {
-    fn take_due(&mut self) -> Vec<(Channel, bool)> {
-        let Some(channels) = &self.channels else { return Vec::new() };
+    fn take_due(&mut self, mixer: Mixer) -> Vec<(Channel, bool)> {
+        let Some(channels) = &self.links[mixer as usize].channels else { return Vec::new() };
         let mut due = Vec::new();
         for channel in channels {
             let Some(muted) = self.pending.remove(&channel.id) else { continue };
@@ -220,7 +267,7 @@ async fn follow(app: &AppHandle, always: bool) {
     if !playing {
         tracing::info!("Microphones: VRChat and SteamVR are closed, putting back what was there before");
         mics.live.lock().unwrap().end();
-        mics.wake.notify_one();
+        mics.wake();
         announce(app);
         return;
     }
@@ -240,7 +287,7 @@ async fn follow(app: &AppHandle, always: bool) {
             live.pending = settings.mutes(vr, live.source.as_deref());
         }
     }
-    mics.wake.notify_one();
+    mics.wake();
     announce(app);
 }
 
@@ -261,7 +308,7 @@ fn save(app: &AppHandle, settings: Settings) -> Result<(), String> {
         let source = live.source.clone();
         model::edited(&mut live.pending, &before.mutes(vr, source.as_deref()), &settings.mutes(vr, source.as_deref()));
     }
-    mics.wake.notify_one();
+    mics.wake();
     Ok(())
 }
 
@@ -273,7 +320,7 @@ impl crate::addons::Addon for Addon {
             id: ID,
             name: "Microphones",
             group: "voice",
-            pitch: "Mutes and unmutes your Elgato Wave Link microphones for desktop, VR, Virtual Desktop, Steam Link and more",
+            pitch: "Mutes and unmutes your Wave Link or Voicemeeter microphones for desktop, VR, Virtual Desktop, Steam Link and more",
             platforms: &["windows"],
             badges: &["beta"],
             needs: &[],
@@ -292,7 +339,7 @@ impl crate::addons::Addon for Addon {
                 live.before = before;
             }
         }
-        let tasks = vec![tauri::async_runtime::spawn(watch(app.clone())), tauri::async_runtime::spawn(link::run(app.clone()))];
+        let tasks = vec![tauri::async_runtime::spawn(watch(app.clone())), tauri::async_runtime::spawn(wavelink::run(app.clone())), tauri::async_runtime::spawn(voicemeeter::run(app.clone()))];
         for old in std::mem::replace(&mut *microphones(app).tasks.lock().unwrap(), tasks) {
             old.abort();
         }
@@ -303,20 +350,12 @@ impl crate::addons::Addon for Addon {
             task.abort();
         }
         let mut live = microphones(app).live.lock().unwrap();
-        live.channels = None;
-        live.error = None;
-        live.failure = None;
+        live.links = Default::default();
         live.pending.clear();
     }
 
     fn status(&self, app: &AppHandle) -> crate::addons::Status {
-        use crate::addons::{State, Status};
-        let view = view(app);
-        match (view.error, view.connected) {
-            (Some(error), _) => Status::new(State::Warn, error),
-            (None, true) => Status::new(State::Ok, "Connected to Wave Link"),
-            (None, false) => Status::new(State::Busy, "Connecting to Wave Link…")
-        }
+        view(app).status()
     }
 
     fn stop_everything(&self, _app: &AppHandle) -> crate::addons::StopFuture {
@@ -350,35 +389,60 @@ mod tests {
     fn a_missing_microphone_waits_until_it_is_back() {
         let mic = |id: &str, muted| Channel { id: id.into(), name: id.into(), muted };
         let mut live = Live { vr: Some(false), pending: Mutes::from([("desk".into(), true), ("headset".into(), false), ("right".into(), true)]), ..Live::default() };
-        assert!(live.take_due().is_empty());
-        live.channels = Some(vec![mic("desk", false), mic("right", true)]);
-        assert_eq!(live.take_due(), [(mic("desk", false), true)]);
-        assert!(live.take_due().is_empty());
-        live.channels = Some(vec![mic("desk", true), mic("headset", true)]);
-        assert_eq!(live.take_due(), [(mic("headset", true), false)]);
+        assert!(live.take_due(Mixer::WaveLink).is_empty());
+        live.links[0].channels = Some(vec![mic("desk", false), mic("right", true)]);
+        assert_eq!(live.take_due(Mixer::WaveLink), [(mic("desk", false), true)]);
+        assert!(live.take_due(Mixer::WaveLink).is_empty());
+        live.links[0].channels = Some(vec![mic("desk", true), mic("headset", true)]);
+        assert_eq!(live.take_due(Mixer::WaveLink), [(mic("headset", true), false)]);
     }
 
     #[test]
     fn closing_vrchat_puts_back_only_what_was_changed() {
         let mic = |id: &str, muted| Channel { id: id.into(), name: id.into(), muted };
         let mut live = Live {
-            channels: Some(vec![mic("desk", false), mic("headset", true), mic("other", true)]),
+            links: [Link { channels: Some(vec![mic("desk", false), mic("headset", true), mic("other", true)]), ..Link::default() }, Link::default()],
             pending: Mutes::from([("desk".into(), true), ("headset".into(), false)]),
             vr: Some(true),
             heard: Some(true),
             ..Live::default()
         };
-        assert_eq!(live.take_due().len(), 2);
-        live.channels = Some(vec![mic("desk", true), mic("headset", false), mic("other", false)]);
+        assert_eq!(live.take_due(Mixer::WaveLink).len(), 2);
+        live.links[0].channels = Some(vec![mic("desk", true), mic("headset", false), mic("other", false)]);
         live.pending = Mutes::from([("desk".into(), false)]);
-        live.take_due();
-        live.channels = Some(vec![mic("desk", true), mic("other", false)]);
+        live.take_due(Mixer::WaveLink);
+        live.links[0].channels = Some(vec![mic("desk", true), mic("other", false)]);
         live.end();
-        assert_eq!(live.take_due(), [(mic("desk", true), false)]);
+        assert_eq!(live.take_due(Mixer::WaveLink), [(mic("desk", true), false)]);
         assert_eq!(live.before, Mutes::from([("headset".into(), true)]));
-        live.channels = Some(vec![mic("headset", false)]);
-        assert_eq!(live.take_due(), [(mic("headset", false), true)]);
+        live.links[0].channels = Some(vec![mic("headset", false)]);
+        assert_eq!(live.take_due(Mixer::WaveLink), [(mic("headset", false), true)]);
         assert!(live.before.is_empty() && live.idle());
         assert!(live.hear(true).is_some());
+    }
+
+    #[test]
+    fn each_mixer_only_takes_its_own_microphones() {
+        let mic = |id: &str| Channel { id: id.into(), name: id.into(), muted: false };
+        let mut live = Live { vr: Some(true), pending: Mutes::from([("desk".into(), true), ("voicemeeter:potato:1:Desk".into(), true)]), ..Live::default() };
+        live.links[Mixer::WaveLink as usize].channels = Some(vec![mic("desk")]);
+        assert!(live.take_due(Mixer::Voicemeeter).is_empty());
+        assert_eq!(live.take_due(Mixer::WaveLink), [(mic("desk"), true)]);
+        live.links[Mixer::Voicemeeter as usize].channels = Some(vec![mic("voicemeeter:potato:1:Desk")]);
+        assert_eq!(live.take_due(Mixer::Voicemeeter), [(mic("voicemeeter:potato:1:Desk"), true)]);
+        assert_eq!(live.before.len(), 2);
+    }
+
+    #[test]
+    fn one_closed_mixer_is_no_problem_while_the_other_runs() {
+        let view = |errors: [Option<&str>; 2], connected: [bool; 2]| {
+            let [wavelink, voicemeeter] = [0, 1].map(|i| MixerView { connected: connected[i], error: errors[i].map(Into::into), microphones: Vec::new() });
+            serde_json::to_value(View { vr: None, source: None, wavelink, voicemeeter }.status()).unwrap().to_string()
+        };
+        assert!(view([Some("closed"), None], [false, true]).contains("Connected to Voicemeeter"));
+        assert!(view([None, None], [true, true]).contains("Connected to Wave Link and Voicemeeter"));
+        assert!(view([Some("closed"), None], [false, false]).contains("Looking for"));
+        assert!(view([Some("closed"), Some("closed")], [false, false]).contains("Open Wave Link or Voicemeeter"));
+        assert!(view([Some("stuck"), None], [true, true]).contains("stuck"));
     }
 }

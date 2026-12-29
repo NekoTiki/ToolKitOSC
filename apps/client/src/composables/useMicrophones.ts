@@ -5,7 +5,12 @@ import type { Ref } from 'vue'
 import { ref, watch } from 'vue'
 
 const settings = ref<MicrophonesSettings | null>(null)
-const state = ref<MicrophonesState>({ connected: false, error: null, vr: null, source: null, microphones: [] })
+const state = ref<MicrophonesState>({
+  vr: null,
+  source: null,
+  wavelink: { connected: false, error: null, microphones: [] },
+  voicemeeter: { connected: false, error: null, microphones: [] }
+})
 
 api.onMicrophonesSettings((value) => (settings.value = value))
 api.onMicrophonesState((value) => (state.value = value))

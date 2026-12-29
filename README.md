@@ -104,8 +104,8 @@ through setting each one up. An add-on that's off opens no connection.
   - Works with toggles, options, sliders and presets, and with toys and shockers once you allow them.
   - Speech is recognized on your PC and never leaves it.
   - Anything that would undress you is refused until you allow it, and then only in the kinds of instance you choose.
-- **Microphones** _(beta, Windows)_: mutes and unmutes your Elgato Wave Link 3 microphones when you switch between VR
-  and desktop. Virtual Desktop, Steam Link and other SteamVR sources can each have their own settings.
+- **Microphones** _(beta, Windows)_: mutes and unmutes your Elgato Wave Link 3 or Voicemeeter microphones when you
+  switch between VR and desktop. Virtual Desktop, Steam Link and other SteamVR sources can each have their own settings.
   Once VRChat and SteamVR are closed, your microphones go back to how they were.
 
 **In VR**
