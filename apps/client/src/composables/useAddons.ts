@@ -28,6 +28,23 @@ export const ADDON_SETUP: Record<string, string> = {
   remotes: '/remotes'
 }
 
+export const ADDON_ICON: Record<string, string> = {
+  openshock: 'material-symbols:electric-bolt',
+  intiface: 'mdi:vibrate',
+  boards: 'i-lucide-cpu',
+  bhaptics: 'i-lucide-shirt',
+  owo: 'i-lucide-zap',
+  overlay: 'i-lucide-glasses',
+  mcp: 'i-lucide-bot',
+  microphones: 'i-lucide-mic',
+  haptics: 'i-lucide-hand-heart',
+  leash: 'i-tkosc-collar',
+  voicefx: 'i-lucide-audio-lines',
+  voicecommands: 'i-lucide-audio-waveform',
+  wardrobe: 'i-lucide-shirt',
+  remotes: 'i-lucide-gamepad-2'
+}
+
 // Module-scope singletons - every caller shares Rust's state, so turning one on or off is
 // reflected everywhere at once.
 const state = ref<AddonsState | null>(null)
