@@ -2132,7 +2132,7 @@ dependencies = [
  "tokio",
  "tower-service",
  "tracing",
- "windows-registry",
+ "windows-registry 0.101.0",
 ]
 
 [[package]]
@@ -5490,6 +5490,7 @@ dependencies = [
  "toolkitosc-raster",
  "tracing",
  "tracing-subscriber",
+ "voicemeeter-remote",
  "vrchat_osc",
  "wavelink",
  "windows 0.61.3",
@@ -5829,6 +5830,18 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "voicemeeter-remote"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71ed9085fb17f9755b681d87c1d90a2f43872083fabac1438cac7480c205a297"
+dependencies = [
+ "libloading",
+ "thiserror 2.0.27",
+ "tokio",
+ "windows-registry 0.6.1",
+]
 
 [[package]]
 name = "vrchat_osc"
@@ -6333,6 +6346,17 @@ checksum = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26"
 dependencies = [
  "windows-core 0.62.2",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-registry"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02752bf7fbdcce7f2a27a742f798510f3e5ad88dbe84871e5168e2120c3d5720"
+dependencies = [
+ "windows-link 0.2.1",
+ "windows-result 0.4.1",
+ "windows-strings 0.5.1",
 ]
 
 [[package]]

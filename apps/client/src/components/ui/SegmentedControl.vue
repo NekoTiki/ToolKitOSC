@@ -2,7 +2,7 @@
 // A row of large, mutually exclusive buttons (tile size, Use/Edit...). All choices stay visible,
 // which suits a VR pointer better than a dropdown.
 defineProps<{
-  items: { value: T; label?: string; icon?: string; title?: string; description?: string; disabled?: boolean }[]
+  items: { value: T; label?: string; icon?: string; title?: string; description?: string; disabled?: boolean; dot?: string }[]
   // Highlight the chosen button in the primary color instead of a neutral lift.
   accent?: boolean
   ariaLabel?: string
@@ -46,6 +46,12 @@ const model = defineModel<T>({ required: true })
           class="size-4"
         />
         <span v-if="item.label">{{ item.label }}</span>
+        <span
+          v-if="item.dot"
+          role="img"
+          class="size-2 rounded-full bg-success"
+          :aria-label="item.dot"
+        />
       </button>
       <template #content>
         <div class="grid gap-0.5 text-[13px]">

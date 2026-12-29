@@ -1,4 +1,4 @@
-import type { MicrophonesSettings, MicrophonesState } from '@renderer/lib/tauri-bridge'
+import type { MicrophonesSettings, MicrophonesState, MixerKey } from '@renderer/lib/tauri-bridge'
 import _ from 'lodash'
 
 export type MicrophoneWanted = 'leave' | 'on' | 'muted'
@@ -14,6 +14,13 @@ export interface MicrophonePlace {
   label: string
   icon: string
 }
+
+export const MIXERS: { value: MixerKey; label: string }[] = [
+  { value: 'wavelink', label: 'Wave Link' },
+  { value: 'voicemeeter', label: 'Voicemeeter' }
+]
+
+const mixerOf = (id: string): MixerKey => (id.startsWith('voicemeeter:') ? 'voicemeeter' : 'wavelink')
 
 export const DESKTOP: MicrophonePlace = { key: 'desktop', label: 'Desktop', icon: 'i-lucide-monitor' }
 export const VR: MicrophonePlace = { key: 'vr', label: 'VR', icon: 'i-lucide-glasses' }
@@ -45,13 +52,14 @@ export const currentPlace = (settings: MicrophonesSettings, state: MicrophonesSt
   return state.source && settings.places[state.source] ? state.source : VR.key
 }
 
-export const microphoneRows = (settings: MicrophonesSettings, state: MicrophonesState): MicrophoneRow[] => {
-  const connected = new Set(state.microphones.map((mic) => mic.id))
+export const microphoneRows = (settings: MicrophonesSettings, state: MicrophonesState, mixer: MixerKey): MicrophoneRow[] => {
+  const { microphones } = state[mixer]
+  const connected = new Set(microphones.map((mic) => mic.id))
   const used = new Set(Object.values(settings.places).flatMap((place) => Object.keys(place)))
 
   return [
-    ...state.microphones,
-    ...[...used].filter((id) => !connected.has(id)).map((id) => ({ id, name: settings.microphones[id] ?? id, muted: null }))
+    ...microphones,
+    ...[...used].filter((id) => mixerOf(id) === mixer && !connected.has(id)).map((id) => ({ id, name: settings.microphones[id] ?? id, muted: null }))
   ]
 }
 
@@ -61,7 +69,7 @@ export const wantedIn = (settings: MicrophonesSettings, place: string, id: strin
   return muted === undefined ? 'leave' : muted ? 'muted' : 'on'
 }
 
-export const shortName = (name: string): string => /^Microphone \((.+)\)$/.exec(name)?.[1] ?? name
+export const shortName = (name: string): string => /^Microphone \((.+?)\)?$/.exec(name)?.[1] ?? name
 
 const ORDER: MicrophoneWanted[] = ['leave', 'muted', 'on']
 

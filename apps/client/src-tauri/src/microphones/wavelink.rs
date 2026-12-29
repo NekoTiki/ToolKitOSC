@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use tauri::AppHandle;
 use tokio::time::sleep;
-use wavelink::{Client, Error, Event};
+use ::wavelink::{Client, Error, Event};
 
-use super::Channel;
+use super::{Channel, Mixer};
 
 const RETRY_EVERY: Duration = Duration::from_secs(3);
 
@@ -17,10 +17,10 @@ fn explain(error: &Error) -> &'static str {
     }
 }
 
-fn microphones(channels: Vec<wavelink::Channel>) -> Vec<Channel> {
+fn microphones(channels: Vec<::wavelink::Channel>) -> Vec<Channel> {
     channels
         .into_iter()
-        .filter(wavelink::Channel::is_microphone)
+        .filter(::wavelink::Channel::is_microphone)
         .map(|channel| Channel { id: channel.id, name: channel.name, muted: channel.is_muted })
         .collect()
 }
@@ -39,7 +39,7 @@ pub async fn run(app: AppHandle) {
                 error
             }
         };
-        super::disconnected(&app, explain(&error).to_owned());
+        super::disconnected(&app, Mixer::WaveLink, explain(&error).to_owned());
         sleep(RETRY_EVERY).await;
     }
 }
@@ -47,37 +47,37 @@ pub async fn run(app: AppHandle) {
 async fn session(app: &AppHandle, client: &Client) -> Error {
     let mut events = client.events();
     match client.channels().await {
-        Ok(channels) => super::set_channels(app, microphones(channels)),
+        Ok(channels) => super::set_channels(app, Mixer::WaveLink, microphones(channels)),
         Err(error) => return error
     }
     loop {
-        for (channel, muted) in super::take_due(app) {
+        for (channel, muted) in super::take_due(app, Mixer::WaveLink) {
             tracing::info!("{} {}", if muted { "Muting" } else { "Unmuting" }, channel.name);
             match client.mute_channel(&channel.id, muted).await {
-                Ok(()) => super::set_failure(app, None),
+                Ok(()) => super::set_failure(app, Mixer::WaveLink, None),
                 Err(Error::Closed) => return Error::Closed,
                 Err(error) => {
                     tracing::warn!("Wave Link didn't change {}: {error}", channel.name);
-                    super::set_failure(app, Some(format!("Wave Link couldn't change {}", channel.name)));
+                    super::set_failure(app, Mixer::WaveLink, Some(format!("Wave Link couldn't change {}", channel.name)));
                 }
             }
         }
         tokio::select! {
             event = events.next() => match event {
-                Some(Event::ChannelsChanged(channels)) => super::set_channels(app, microphones(channels)),
+                Some(Event::ChannelsChanged(channels)) => super::set_channels(app, Mixer::WaveLink, microphones(channels)),
                 Some(Event::ChannelChanged(change)) => {
                     if let Some(muted) = change.is_muted {
-                        super::set_muted(app, &change.id, muted);
+                        super::set_muted(app, Mixer::WaveLink, &change.id, muted);
                     }
                 }
                 Some(Event::Missed(_)) => match client.channels().await {
-                    Ok(channels) => super::set_channels(app, microphones(channels)),
+                    Ok(channels) => super::set_channels(app, Mixer::WaveLink, microphones(channels)),
                     Err(error) => return error
                 },
                 Some(_) => {}
                 None => return Error::Closed
             },
-            () = super::microphones(app).wake.notified() => {}
+            () = super::microphones(app).wakes[Mixer::WaveLink as usize].notified() => {}
         }
     }
 }
