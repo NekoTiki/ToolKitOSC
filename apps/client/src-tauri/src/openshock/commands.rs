@@ -42,6 +42,12 @@ pub async fn openshock_history(app: AppHandle) -> Result<Vec<super::log::Entry>,
 }
 
 #[tauri::command]
+pub async fn openshock_stats(app: AppHandle, tz: String, from: Option<String>) -> Result<serde_json::Value, String> {
+    crate::addons::require(&app, "openshock")?;
+    super::stats(&app, &tz, from.as_deref()).await
+}
+
+#[tauri::command]
 pub async fn openshock_pause(app: AppHandle, shocker_id: String, paused: bool) -> Result<(), String> {
     crate::addons::require(&app, "openshock")?;
     super::pause(&app, shocker_id, paused).await

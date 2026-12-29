@@ -88,6 +88,13 @@ pub async fn logs(client: &Client, token: &str) -> Result<super::log::Page, Fail
     Ok(checked(response).await?.json().await?)
 }
 
+pub async fn stats(client: &Client, token: &str, tz: &str, from: Option<&str>) -> Result<serde_json::Value, Failure> {
+    let mut url = reqwest::Url::parse(&format!("{API}/1/users/self/control-stats")).map_err(|err| Failure::Other(err.to_string()))?;
+    url.query_pairs_mut().append_pair("tz", tz).extend_pairs(from.map(|from| ("from", from)));
+    let response = client.get(url).header("OpenShockToken", token).send().await?;
+    Ok(checked(response).await?.json().await?)
+}
+
 pub async fn pause(client: &Client, token: &str, shocker_id: &str, paused: bool) -> Result<(), Failure> {
     let response = client
         .post(format!("{API}/1/shockers/{shocker_id}/pause"))

@@ -622,6 +622,12 @@ pub async fn history(app: &AppHandle) -> Result<Vec<log::Entry>, String> {
     rest::logs(&openshock(app).client, &token).await.map(log::saved).map_err(|err| err.to_string())
 }
 
+pub async fn stats(app: &AppHandle, tz: &str, from: Option<&str>) -> Result<Value, String> {
+    let token = openshock(app).inner.lock().unwrap().token.clone().ok_or("No OpenShock token saved")?;
+    let mut stats = rest::stats(&openshock(app).client, &token, tz, from).await.map_err(|err| err.to_string())?;
+    Ok(stats["received"].take())
+}
+
 /// Fetches the shocker list for the control editor, and keeps it.
 pub async fn shockers(app: &AppHandle) -> Result<Vec<Hub>, String> {
     let token = openshock(app).inner.lock().unwrap().token.clone().ok_or("No OpenShock token saved")?;

@@ -2,6 +2,7 @@
 import OpenShockKeyDetails from '@renderer/components/settings/OpenShockKeyDetails.vue'
 import OpenShockLog from '@renderer/components/settings/OpenShockLog.vue'
 import OpenShockShockers from '@renderer/components/settings/OpenShockShockers.vue'
+import OpenShockStats from '@renderer/components/settings/OpenShockStats.vue'
 import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
@@ -166,6 +167,7 @@ onMounted(() => {
       #right
     >
       <OpenShockLog :live="state?.live ?? false" />
+      <OpenShockStats />
     </template>
   </SettingsColumns>
 </template>

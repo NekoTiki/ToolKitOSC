@@ -229,6 +229,7 @@ pub fn run() {
             openshock::commands::openshock_refresh,
             openshock::commands::openshock_pause,
             openshock::commands::openshock_history,
+            openshock::commands::openshock_stats,
             openshock::commands::openshock_shockers,
             openshock::commands::openshock_fire,
             openshock::commands::openshock_stop_all,
