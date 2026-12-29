@@ -14,7 +14,7 @@ use crate::server::limits::{HOST_PATTERN_ID, OFF_ID, PATTERN_MAX_MS, PATTERN_MIN
 use crate::state::AppState;
 use crate::types::{OscArg, OscMessage};
 use crate::voicefx::model::Effect;
-use crate::wrist::protocol::{Group, Part, Pattern, Tile, TileKind};
+use crate::wrist::protocol::{Group, Part, Pattern, ShockMode, Tile, TileKind};
 
 pub struct Playing {
     pub id: String,
@@ -287,12 +287,12 @@ pub fn kind(live: &dyn Live, control: &Value) -> Option<TileKind> {
         }
         "open-shock-choice" => {
             let range = |key: &str| <[f64; 2]>::from(crate::openshock::bounds(control.get(key)));
-            TileKind::Shock { vibrate: text(control, "mode") == Some("Vibrate"), power: range("intensity"), time: range("duration"), wait: live.shock_wait(text(control, "id")?) }
+            TileKind::Shock { mode: shock_mode(control), power: range("intensity"), time: range("duration"), wait: live.shock_wait(text(control, "id")?) }
         }
         "slider" => TileKind::Level { value: text(control, "inputAddress").and_then(|address| live.value(address)).unwrap_or(0.0) },
         "intiface-toy" => TileKind::Level { value: live.toy(text(control, "id")?) },
         "preset" | "button" => TileKind::Press,
-        "open-shock-shocker" | "open-shock-fixed" => TileKind::Hold { wait: live.shock_wait(text(control, "id")?) },
+        "open-shock-shocker" | "open-shock-fixed" => TileKind::Hold { mode: shock_mode(control), wait: live.shock_wait(text(control, "id")?) },
         "owo" => TileKind::Muscles {
             muscles: list(control, "muscles"),
             sensations: sensations(control).iter().map(|id| label(id)).collect(),
@@ -441,6 +441,14 @@ pub fn play_recording(app: &AppHandle, group_id: &str, control_id: &str, samples
     };
     crate::controls::run(app, &control, &json!({ "type": "intiface-pattern", "value": HOST_PATTERN_ID, "samples": samples }), None);
     true
+}
+
+fn shock_mode(control: &Value) -> ShockMode {
+    match text(control, "mode") {
+        Some("Vibrate") => ShockMode::Vibrate,
+        Some("Sound") => ShockMode::Beep,
+        _ => ShockMode::Shock
+    }
 }
 
 pub fn command(control: &Value, tile: &TileKind, level: Option<f64>, pick: Option<usize>, time: Option<f64>) -> Option<Value> {

@@ -70,7 +70,8 @@ fn order(control: &Value, act: Act, devices: &Devices, playing: &str) -> Option<
                 wanted.clamp(min, max).round()
             };
             let (intensity, duration) = (within("intensity", devices.shock_power), within("duration", devices.shock_ms));
-            return Some((json!({ "type": kind, "intensity": intensity, "duration": duration }), format!("{name} at {intensity}% for {} s", duration / 1000.0)));
+            let at = if control.get("mode").and_then(Value::as_str) == Some("Sound") { String::new() } else { format!(" at {intensity}%") };
+            return Some((json!({ "type": kind, "intensity": intensity, "duration": duration }), format!("{name}{at} for {} s", duration / 1000.0)));
         }
         _ if act == Act::Fire => return Some((json!({ "type": kind }), name.to_owned())),
         _ => return None

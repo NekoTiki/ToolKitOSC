@@ -1381,7 +1381,8 @@
             "mode": {
               "enum": [
                 "Shock",
-                "Vibrate"
+                "Vibrate",
+                "Sound"
               ],
               "type": "string"
             },
@@ -1436,6 +1437,9 @@
                 "color"
               ],
               "type": "object"
+            },
+            "warn": {
+              "type": "boolean"
             }
           },
           "required": [

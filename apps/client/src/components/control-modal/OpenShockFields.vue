@@ -2,6 +2,7 @@
 import CheckChip from '@renderer/components/ui/CheckChip.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import type { ControlTypes, OpenShockControl } from '@toolkitosc/shared-ui'
+import { SHOCK_MODES } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 const props = defineProps<{
@@ -10,6 +11,7 @@ const props = defineProps<{
 }>()
 
 const mode = defineModel<OpenShockControl['mode']>('mode')
+const warn = defineModel<OpenShockControl['warn']>('warn')
 const shockers = defineModel<OpenShockControl['shockers']>('shockers')
 const intensity = defineModel<OpenShockControl['intensity']>('intensity')
 const duration = defineModel<OpenShockControl['duration']>('duration')
@@ -18,16 +20,15 @@ const cooldown = defineModel<OpenShockControl['cooldown']>('cooldown')
 // A Fixed Shocker has one value each, kept as equal min and max (the host sends the minimum).
 const fixed = computed(() => props.type === 'open-shock-fixed')
 
+const beep = computed(() => mode.value === 'Sound')
+
 const RANGE_HELP: Partial<Record<ControlTypes, string>> = {
-  'open-shock-shocker': 'Each press rolls a random intensity and duration within these ranges.',
+  'open-shock-shocker': 'Each press rolls at random within these ranges.',
   'open-shock-choice':
     'Whoever presses chooses within these ranges. On a 2-cell tile they choose right on it; on a 1-cell tile a panel opens. Automations and the overlay roll within them.'
 }
 
-const MODES = [
-  { value: 'Shock' as const, label: 'Shock', icon: 'material-symbols:electric-bolt' },
-  { value: 'Vibrate' as const, label: 'Vibrate', icon: 'i-lucide-waves' }
-]
+const MODES = (['Shock', 'Vibrate', 'Sound'] as const).map((value) => ({ value, label: SHOCK_MODES[value].label, icon: SHOCK_MODES[value].icon }))
 
 const currentMode = computed({
   get: () => mode.value ?? 'Shock',
@@ -67,6 +68,14 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
         />
       </UFormField>
 
+      <USwitch
+        v-if="!beep"
+        :model-value="warn ?? false"
+        label="Beep before it fires"
+        :description="type === 'open-shock-shocker' ? 'The shocker beeps when the reels start.' : 'The shocker beeps, then fires 2 seconds later.'"
+        @update:model-value="warn = $event || undefined"
+      />
+
       <UFormField
         label="Shockers"
         required
@@ -105,7 +114,10 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
       </p>
       <div class="grid gap-x-7 gap-y-5">
         <template v-if="fixed">
-          <UFormField :label="`Intensity: ${intensity.min}%`">
+          <UFormField
+            v-if="!beep"
+            :label="`Intensity: ${intensity.min}%`"
+          >
             <USlider
               :model-value="intensity.min"
               :min="0"
@@ -124,7 +136,10 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
           </UFormField>
         </template>
         <template v-else>
-          <UFormField :label="`Lowest intensity: ${intensity.min}%`">
+          <UFormField
+            v-if="!beep"
+            :label="`Lowest intensity: ${intensity.min}%`"
+          >
             <USlider
               :model-value="intensity.min"
               :min="0"
@@ -132,7 +147,10 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
               @update:model-value="onSliderUpdate($event, (val) => (intensity!.min = val))"
             />
           </UFormField>
-          <UFormField :label="`Highest intensity: ${intensity.max}%`">
+          <UFormField
+            v-if="!beep"
+            :label="`Highest intensity: ${intensity.max}%`"
+          >
             <USlider
               :model-value="intensity.max"
               :min="0"

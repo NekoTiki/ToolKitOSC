@@ -278,7 +278,7 @@ pub fn play_recording(app: &AppHandle, id: &str, group_id: &str, control_id: &st
 mod tests {
     use super::*;
     use crate::server::limits::sanitize_command;
-    use crate::wrist::protocol::TileKind;
+    use crate::wrist::protocol::{ShockMode, TileKind};
 
     fn tile_of(control: &Value, args: Value, devices: &Devices) -> Tile {
         let args = args.as_object().cloned().unwrap();
@@ -363,7 +363,7 @@ mod tests {
         devices.apply("open-shock-value-update", &json!({ "controlId": "zap", "value": { "cooldownEnd": now_ms() + 4500 } }));
         devices.apply("voicefx-value-update", &json!({ "controls": { "gag": { "on": true, "effect": "radio", "level": 0.5, "endsAt": now_ms() + 9500 } } }));
         let zap = json!({ "id": "zap", "type": "open-shock-fixed" });
-        assert_eq!(tile_of(&zap, json!({}), &devices).kind, TileKind::Hold { wait: 5 });
+        assert_eq!(tile_of(&zap, json!({}), &devices).kind, TileKind::Hold { mode: ShockMode::Shock, wait: 5 });
         let gag = json!({ "id": "gag", "type": "voice-fx", "kind": "timed", "effect": "radio" });
         assert!(matches!(tile_of(&gag, json!({}), &devices).kind, TileKind::Voice { on: true, timed: true, left: 10, .. }));
     }

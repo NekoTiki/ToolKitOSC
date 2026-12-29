@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { useOpenShockControl } from '../composables/useOpenShockControl'
 import type { OpenShockControl } from '../types/controls'
+import { SHOCK_MODES } from '../utils/shockModes'
 import ControlBase from './ControlBase.vue'
 
 const props = defineProps<{
@@ -128,6 +129,8 @@ const shortSeconds = (ms: number): string => String(Number((ms / 1000).toFixed(1
 const position = (value: number, range: { min: number; max: number }): number =>
   range.max > range.min ? Math.min(1, Math.max(0, (value - range.min) / (range.max - range.min))) : 1
 
+const look = computed(() => SHOCK_MODES[props.mode])
+
 const reels = computed(() => [
   {
     label: 'Power',
@@ -143,7 +146,7 @@ const reels = computed(() => [
     unit: 's',
     position: position(timeValue.value, props.duration)
   }
-])
+].filter((reel) => props.mode !== 'Sound' || reel.label === 'Time'))
 
 const coolingDown = computed(() => coolDown.value > 0)
 
@@ -156,22 +159,25 @@ const fire = (): void => {
   <control-base
     :title="title"
     kind="danger"
-    :class="[{ 'shock-rolling': rolling, 'shock-hit': hit }, { '[--ui-error:var(--ui-info)]': mode === 'Vibrate' }]"
+    :class="[{ 'shock-rolling': rolling, 'shock-hit': hit }, look.tint]"
   >
     <template #badge>
       <span
         class="grid size-5 shrink-0 place-items-center rounded-full bg-error/15 text-error"
-        :title="mode"
+        :title="look.label"
       >
         <UIcon
-          :name="mode === 'Shock' ? 'material-symbols:electric-bolt' : 'lucide:waves'"
+          :name="look.icon"
           class="size-3"
         />
       </span>
     </template>
 
     <template #middle>
-      <div class="grid w-full grid-cols-2 gap-1.5">
+      <div
+        class="grid w-full gap-1.5"
+        :class="{ 'grid-cols-2': reels.length > 1 }"
+      >
         <div
           v-for="reel in reels"
           :key="reel.label"
@@ -211,13 +217,13 @@ const fire = (): void => {
       @click.stop="fire"
     >
       <UIcon
-        :name="rolling ? 'lucide:dices' : coolingDown ? 'lucide:hourglass' : 'material-symbols:electric-bolt'"
+        :name="rolling ? 'lucide:dices' : coolingDown ? 'lucide:hourglass' : look.icon"
         class="size-4"
         :class="{ 'animate-spin': rolling }"
       />
       <!-- Just the seconds while cooling down: "COOLDOWN 3.0s" wrapped on the smallest tiles, and
       the hourglass plus the draining bar already say what it is. -->
-      {{ rolling ? 'ROLLING…' : coolingDown ? `${coolDown.toFixed(1)}s` : 'FIRE' }}
+      {{ rolling ? 'ROLLING…' : coolingDown ? `${coolDown.toFixed(1)}s` : look.fire }}
       <span
         v-if="rolling"
         class="absolute bottom-0 left-0 h-1 bg-error"

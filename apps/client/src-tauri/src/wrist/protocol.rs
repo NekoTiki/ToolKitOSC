@@ -55,11 +55,18 @@ pub enum TileKind {
     /// A press applies it: a preset.
     Press,
     /// Fires after a hold: a shocker. `wait`: seconds until it can fire again.
-    Hold { wait: u64 },
-    Shock { vibrate: bool, power: [f64; 2], time: [f64; 2], wait: u64 },
+    Hold { mode: ShockMode, wait: u64 },
+    Shock { mode: ShockMode, power: [f64; 2], time: [f64; 2], wait: u64 },
     VoicePick { effects: Vec<String>, pick: usize, level: f64, on: bool, seconds: u64, left: u64 },
     /// Only in the app: a type the panel doesn't know.
     AppOnly
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShockMode {
+    Shock,
+    Vibrate,
+    Beep
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

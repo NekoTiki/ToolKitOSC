@@ -33,7 +33,7 @@ import {
   stepKindsFor
 } from '@renderer/utils/automations'
 import { EASY_DELAYS, EASY_PULSES, seconds } from '@renderer/utils/automationSentence'
-import { isOpenShockControl, isOpenShockType, optionLabel } from '@toolkitosc/shared-ui'
+import { isOpenShockControl, isOpenShockType, optionLabel,SHOCK_MODES } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 // Easy mode, one thing the automation does: what kind of thing, which one, and how, in plain
@@ -170,7 +170,7 @@ const valueKind = computed((): 'bool' | 'choice' | 'level' => {
 const controlWays = computed(() => {
   if (!controlStep.value) return []
   const type = controlStep.value.controlType
-  const press = isOpenShockControl(picked.value) ? (picked.value.mode === 'Vibrate' ? 'Vibrate' : 'Shock') : 'Apply'
+  const press = isOpenShockControl(picked.value) ? SHOCK_MODES[picked.value.mode].label : 'Apply'
   return waysFor(controlRunsFor(props.condition, type), valueKind.value === 'bool', {
     set: type === 'intiface-toy' ? 'Leave it on' : 'Set it',
     toggle: 'The other way',

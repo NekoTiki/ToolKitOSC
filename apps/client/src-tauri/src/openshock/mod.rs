@@ -31,6 +31,9 @@ use rest::Failure;
 pub const API: &str = "https://api.openshock.app";
 /// OpenShock refuses requests without one.
 pub const USER_AGENT: &str = concat!("ToolKitOSC/", env!("CARGO_PKG_VERSION"));
+const WARNING_MS: u64 = 2000;
+const WARNING_BEEP_MS: u16 = 500;
+const BEEP_INTENSITY: u8 = 100;
 const LOG_NAME: &str = "ToolKitOSC";
 const TOKEN_KEY: &str = "openshock-token";
 const FILE: &str = "openshock.json";
@@ -68,7 +71,7 @@ pub struct Hub {
     pub shockers: Vec<Shocker>
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ControlType {
     Stop,
     Shock,
@@ -118,6 +121,8 @@ pub struct Fire {
     pub duration: u16,
     /// The reel animation to wait for first.
     pub delay_ms: u64,
+    #[serde(default)]
+    pub warn: bool,
     /// Who it's for, shown in the OpenShock log after "ToolKitOSC".
     pub viewer_name: Option<String>
 }
@@ -526,7 +531,11 @@ pub fn fire(app: &AppHandle, fire: Fire) -> Result<(), String> {
 
     let task_app = app.clone();
     let task = tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(fire.delay_ms)).await;
+        let due = tokio::time::Instant::now() + Duration::from_millis(fire.delay_ms);
+        if fire.warn {
+            let _ = tokio::time::timeout_at(due, beep(&task_app, &controls, &name)).await;
+        }
+        tokio::time::sleep_until(due).await;
         if available(&task_app) {
             let shock = controls.iter().any(|control| control.kind == ControlType::Shock);
             if send(&task_app, controls, &name).await && shock {
@@ -606,9 +615,11 @@ pub fn fire_control(app: &AppHandle, control: &Value, command: &Value, viewer_na
         "open-shock-choice" => (chosen(intensity_range, command.get("intensity")), chosen(duration_range, command.get("duration"))),
         _ => (roll(intensity_range), roll(duration_range))
     };
-    // Only a rolled shock plays the reels first; the others go out at once.
+    let intensity = if mode == ControlType::Sound { f64::from(BEEP_INTENSITY) } else { intensity };
+    let warn = mode != ControlType::Sound && control.get("warn").and_then(Value::as_bool).unwrap_or(false);
+    // Only a rolled shock plays the reels first; the others go out at once, or after their warning.
     let animation = if kind != "open-shock-shocker" {
-        0
+        if warn { WARNING_MS } else { 0 }
     } else {
         control.get("animationDuration").and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64
     };
@@ -642,6 +653,7 @@ pub fn fire_control(app: &AppHandle, control: &Value, command: &Value, viewer_na
             intensity: intensity.clamp(0.0, 100.0) as u8,
             duration: duration.clamp(0.0, 65535.0) as u16,
             delay_ms: animation,
+            warn,
             viewer_name
         }
     );
@@ -649,7 +661,20 @@ pub fn fire_control(app: &AppHandle, control: &Value, command: &Value, viewer_na
         tracing::warn!("Shock refused: {err}");
     }
 
-    Some(json!({ "intensity": intensity, "duration": duration, "shockers": names }))
+    Some(json!({ "intensity": intensity, "duration": duration, "mode": mode, "shockers": names }))
+}
+
+async fn beep(app: &AppHandle, controls: &[Control], name: &str) {
+    let Some(token) = openshock(app).inner.lock().unwrap().token.clone() else {
+        return;
+    };
+    let beeps = controls.iter().map(|control| Control { kind: ControlType::Sound, intensity: BEEP_INTENSITY, duration: WARNING_BEEP_MS, ..control.clone() }).collect();
+    let (client, token) = (&openshock(app).client, token.as_str());
+    match deliver(beeps, |batch| async move { rest::control(client, token, &batch, name).await }).await {
+        Ok(delivery) if delivery.refused.is_empty() => {}
+        Ok(delivery) => tracing::info!("No warning beep on some shockers: {:?}", delivery.refused),
+        Err(err) => tracing::warn!("Couldn't send the warning beep: {err}")
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -882,7 +907,7 @@ mod tests {
         .unwrap();
         assert_eq!(fire.mode, ControlType::Vibrate);
         assert_eq!(fire.delay_ms, 3000);
-        assert!(fire.viewer_name.is_none());
+        assert!(fire.viewer_name.is_none() && !fire.warn);
     }
 
     #[test]
