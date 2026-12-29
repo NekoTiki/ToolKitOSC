@@ -2,7 +2,7 @@
 import CheckChip from '@renderer/components/ui/CheckChip.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import type { VoiceFxControl, VoiceFxEffect } from '@toolkitosc/shared-ui'
-import { VOICE_FX_EFFECTS, VOICE_FX_MAX_SECONDS } from '@toolkitosc/shared-ui'
+import { VOICE_FX_EFFECTS, VOICE_FX_MAX_COOLDOWN_SECONDS, VOICE_FX_MAX_SECONDS } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 // The Voice effects control's options. Three kinds: a toggle and a timed button with their effect
@@ -123,7 +123,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
         <USlider
           :model-value="cooldown"
           :min="0"
-          :max="300"
+          :max="VOICE_FX_MAX_COOLDOWN_SECONDS"
           :step="5"
           @update:model-value="fromSlider($event, (value) => (cooldown = value))"
         />

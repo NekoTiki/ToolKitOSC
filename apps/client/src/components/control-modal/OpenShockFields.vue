@@ -4,7 +4,7 @@ import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { useOpenShock } from '@renderer/composables/useOpenShock'
 import { shockerNotes } from '@renderer/utils/shockerNotes'
 import type { ControlTypes, OpenShockControl } from '@toolkitosc/shared-ui'
-import { SHOCK_MODES } from '@toolkitosc/shared-ui'
+import { OPEN_SHOCK_MAX_COOLDOWN_MS, SHOCK_MODES } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 const props = defineProps<{
@@ -170,8 +170,8 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
           <USlider
             :model-value="cooldown"
             :min="0"
-            :max="120000"
-            :step="100"
+            :max="OPEN_SHOCK_MAX_COOLDOWN_MS"
+            :step="1000"
             @update:model-value="onSliderUpdate($event, (val) => (cooldown = val))"
           />
         </UFormField>

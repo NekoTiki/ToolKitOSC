@@ -243,6 +243,8 @@ export interface ButtonControl extends BaseControl {
 // (an automation, the overlay, an assistant) rolls.
 export const OPEN_SHOCK_TYPES = ['open-shock-shocker', 'open-shock-fixed', 'open-shock-choice'] as const
 
+export const OPEN_SHOCK_MAX_COOLDOWN_MS = 5 * 60_000
+
 export type OpenShockType = (typeof OPEN_SHOCK_TYPES)[number]
 
 export const isOpenShockType = (type: string | null | undefined): type is OpenShockType => OPEN_SHOCK_TYPES.includes(type as OpenShockType)
@@ -479,6 +481,7 @@ export const OWO_SENSATIONS: { id: string; label: string }[] = [
 
 // No viewer tap comes sooner than this after the last one on the same control.
 export const OWO_MIN_COOLDOWN_MS = 2000
+export const OWO_MAX_COOLDOWN_MS = 5 * 60_000
 
 // The OWO Skin on the share page: viewers pick muscles and play a sensation there. It's electrical,
 // so it's kept like a shocker: a low cap, a cooldown and signed-in viewers by default. The active
@@ -513,6 +516,7 @@ export const voiceFxEffect = (id: string | undefined): (typeof VOICE_FX_EFFECTS)
 
 // The longest a timed Voice effects control plays, and waits before it can be used again.
 export const VOICE_FX_MAX_SECONDS = 600
+export const VOICE_FX_MAX_COOLDOWN_SECONDS = 5 * 60
 
 // Puts an effect on the wearer's voice (the client's voice effects add-on). One effect plays at a
 // time: the newest thing holding one on wins.
