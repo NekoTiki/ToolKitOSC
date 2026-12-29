@@ -47,6 +47,8 @@ const statusInfo = computed<StatusInfo>(() => {
       return { icon: 'i-lucide-circle-check', class: 'text-success', label: 'Connected' }
     case 'invalid':
       return { icon: 'i-lucide-circle-x', class: 'text-error', label: 'Invalid key' }
+    case 'unreachable':
+      return { icon: 'i-lucide-cloud-off', class: 'text-warning', label: "Can't reach OpenShock, trying again" }
     case 'disabled':
       return { icon: 'i-lucide-circle-dashed', class: 'text-muted', label: 'Disabled' }
     default:

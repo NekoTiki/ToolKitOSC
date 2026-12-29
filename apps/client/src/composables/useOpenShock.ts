@@ -14,10 +14,10 @@ const LEGACY_ENABLED_KEY = 'openShock_enabled'
 // saved.
 // 'unconfigured': enabled, but no token saved yet (or it was just cleared).
 // 'checking': a validation request against the OpenShock API is in flight.
-// 'valid'/'invalid': the last validation request succeeded/failed.
+// 'valid'/'invalid': OpenShock accepted/refused the token.
 // Fail-closed: any state other than 'valid' means OpenShock controls are treated as unavailable,
 // and Rust refuses to send anything either.
-export type OpenShockStatus = 'disabled' | 'unconfigured' | 'checking' | 'valid' | 'invalid'
+export type OpenShockStatus = 'disabled' | 'unconfigured' | 'checking' | 'valid' | 'invalid' | 'unreachable'
 
 // Module-scope singletons - every useOpenShock() caller shares Rust's state, so a change made in
 // Settings is instantly reflected everywhere (ControlModal's type list, useControls' `unavailable`
@@ -68,6 +68,14 @@ const hubsOffline = (shockerIds: string[]): boolean => {
   return hubs.length > 0 && hubs.every((id) => !online.has(id))
 }
 
+const shockersPaused = (shockerIds: string[]): boolean => {
+  if (!state.value?.live) return false
+
+  const shockers = state.value.hubs.flatMap((hub) => hub.shockers).filter((shocker) => shockerIds.includes(shocker.id))
+
+  return shockers.length > 0 && shockers.every((shocker) => shocker.isPaused)
+}
+
 export function useOpenShock(): {
   getShockers: () => Promise<OpenShockHub[]>
   setToken: (token: string) => Promise<void>
@@ -78,6 +86,7 @@ export function useOpenShock(): {
   testConnection: () => void
   shockerNames: ComputedRef<Map<string, string>>
   hubsOffline: (shockerIds: string[]) => boolean
+  shockersPaused: (shockerIds: string[]) => boolean
   fire: (fire: OpenShockFire) => Promise<void>
   stopAll: () => Promise<void>
   state: Ref<OpenShockState | null>
@@ -93,6 +102,7 @@ export function useOpenShock(): {
     testConnection: () => void api.openShockRecheck(),
     shockerNames,
     hubsOffline,
+    shockersPaused,
     fire: api.openShockFire,
     stopAll: api.openShockStopAll,
     state

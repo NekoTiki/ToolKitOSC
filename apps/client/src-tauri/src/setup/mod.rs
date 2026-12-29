@@ -317,8 +317,8 @@ impl resolve::Live for AppLive<'_> {
     fn openshock_available(&self) -> bool {
         crate::openshock::token_valid(self.app)
     }
-    fn hubs_offline(&self, shocker_ids: &[String]) -> bool {
-        crate::openshock::hubs_offline(self.app, shocker_ids)
+    fn shockers_blocked(&self, shocker_ids: &[String]) -> Option<&'static str> {
+        crate::openshock::blocked(self.app, shocker_ids)
     }
     fn intiface_connected(&self) -> bool {
         crate::intiface::connected(self.app)

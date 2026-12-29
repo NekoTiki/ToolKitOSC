@@ -13,8 +13,7 @@ pub trait Live {
     /// The add-on a control type belongs to, by name, when it's off.
     fn addon_off(&self, control_type: &str) -> Option<String>;
     fn openshock_available(&self) -> bool;
-    /// Whether every hub these shockers are paired to is offline (false while that isn't known).
-    fn hubs_offline(&self, shocker_ids: &[String]) -> bool;
+    fn shockers_blocked(&self, shocker_ids: &[String]) -> Option<&'static str>;
     fn intiface_connected(&self) -> bool;
     fn has_device(&self, server: &str, index: u64) -> bool;
     fn touched(&self, server: &str, device_index: u64, actuator_index: u64) -> bool;
@@ -80,8 +79,11 @@ fn unavailable(control: &Value, live: &impl Live) -> (bool, Option<String>) {
     }
     match kind {
         "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" => {
-            let offline = live.openshock_available() && live.hubs_offline(&strings(control, "shockers"));
-            (!live.openshock_available() || offline, offline.then(|| "Hub offline".to_owned()))
+            if !live.openshock_available() {
+                return (true, None);
+            }
+            let blocked = live.shockers_blocked(&strings(control, "shockers"));
+            (blocked.is_some(), blocked.map(str::to_owned))
         }
         // A control on several toys stays available while one of them is there.
         "intiface-toy" | "intiface-pattern" => (!live.intiface_connected() || actuators(control).all(|(server, device, _)| !live.has_device(server, device)), None),
@@ -170,7 +172,7 @@ mod tests {
     struct Fake {
         off: Vec<(&'static str, &'static str)>,
         openshock: bool,
-        offline: bool,
+        blocked: Option<&'static str>,
         intiface: bool,
         devices: Vec<u64>,
         touched: Vec<(u64, u64)>,
@@ -186,8 +188,8 @@ mod tests {
         fn openshock_available(&self) -> bool {
             self.openshock
         }
-        fn hubs_offline(&self, _: &[String]) -> bool {
-            self.offline
+        fn shockers_blocked(&self, _: &[String]) -> Option<&'static str> {
+            self.blocked
         }
         fn intiface_connected(&self) -> bool {
             self.intiface
@@ -264,7 +266,7 @@ mod tests {
 
         let shocker = json!({ "id": "s", "type": "open-shock-shocker", "shockers": ["x"] });
         assert_eq!(one(shocker.clone(), None, &Fake::default())["unavailable"], json!(true));
-        let offline = one(shocker.clone(), None, &Fake { openshock: true, offline: true, ..Default::default() });
+        let offline = one(shocker.clone(), None, &Fake { openshock: true, blocked: Some("Hub offline"), ..Default::default() });
         assert_eq!((offline["unavailable"].clone(), offline["unavailableReason"].clone()), (json!(true), json!("Hub offline")));
         assert_eq!(one(shocker, None, &Fake { openshock: true, ..Default::default() })["unavailable"], json!(false));
 

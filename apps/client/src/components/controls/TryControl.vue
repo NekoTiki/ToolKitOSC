@@ -18,7 +18,7 @@ const { model, type, untryable, openShockAvailable } = props.editor
 const { handleCommand } = useControls()
 const { offAddonForControlType } = useAddons()
 const { presets } = usePresets()
-const { hubsOffline } = useOpenShock()
+const { hubsOffline, shockersPaused } = useOpenShock()
 const { state: bhaptics } = useBhaptics()
 const { state: owo } = useOwo()
 
@@ -32,6 +32,7 @@ watch([short, large], () => (open.value = !large.value && !short.value))
 const offline = computed(() => {
   if (isOpenShockType(type.value) && !openShockAvailable.value) return "OpenShock isn't set up."
   if (isOpenShockType(type.value) && hubsOffline(model.value.shockers ?? [])) return "The shocker's hub is offline."
+  if (isOpenShockType(type.value) && shockersPaused(model.value.shockers ?? [])) return 'The shocker is paused on OpenShock.'
   if (type.value === 'preset' && !presets.value.some((preset) => preset.id === model.value.presetId)) return 'This preset no longer exists.'
   if (type.value === 'bhaptics' && bhaptics.value.status !== 'connected') return "bHaptics Player isn't connected."
   if (type.value === 'owo' && owo.value.status !== 'connected') return "The OWO app isn't connected."

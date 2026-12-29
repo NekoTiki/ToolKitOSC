@@ -21,7 +21,7 @@ export interface OpenShockHub {
 export interface OpenShockState {
   enabled: boolean
   hasToken: boolean
-  status: 'unconfigured' | 'checking' | 'valid' | 'invalid'
+  status: 'unconfigured' | 'checking' | 'valid' | 'invalid' | 'unreachable'
   hubs: OpenShockHub[]
   // Whether Rust is connected to OpenShock's live hub. Only then is `online` known.
   live: boolean
