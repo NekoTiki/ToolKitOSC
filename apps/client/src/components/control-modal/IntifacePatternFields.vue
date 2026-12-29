@@ -5,7 +5,7 @@ import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import type { IntifacePatternDefinition } from '@renderer/composables/useIntifacePatterns'
 import { allPatterns } from '@renderer/composables/useIntifacePatterns'
 import type { IntifacePatternControl, ViewerPatternOptions } from '@toolkitosc/shared-ui'
-import { DEFAULT_VIEWER_PATTERN_OPTIONS, PATTERN_MAX_MS } from '@toolkitosc/shared-ui'
+import { DEFAULT_VIEWER_PATTERN_OPTIONS, formatDuration, PATTERN_MAX_MS } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 const allowedPatterns = defineModel<IntifacePatternControl['allowedPatterns']>('allowedPatterns', {
@@ -134,7 +134,7 @@ const toggle = (pattern: IntifacePatternDefinition, checked: boolean): void => {
             @update:model-value="fromSlider($event, (value) => setViewerOption('maxIntensity', value))"
           />
         </UFormField>
-        <UFormField :label="`Longest recording: ${viewerOptions.maxMs / 1000} s`">
+        <UFormField :label="`Longest recording: ${formatDuration(viewerOptions.maxMs)}`">
           <USlider
             :model-value="viewerOptions.maxMs / 1000"
             :min="1"

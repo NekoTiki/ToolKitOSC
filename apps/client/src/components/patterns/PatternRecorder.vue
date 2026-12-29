@@ -6,7 +6,7 @@ import { toDefinition, useIntifacePatterns } from '@renderer/composables/useInti
 import { PATTERN_MAX_MS, PATTERN_SAMPLE_MS } from '@renderer/composables/useSavedPatterns'
 import { useStopEverything } from '@renderer/composables/useStopEverything'
 import type { IntifaceActuatorRef } from '@toolkitosc/shared-ui'
-import { INTIFACE_PATTERN_OFF_ID, PatternRecorderBase, useIntifacePatternControl } from '@toolkitosc/shared-ui'
+import { formatDuration, INTIFACE_PATTERN_OFF_ID, PatternRecorderBase, useIntifacePatternControl } from '@toolkitosc/shared-ui'
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 
 // Records a toy pattern from a slider (see PatternRecorderBase), with the picked toy following live.
@@ -95,7 +95,7 @@ const onStart = (): void => {
 }
 
 const onFinish = (kept: boolean): void => {
-  if (!kept) note.value = 'That was under 1 s. Hold the slider a little longer.'
+  if (!kept) note.value = 'That was under 1s. Hold the slider a little longer.'
 }
 
 // --- Play on <toy> ---
@@ -130,7 +130,7 @@ watch([samples, toy], () => stopPreview())
 
 onBeforeUnmount(stopPreview)
 
-const fmt = (ms: number): string => `${(ms / 1000).toFixed(1)} s`
+const fmt = (ms: number): string => formatDuration(ms, 1)
 
 const state = computed(() => recorder.value?.state ?? 'idle')
 

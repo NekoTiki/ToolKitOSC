@@ -5,6 +5,7 @@ mod bhaptics;
 mod avatar;
 mod boards;
 mod controls;
+mod duration;
 mod haptics;
 mod leash;
 mod voice_commands;

@@ -31,7 +31,7 @@ const context = { boards: [], controlName: (id: string) => (id === 'lush' ? 'Lus
 describe('sentence', () => {
   it('reads a moment and a toy pulse as one sentence', () => {
     const s = sentence(automation({ when: boop, then: [toyPulse(2000)], cooldownMs: 5000 }), context)
-    expect(plainSentence(s)).toBe('When Boop turns on, buzz Lush 3 at 60% for 2 s, any time, at most every 5 s.')
+    expect(plainSentence(s)).toBe('When Boop turns on, buzz Lush 3 at 60% for 2s, any time, at most every 5s.')
   })
 
   it('reads toy steps without a control', () => {
@@ -48,7 +48,7 @@ describe('sentence', () => {
       { ...context, patternName: (id) => (id === 'wave' ? 'Wave' : undefined) }
     )
     expect(plainSentence(s)).toBe(
-      'When Boop turns on, buzz all toys at 60% for 2 s, then play Wave on Lush 3 for 10 s, then stop your toys, any time, every time.'
+      'When Boop turns on, buzz all toys at 60% for 2s, then play Wave on Lush 3 for 10s, then stop your toys, any time, every time.'
     )
   })
 
@@ -89,7 +89,7 @@ describe('sentence', () => {
       }),
       context
     )
-    expect(plainSentence(s)).toBe('When Boop or Pat is tapped 2 times within 1 s, stop your toys, any time, every time.')
+    expect(plainSentence(s)).toBe('When Boop or Pat is tapped 2 times within 1s, stop your toys, any time, every time.')
   })
 
   it('words chains and steps that wait for the one before', () => {
@@ -102,7 +102,7 @@ describe('sentence', () => {
       { ...context, automationName: (id) => (id === 'warmup' ? 'Warm up' : undefined) }
     )
     expect(plainSentence(s)).toBe(
-      "When Warm up stops, buzz Lush 3 at 60% for 2 s, then once that's done and 0.5 s more buzz Lush 3 at 60% for 1 s, only when Warm up is not running, every time."
+      "When Warm up stops, buzz Lush 3 at 60% for 2s, then once that's done and 0.5s more buzz Lush 3 at 60% for 1s, only when Warm up is not running, every time."
     )
   })
 
@@ -113,7 +113,7 @@ describe('sentence', () => {
         then: [{ kind: 'avatar-parameter', parameter: '/avatar/parameters/Ears', valueType: 'Bool', set: { type: 'hold', value: 0 }, delayMs: 0 }]
       })
     )
-    expect(plainSentence(s)).toBe('While Boop is on for at least 1 s, turn Ears off for as long as it lasts, any time, every time.')
+    expect(plainSentence(s)).toBe('While Boop is on for at least 1s, turn Ears off for as long as it lasts, any time, every time.')
   })
 
   it('follows a Float and adds a delayed step', () => {
@@ -125,7 +125,7 @@ describe('sentence', () => {
       context
     )
     expect(s.lead).toBe('When')
-    expect(plainSentence(s)).toBe('When HeadPat changes, buzz Lush 3 following it, then after 3 s say “pat pat” in the chatbox, any time, every time.')
+    expect(plainSentence(s)).toBe('When HeadPat changes, buzz Lush 3 following it, then after 3s say “pat pat” in the chatbox, any time, every time.')
   })
 
   it('names viewer events and guards', () => {
@@ -162,11 +162,11 @@ describe('easyExtras', () => {
     )
     expect(extras).toEqual([
       'Runs on any avatar with this parameter',
-      'Has to last 1.5 s first',
-      'Step 1 waits 0.25 s',
-      'Step 1 lasts 1.75 s',
+      'Has to last 1.5s first',
+      'Step 1 waits 0.25s',
+      'Step 1 lasts 1.75s',
       'Step 2 repeats 3 times',
-      'Waits 30 s between runs'
+      'Waits 30s between runs'
     ])
   })
 })

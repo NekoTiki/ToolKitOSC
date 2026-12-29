@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 
 import { PATTERN_MAX_MS, PATTERN_MIN_MS, PATTERN_SAMPLE_MS } from '../types/controls'
+import { formatDuration } from '../utils/duration'
 
 // The graph and the tall slider a toy pattern is recorded with, shared by the app's Patterns page
 // and the share page. Grab the slider and whatever you do is recorded, one value (0-100) every
@@ -145,7 +146,7 @@ const sliderValue = computed(() => {
 
 defineExpose({ state, takeMs, lengthMs, restartLoop })
 
-const fmt = (ms: number): string => `${(ms / 1000).toFixed(1)} s`
+const fmt = (ms: number): string => formatDuration(ms, 1)
 
 const drawn = computed(() => (state.value === 'recording' ? take.value : samples.value))
 
@@ -229,7 +230,7 @@ const headX = computed(() => (lengthMs.value ? elapsed.value / lengthMs.value : 
       />
 
       <div class="absolute inset-x-4 bottom-1 flex justify-between text-[11.5px] text-dimmed tabular-nums">
-        <span>0 s</span>
+        <span>0s</span>
         <span>{{ fmt(state === 'recording' ? spanMs : lengthMs) }}</span>
       </div>
     </div>

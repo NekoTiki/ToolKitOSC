@@ -3,7 +3,7 @@ import FormSection from '@renderer/components/ui/FormSection.vue'
 import type { OpenShockLogEntry } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { logKey, mergeLogs } from '@renderer/utils/openShockLog'
-import { SHOCK_MODES } from '@toolkitosc/shared-ui'
+import { formatDuration, SHOCK_MODES } from '@toolkitosc/shared-ui'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 defineProps<{ live: boolean }>()
@@ -32,7 +32,7 @@ const look = (mode: OpenShockLogEntry['mode']): { label: string; icon: string } 
 const what = ({ mode, intensity, duration }: OpenShockLogEntry): string => {
   if (mode === 'Stop') return 'Stop'
 
-  const time = `${(duration / 1000).toFixed(1)} s`
+  const time = formatDuration(duration)
 
   return mode === 'Sound' ? `Beep · ${time}` : `${intensity}% · ${time}`
 }

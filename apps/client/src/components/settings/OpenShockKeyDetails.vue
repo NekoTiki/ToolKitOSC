@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { OpenShockKey, OpenShockKeyRange } from '@renderer/lib/tauri-bridge'
+import { formatDuration } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 const props = defineProps<{ apiKey: OpenShockKey; warning: string | null }>()
@@ -15,7 +16,6 @@ const abilities = computed(() =>
   ].map(({ label, permission }) => ({ label, allowed: props.apiKey.permissions.includes(permission) }))
 )
 
-const seconds = (ms: number): string => `${Number((ms / 1000).toFixed(1))} s`
 const range = ({ min, max, mode }: OpenShockKeyRange, full: [number, number], show: (value: number) => string): string => {
   if (min <= full[0] && max >= full[1]) return ''
 
@@ -26,7 +26,7 @@ const range = ({ min, max, mode }: OpenShockKeyRange, full: [number, number], sh
 
 const limits = computed(() => {
   const { intensity, duration } = props.apiKey.shockerControl
-  const parts = [range(intensity, [0, 100], (value) => `${value}%`), range(duration, [300, 65535], seconds)].filter(Boolean)
+  const parts = [range(intensity, [0, 100], (value) => `${value}%`), range(duration, [300, 65535], (ms) => formatDuration(ms))].filter(Boolean)
 
   return parts.length ? parts.join(', ') : 'None'
 })

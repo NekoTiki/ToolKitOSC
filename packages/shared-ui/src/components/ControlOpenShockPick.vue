@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { useOpenShockControl } from '../composables/useOpenShockControl'
 import type { OpenShockControl } from '../types/controls'
+import { formatDuration } from '../utils/duration'
 import { SHOCK_MODES } from '../utils/shockModes'
 import ControlBase from './ControlBase.vue'
 import Fader from './Fader.vue'
@@ -103,9 +104,9 @@ const bar = computed(() => {
 })
 
 const busyLabel = computed(() => {
-  if (phase.value === 'warning') return `IN ${((sendStart.value - now.value) / 1000).toFixed(1)}s`
+  if (phase.value === 'warning') return `IN ${formatDuration(sendStart.value - now.value, 1)}`
 
-  return phase.value === 'sending' ? look.value.running : `${((coolEnd.value - now.value) / 1000).toFixed(1)}s`
+  return phase.value === 'sending' ? look.value.running : formatDuration(coolEnd.value - now.value, 1)
 })
 
 const busyIcon = computed(() => {
@@ -248,7 +249,7 @@ const readouts = computed(() =>
       v-model:open="choosing"
       :title="title"
       :ui="{ content: look.tint }"
-      :description="beep ? `Up to ${seconds(duration.max)}s.` : `Up to ${intensity.max}% for ${seconds(duration.max)}s.`"
+      :description="beep ? `Up to ${formatDuration(duration.max)}.` : `Up to ${intensity.max}% for ${formatDuration(duration.max)}.`"
     >
       <template #body>
         <div class="grid gap-6 [--fader-h:4rem]">

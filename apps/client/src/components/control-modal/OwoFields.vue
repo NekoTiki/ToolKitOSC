@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import CheckChip from '@renderer/components/ui/CheckChip.vue'
 import type { OwoControl, OwoMuscle } from '@toolkitosc/shared-ui'
-import { OWO_MAX_COOLDOWN_MS, OWO_MIN_COOLDOWN_MS, OWO_MUSCLES, OWO_SENSATIONS } from '@toolkitosc/shared-ui'
+import { formatDuration, OWO_MAX_COOLDOWN_MS, OWO_MIN_COOLDOWN_MS, OWO_MUSCLES, OWO_SENSATIONS } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 // The OWO control's options: which muscles viewers reach, which sensations they get, and how hard,
@@ -84,7 +84,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
         />
       </UFormField>
       <UFormField
-        :label="`Longest sensation: ${(maxDurationMs / 1000).toFixed(1)} s`"
+        :label="`Longest sensation: ${formatDuration(maxDurationMs)}`"
         description="Longer ones are cut short."
       >
         <USlider
@@ -96,7 +96,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
         />
       </UFormField>
       <UFormField
-        :label="`Cooldown: ${cooldown / 1000} s`"
+        :label="`Cooldown: ${formatDuration(cooldown)}`"
         description="Time between two taps, from anyone."
       >
         <USlider

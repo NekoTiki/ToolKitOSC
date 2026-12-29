@@ -28,7 +28,7 @@ const NONE = 'none'
 const KINDS: { kind: RadialKind; label: string; hint: string }[] = [
   { kind: 'Toggle', label: 'Toggles', hint: 'On/off controls and voice effects' },
   { kind: 'Slider', label: 'Sliders', hint: 'Slider controls and toys' },
-  { kind: 'Button', label: 'Buttons', hint: 'Buttons and presets. Hold 1 s for shocks, toys, patterns, bHaptics and OWO' },
+  { kind: 'Button', label: 'Buttons', hint: 'Buttons and presets. Hold 1s for shocks, toys, patterns, bHaptics and OWO' },
   { kind: 'Option', label: 'Options', hint: 'Option, Toggle Logic and pattern controls: option N picks their Nth choice' }
 ]
 

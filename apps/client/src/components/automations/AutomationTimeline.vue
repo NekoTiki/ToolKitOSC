@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AutomationStep } from '@renderer/lib/tauri-bridge'
 import { STEP_KINDS, stepBusyMs, stepStarts } from '@renderer/utils/automations'
-import { seconds } from '@renderer/utils/automationSentence'
+import { formatDuration } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 // When each step starts and how long it lasts, on one time axis: a bar for something that runs
@@ -21,7 +21,7 @@ const timeline = computed(() => {
       const start = starts[index]!
       return { label: `${index + 1} · ${STEP_KINDS[step.kind].label}`, left: at(start), width: ms === null ? 100 - at(start) : at(ms), open: ms === null, dot: ms === 0 }
     }),
-    ticks: Array.from({ length: Math.floor(total / tick) + 1 }, (_, i) => ({ left: at(i * tick), label: seconds(i * tick) }))
+    ticks: Array.from({ length: Math.floor(total / tick) + 1 }, (_, i) => ({ left: at(i * tick), label: formatDuration(i * tick) }))
   }
 })
 </script>

@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useIntifacePatternControl } from '../composables/useIntifacePatternControl'
 import type { IntifacePatternRef } from '../types/controls'
 import { HOST_PATTERN_ID, INTIFACE_PATTERN_OFF_ID, VIEWER_PATTERN_ID } from '../types/controls'
+import { formatCountdown } from '../utils/duration'
 import ControlBase from './ControlBase.vue'
 import ControlOptions from './ControlOptions.vue'
 
@@ -59,9 +60,7 @@ const viewerPatternLabel = computed(() => {
 
   if (!endsAt) return name
 
-  const seconds = Math.max(0, Math.round((endsAt - now.value) / 1000))
-
-  return `${name} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  return `${name} · ${formatCountdown(endsAt - now.value)}`
 })
 
 const currentPatternId = computed(() => controlValue.value.get(props.controlId) ?? INTIFACE_PATTERN_OFF_ID)

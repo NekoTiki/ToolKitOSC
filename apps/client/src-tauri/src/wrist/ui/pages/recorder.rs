@@ -57,7 +57,7 @@ impl Recorder {
             cx.actions.push(self.play(tile));
             return;
         }
-        self.note = if long_enough { "Stopped, press Play it to loop it" } else { "Too short, hold for at least 1 s" };
+        self.note = if long_enough { "Stopped, press Play it to loop it" } else { "Too short, hold for at least 1s" };
         cx.actions.push(ToApp::Live { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: None });
     }
 
@@ -93,7 +93,7 @@ impl Recorder {
 
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx, tile: &Tile, mine: bool, longest: u64, paused: bool) -> bool {
         let sub = match &self.recording {
-            Some(recording) => format!("Recording · {:.1} s of {:.0} s", seconds(recording.samples.len()), longest as f64 / 1000.0),
+            Some(recording) => format!("Recording · {:.1}s of {}", seconds(recording.samples.len()), crate::duration::text(longest)),
             None if paused => "Everything is stopped".to_owned(),
             None if !self.note.is_empty() => self.note.to_owned(),
             None if mine => "Your recording is playing".to_owned(),
@@ -115,7 +115,7 @@ impl Recorder {
             }
         } else {
             let ready = !self.take.is_empty() && self.recording.is_none() && !paused;
-            let hint = if self.take.is_empty() { "Record one first".to_owned() } else { format!("{:.1} s, then it repeats", seconds(self.take.len())) };
+            let hint = if self.take.is_empty() { "Record one first".to_owned() } else { format!("{:.1}s, then it repeats", seconds(self.take.len())) };
             if widgets::action(ui, cx, button, "Play it", &hint, false, ready) {
                 self.note = "";
                 cx.actions.push(self.play(tile));

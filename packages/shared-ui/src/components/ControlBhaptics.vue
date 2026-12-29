@@ -5,6 +5,7 @@ import { useBhapticsControl } from '../composables/useBhapticsControl'
 import type { BhapticsControl, BhapticsControlCommand, BhapticsPosition, ControlLimits } from '../types/controls'
 import { BHAPTICS_EFFECTS, BHAPTICS_HOLD_TICK_MS, BHAPTICS_LAYOUT } from '../types/controls'
 import { limitRange } from '../utils/controlLimits'
+import { formatDuration } from '../utils/duration'
 import ControlBase from './ControlBase.vue'
 
 // A body to touch: one side of the vest (or a Tactal, an arm...) as its grid of motors. Press and
@@ -88,7 +89,7 @@ const tick = (): void => {
 
   if (elapsed > props.control.maxHoldMs) {
     end()
-    status.value = `Stopped after ${Math.round(props.control.maxHoldMs / 1000)} s · press again`
+    status.value = `Stopped after ${formatDuration(props.control.maxHoldMs)} · press again`
 
     return
   }

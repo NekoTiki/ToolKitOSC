@@ -2,7 +2,7 @@
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import type { BhapticsEffectAction, BhapticsPulseAction } from '@renderer/lib/tauri-bridge'
 import type { BhapticsPosition } from '@toolkitosc/shared-ui'
-import { BHAPTICS_EFFECTS, BHAPTICS_LAYOUT } from '@toolkitosc/shared-ui'
+import { BHAPTICS_EFFECTS, BHAPTICS_LAYOUT,formatDuration } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 // The fields of the two bHaptics steps: a pulse on some motors of one device, or a built-in effect
@@ -89,7 +89,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
           @update:model-value="fromSlider($event, (value) => (pulse!.intensity = value))"
         />
       </UFormField>
-      <UFormField :label="`Length: ${(pulse.ms / 1000).toFixed(1)} s`">
+      <UFormField :label="`Length: ${formatDuration(pulse.ms)}`">
         <USlider
           :model-value="pulse.ms"
           :min="100"

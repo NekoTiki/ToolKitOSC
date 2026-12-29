@@ -26,10 +26,10 @@ import {
   STOPPED_STEP,
   TOY_EVENTS
 } from '@renderer/utils/automations'
-import { EASY_HELD, seconds } from '@renderer/utils/automationSentence'
+import { EASY_HELD } from '@renderer/utils/automationSentence'
 import type { Hand } from '@renderer/utils/builtinParameters'
 import { GESTURES, gestureTrigger, HAND_ADDRESS, handOf, YOU_STATES, youState, youTrigger } from '@renderer/utils/builtinParameters'
-import { optionLabel } from '@toolkitosc/shared-ui'
+import { formatDuration, optionLabel } from '@toolkitosc/shared-ui'
 import { computed, ref } from 'vue'
 
 // Easy mode, "what starts it": what kind of thing, then which one and how it should react, in
@@ -226,7 +226,7 @@ const held = computed({
     if (paramWhen.value) paramWhen.value.heldMs = Number(value)
   }
 })
-const heldItems = EASY_HELD.map((ms) => ({ value: String(ms), label: ms ? seconds(ms) : 'At once' }))
+const heldItems = EASY_HELD.map((ms) => ({ value: String(ms), label: ms ? formatDuration(ms) : 'At once' }))
 
 // USlider can hand back an array; only plain numbers are taken (see OpenShockFields.vue).
 const fromSlider = (value: number | number[] | undefined): void => {

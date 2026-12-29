@@ -6,6 +6,7 @@ import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { boardStatusInfo, useBoards } from '@renderer/composables/useBoards'
 import type { Board } from '@renderer/lib/tauri-bridge'
 import { formatMs } from '@renderer/utils/automations'
+import { formatDuration } from '@toolkitosc/shared-ui'
 import { useNow } from '@vueuse/core'
 import { computed, ref } from 'vue'
 
@@ -81,7 +82,7 @@ const repair = (board: Board): Promise<void> =>
     variant="subtle"
     icon="i-lucide-pointer"
     :title="`Press the BOOT button on ${pairing.name}`"
-    :description="`Its LED blinks blue while it waits. ${secondsLeft ?? ''} s left.`"
+    :description="`Its LED blinks blue while it waits. ${formatDuration((secondsLeft ?? 0) * 1000)} left.`"
     :actions="[{ label: 'Cancel', color: 'neutral', variant: 'outline', onClick: cancelPairing }]"
   />
   <UAlert

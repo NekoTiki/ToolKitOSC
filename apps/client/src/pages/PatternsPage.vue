@@ -9,6 +9,7 @@ import { BUILTIN_PATTERNS, toDefinition } from '@renderer/composables/useIntifac
 import { PATTERN_SAMPLE_MS, useSavedPatterns } from '@renderer/composables/useSavedPatterns'
 import { db as commandsDb } from '@renderer/db/commands.db'
 import { timeAgo } from '@renderer/utils/time'
+import { formatDuration } from '@toolkitosc/shared-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 
@@ -77,7 +78,7 @@ onMounted(async () => {
 const nameError = ref<string>()
 const saved = ref(false)
 
-const fmt = (samples: number): string => `${((samples * PATTERN_SAMPLE_MS) / 1000).toFixed(1)} s`
+const fmt = (samples: number): string => formatDuration(samples * PATTERN_SAMPLE_MS)
 
 const save = (): void => {
   if (!draft.value) return

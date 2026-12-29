@@ -2,6 +2,7 @@
 import ShockerPicker from '@renderer/components/control-modal/ShockerPicker.vue'
 import { useOpenShock } from '@renderer/composables/useOpenShock'
 import { shockerNotes } from '@renderer/utils/shockerNotes'
+import { formatDuration } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 defineProps<{ shockerList: { label: string; value: string }[] }>()
@@ -38,7 +39,7 @@ const notes = computed(() =>
       />
     </UFormField>
     <UFormField
-      :label="`Longest hold: ${seconds} s`"
+      :label="`Longest hold: ${formatDuration(seconds * 1000)}`"
       description="It stops by itself after this, even if they keep holding."
     >
       <USlider

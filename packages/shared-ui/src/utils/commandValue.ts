@@ -2,6 +2,7 @@ import type { ControlType, ControlTypes } from '../types/controls'
 import { INTIFACE_PATTERN_OFF_ID, isOpenShockControl, OWO_SENSATIONS, VIEWER_PATTERN_ID } from '../types/controls'
 import type { OpenShockCommandResult } from '../types/openShock'
 import type { CommandValue } from '../types/protocol'
+import { formatDuration } from './duration'
 import { optionLabel } from './optionNames'
 import { SHOCK_MODES } from './shockModes'
 
@@ -12,7 +13,7 @@ export const isOpenShockCommandValue = (value: CommandValue | undefined): value 
 
 export const formatCommandValue = (value: CommandValue | undefined): string => {
   if (isOpenShockCommandValue(value)) {
-    const time = `${(value.duration / 1000).toFixed(1)}s`
+    const time = formatDuration(value.duration)
 
     return value.mode === 'Sound' ? time : `${value.intensity}% • ${time}`
   }

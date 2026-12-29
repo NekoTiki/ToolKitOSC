@@ -2,7 +2,7 @@
 import CheckChip from '@renderer/components/ui/CheckChip.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import type { VoiceFxControl, VoiceFxEffect } from '@toolkitosc/shared-ui'
-import { VOICE_FX_EFFECTS, VOICE_FX_MAX_COOLDOWN_SECONDS, VOICE_FX_MAX_SECONDS } from '@toolkitosc/shared-ui'
+import { formatDuration, VOICE_FX_EFFECTS, VOICE_FX_MAX_COOLDOWN_SECONDS, VOICE_FX_MAX_SECONDS } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 // The Voice effects control's options. Three kinds: a toggle and a timed button with their effect
@@ -104,7 +104,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
       </UFormField>
       <UFormField
         v-if="kind !== 'toggle'"
-        :label="`Plays for: ${seconds} s`"
+        :label="`Plays for: ${formatDuration(seconds * 1000)}`"
         :description="kind === 'pick' ? 'When they choose the timed button rather than the switch.' : undefined"
       >
         <USlider
@@ -117,7 +117,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
       </UFormField>
       <UFormField
         v-if="kind !== 'toggle'"
-        :label="`Cooldown: ${cooldown} s`"
+        :label="`Cooldown: ${formatDuration(cooldown * 1000)}`"
         description="After it ends, before the timed button works again."
       >
         <USlider

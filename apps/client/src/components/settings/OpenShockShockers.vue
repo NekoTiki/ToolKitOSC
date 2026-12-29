@@ -2,7 +2,7 @@
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import type { OpenShockShocker, OpenShockState } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
-import { SHOCK_MODES } from '@toolkitosc/shared-ui'
+import { formatDuration, SHOCK_MODES } from '@toolkitosc/shared-ui'
 import { computed, ref } from 'vue'
 
 const props = defineProps<{ state: OpenShockState }>()
@@ -20,7 +20,7 @@ const MODES = [
 ] as const
 
 const limits = ({ limits: { intensity, duration } }: OpenShockShocker): string => {
-  const parts = [intensity !== null ? `${intensity}%` : '', duration !== null ? `${Number((duration / 1000).toFixed(1))} s` : ''].filter(Boolean)
+  const parts = [intensity !== null ? `${intensity}%` : '', duration !== null ? formatDuration(duration) : ''].filter(Boolean)
 
   return parts.length ? `Up to ${parts.join(' · ')}` : 'No limit'
 }

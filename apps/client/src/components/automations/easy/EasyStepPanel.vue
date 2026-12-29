@@ -32,8 +32,8 @@ import {
   stepCanWait,
   stepKindsFor
 } from '@renderer/utils/automations'
-import { EASY_DELAYS, EASY_PULSES, seconds } from '@renderer/utils/automationSentence'
-import { isOpenShockControl, isOpenShockType, optionLabel,SHOCK_MODES } from '@toolkitosc/shared-ui'
+import { EASY_DELAYS, EASY_PULSES } from '@renderer/utils/automationSentence'
+import { formatDuration, isOpenShockControl, isOpenShockType, optionLabel,SHOCK_MODES } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 // Easy mode, one thing the automation does: what kind of thing, which one, and how, in plain
@@ -102,7 +102,7 @@ const delay = computed({
   get: () => String(step.value.delayMs),
   set: (value: string) => (step.value.delayMs = Number(value))
 })
-const delayItems = EASY_DELAYS.map((ms) => ({ value: String(ms), label: ms ? `${seconds(ms)} later` : 'Right away' }))
+const delayItems = EASY_DELAYS.map((ms) => ({ value: String(ms), label: ms ? `${formatDuration(ms)} later` : 'Right away' }))
 
 // USlider can hand back an array; only plain numbers are taken (see OpenShockFields.vue).
 const fromSlider = (value: number | number[] | undefined, apply: (value: number) => void): void => {
@@ -217,7 +217,7 @@ const pulseMs = computed({
     if (controlStep.value?.run.type === 'pulse') controlStep.value.run.ms = Number(value)
   }
 })
-const pulseItems = EASY_PULSES.map((ms) => ({ value: String(ms), label: seconds(ms) }))
+const pulseItems = EASY_PULSES.map((ms) => ({ value: String(ms), label: formatDuration(ms) }))
 
 // Enum options and Toggle Logic inputs go by index; patterns by id.
 const choiceItems = computed((): { label: string; value: string }[] => {
@@ -397,7 +397,7 @@ const boardPulse = computed({
   }
 })
 const boardPulseItems = computed(() =>
-  EASY_PULSES.filter((ms) => !boardOutput.value || ms <= boardOutput.value.maxOnMs).map((ms) => ({ value: String(ms), label: seconds(ms) }))
+  EASY_PULSES.filter((ms) => !boardOutput.value || ms <= boardOutput.value.maxOnMs).map((ms) => ({ value: String(ms), label: formatDuration(ms) }))
 )
 
 // ---- Leash, bHaptics, OWO
@@ -643,7 +643,7 @@ const toyStep = computed(() => (step.value.kind === 'toy' || step.value.kind ===
         <UFormField
           v-if="board.output.type === 'pulse'"
           label="For how long?"
-          :description="boardOutput ? `Up to ${seconds(boardOutput.maxOnMs)}, its max on-time.` : undefined"
+          :description="boardOutput ? `Up to ${formatDuration(boardOutput.maxOnMs)}, its max on-time.` : undefined"
         >
           <SegmentedControl
             v-model="boardPulse"

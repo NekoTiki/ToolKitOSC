@@ -5,6 +5,7 @@
 //! before, while the panel draws a frame only when something changes, and its clicks give up after
 //! a few points of movement, less than a finger shakes. Things act on a click (`Cx::clicked`):
 //! pressed and let go on them. Stop acts the moment it's poked (`pressed`).
+use crate::duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use egui::epaint::{tessellator::path, Mesh, RectShape, RoundedRect, Vertex, WHITE_UV};
@@ -138,7 +139,7 @@ fn titles(ui: &Ui, cx: &Cx, rect: Rect, title: &str, sub: &str, used: f32) {
     }
 }
 
-/// Small muted text in the layout, as wide as it is, like "8 s".
+/// Small muted text in the layout, as wide as it is, like "8s".
 pub fn note(ui: &mut Ui, cx: &mut Cx, label: &str) {
     let galley = egui::WidgetText::from(label).into_galley(ui, Some(egui::TextWrapMode::Truncate), ui.available_width().min(160.0), FontId::proportional(SMALL));
     let rect = take(ui, galley.size().x, 16.0);
@@ -335,7 +336,7 @@ pub fn hold_action(ui: &Ui, cx: &mut Cx, rect: Rect, label: &str, hint: &str, co
         let filled = rect.with_max_x(rect.left() + rect.width() * progress);
         ui.painter().with_clip_rect(filled).rect_filled(rect, TILE_ROUND, color.gamma_multiply(0.55));
     }
-    let ready = format!("Ready in {wait} s");
+    let ready = format!("Ready in {}", duration::seconds(wait));
     two_lines(ui, theme, rect, if wait > 0 { &ready } else if progress > 0.0 { "Keep holding" } else { label }, hint, if wait > 0 { theme.muted } else { theme.fg });
     cx.mark(label, rect);
     if wait == 0 {
@@ -568,14 +569,14 @@ pub fn arc(ui: &Ui, cx: &Cx, center: Pos2, radius: f32, stroke: f32, level: f64,
     }
 }
 
-/// "8 s", "2 min", "1 h": how long ago `at`, in Unix ms.
+/// "8s", "2m", "1h": how long ago `at`, in Unix ms.
 pub fn ago(at: u64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let seconds = now.saturating_sub(at) / 1000;
     match seconds {
-        0..=59 => format!("{seconds} s"),
-        60..=3599 => format!("{} min", seconds / 60),
-        _ => format!("{} h", seconds / 3600)
+        0..=59 => format!("{seconds}s"),
+        60..=3599 => format!("{}m", seconds / 60),
+        _ => format!("{}h", seconds / 3600)
     }
 }
 

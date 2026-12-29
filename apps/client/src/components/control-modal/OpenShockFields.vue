@@ -4,7 +4,7 @@ import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { useOpenShock } from '@renderer/composables/useOpenShock'
 import { shockerNotes } from '@renderer/utils/shockerNotes'
 import type { ControlTypes, OpenShockControl } from '@toolkitosc/shared-ui'
-import { OPEN_SHOCK_MAX_COOLDOWN_MS, SHOCK_MODES } from '@toolkitosc/shared-ui'
+import { formatDuration, OPEN_SHOCK_MAX_COOLDOWN_MS, SHOCK_MODES } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 const props = defineProps<{
@@ -44,8 +44,6 @@ const currentMode = computed({
   get: () => mode.value ?? 'Shock',
   set: (value) => (mode.value = value)
 })
-
-const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`
 
 // USlider's own v-model sugar is unreliable for a plain single-value binding here: it always
 // treats its value as a `number[]` internally and is only supposed to unwrap back to a bare
@@ -110,7 +108,7 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
               @update:model-value="onSliderUpdate($event, (val) => ((intensity!.min = val), (intensity!.max = val)))"
             />
           </UFormField>
-          <UFormField :label="`Duration: ${seconds(duration.min)}`">
+          <UFormField :label="`Duration: ${formatDuration(duration.min)}`">
             <USlider
               :model-value="duration.min"
               :min="300"
@@ -143,7 +141,7 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
               @update:model-value="onSliderUpdate($event, (val) => (intensity!.max = val))"
             />
           </UFormField>
-          <UFormField :label="`Shortest: ${seconds(duration.min)}`">
+          <UFormField :label="`Shortest: ${formatDuration(duration.min)}`">
             <USlider
               :model-value="duration.min"
               :min="300"
@@ -152,7 +150,7 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
               @update:model-value="onSliderUpdate($event, (val) => (duration!.min = val))"
             />
           </UFormField>
-          <UFormField :label="`Longest: ${seconds(duration.max)}`">
+          <UFormField :label="`Longest: ${formatDuration(duration.max)}`">
             <USlider
               :model-value="duration.max"
               :min="300"
@@ -164,7 +162,7 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
         </template>
         <UFormField
           v-if="typeof cooldown === 'number'"
-          :label="`Cooldown: ${seconds(cooldown)}`"
+          :label="`Cooldown: ${formatDuration(cooldown)}`"
           description="How long it waits after each shock ends before it can fire again."
         >
           <USlider
