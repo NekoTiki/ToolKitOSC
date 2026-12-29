@@ -92,7 +92,7 @@ pub trait Addon: Sync {
 }
 
 /// Every add-on, in the order the Add-ons page lists them.
-static ADDONS: &[&dyn Addon] = &[&crate::openshock::Addon, &crate::intiface::Addon, &crate::haptics::Addon, &crate::leash::Addon, &crate::wardrobe::Addon, &crate::voicefx::Addon, &crate::voice_commands::Addon, &crate::bhaptics::Addon, &crate::owo::Addon, &crate::boards::Addon, &crate::overlay::Addon, &crate::mcp::Addon, &crate::remotes::Addon];
+static ADDONS: &[&dyn Addon] = &[&crate::openshock::Addon, &crate::intiface::Addon, &crate::haptics::Addon, &crate::leash::Addon, &crate::wardrobe::Addon, &crate::voicefx::Addon, &crate::voice_commands::Addon, &crate::microphones::Addon, &crate::bhaptics::Addon, &crate::owo::Addon, &crate::boards::Addon, &crate::overlay::Addon, &crate::mcp::Addon, &crate::remotes::Addon];
 
 /// Whether it runs on this OS. One that doesn't is left out everywhere: never listed, offered or
 /// started (bHaptics on Linux, where there's no bHaptics Player).
@@ -477,6 +477,7 @@ mod tests {
             Addon::manifest(&crate::leash::Addon),
             Addon::manifest(&crate::wardrobe::Addon),
             Addon::manifest(&crate::voicefx::Addon),
+            Addon::manifest(&crate::microphones::Addon),
             Addon::manifest(&crate::bhaptics::Addon),
             Addon::manifest(&crate::owo::Addon),
             Addon::manifest(&crate::boards::Addon),

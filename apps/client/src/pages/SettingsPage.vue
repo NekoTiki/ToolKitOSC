@@ -11,6 +11,7 @@ import ChatboxSettings from '@renderer/components/settings/ChatboxSettings.vue'
 import CreditsSettings from '@renderer/components/settings/CreditsSettings.vue'
 import DataSettings from '@renderer/components/settings/DataSettings.vue'
 import IntifaceSettings from '@renderer/components/settings/IntifaceSettings.vue'
+import MicrophonesSettings from '@renderer/components/settings/MicrophonesSettings.vue'
 import OpenShockSettings from '@renderer/components/settings/OpenShockSettings.vue'
 import OverlaySettings from '@renderer/components/settings/OverlaySettings.vue'
 import OwoSettings from '@renderer/components/settings/OwoSettings.vue'
@@ -54,6 +55,7 @@ const SECTIONS: Section[] = [
   { key: 'about', label: 'About & updates', description: 'Version and updates', icon: 'i-lucide-info', component: AboutSettings, wide: true, subpages: { credits: { label: 'Credits', component: CreditsSettings } } },
   { key: 'openshock', label: 'OpenShock', description: 'API key and shockers', icon: 'material-symbols:electric-bolt', component: OpenShockSettings, addon: 'openshock' },
   { key: 'intiface', label: 'Intiface', description: 'Connection and toys', icon: 'mdi:vibrate', component: IntifaceSettings, addon: 'intiface', columns: true },
+  { key: 'microphones', label: 'Microphones', description: 'Mute for desktop, VR and headset apps · beta', icon: 'i-lucide-mic', component: MicrophonesSettings, addon: 'microphones', columns: true },
   { key: 'bhaptics', label: 'bHaptics', description: 'Player and your gear · beta', icon: 'i-lucide-shirt', component: BhapticsSettings, addon: 'bhaptics', columns: true },
   { key: 'owo', label: 'OWO', description: 'The OWO app and your suit · beta', icon: 'i-lucide-zap', component: OwoSettings, addon: 'owo', columns: true },
   { key: 'esp32', label: 'ESP32 boards', description: 'Boards and outputs', icon: 'i-lucide-cpu', component: BoardsSettings, addon: 'boards' },

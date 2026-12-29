@@ -78,6 +78,7 @@ pub(super) fn handle_message(app: &AppHandle, raw: rosc::OscMessage, origin: Ori
     };
 
     crate::haptics::on_avatar_setting(app, &osc_msg);
+    crate::microphones::on_parameter(app, &osc_msg);
 
     // Load-bearing, not just an optimization: osc::oscquery's avatar-change polling calls this
     // with the current value every ~2s regardless of whether it changed (see that module's

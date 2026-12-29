@@ -18,6 +18,7 @@ export const ADDON_SETUP: Record<string, string> = {
   owo: '/settings/owo',
   overlay: '/settings/vr-overlay',
   mcp: '/settings/assistants',
+  microphones: '/settings/microphones',
   // These have no Settings section: they open their own page.
   haptics: '/haptics',
   leash: '/leash',

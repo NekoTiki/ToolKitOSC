@@ -34,7 +34,8 @@ export const ADDONS: Record<string, { name: string; icon: string; devices?: stri
   remotes: { name: 'Remotes', icon: 'i-lucide-gamepad-2' },
   wardrobe: { name: 'Avatar change', icon: 'i-lucide-shirt' },
   voicefx: { name: 'Voice effects', icon: 'i-lucide-mic' },
-  voicecommands: { name: 'Voice commands', icon: 'i-lucide-speech' }
+  voicecommands: { name: 'Voice commands', icon: 'i-lucide-speech' },
+  microphones: { name: 'Microphones', icon: 'i-lucide-mic-off' }
 }
 
 export const SHARE_ACCESS_INFO: Record<string, { name: string; icon: string }> = {

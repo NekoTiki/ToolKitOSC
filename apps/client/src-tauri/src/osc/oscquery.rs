@@ -273,6 +273,7 @@ pub async fn pull_on_avatar_load(app: AppHandle, avatar_id: String) {
     let decoded: Vec<OscMessage> = values.iter().map(codec::decode_message).collect();
     for message in &decoded {
         crate::haptics::on_avatar_setting(&app, message);
+        crate::microphones::on_parameter(&app, message);
     }
     let (changed, snapshot) = {
         let mut messages = state.messages.lock().unwrap();

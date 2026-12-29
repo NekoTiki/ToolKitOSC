@@ -16,6 +16,7 @@ use crate::osc::cache::CacheThrottle;
 use crate::intiface::Intiface;
 use crate::leash::Leash;
 use crate::mcp::Mcp;
+use crate::microphones::Microphones;
 use crate::openshock::OpenShock;
 use crate::overlay::Overlay;
 use crate::owo::Owo;
@@ -103,6 +104,7 @@ pub struct AppState {
     /// Your microphone on its way to VRChat, and the effects held on it (see `voicefx`).
     pub voicefx: VoiceFx,
     pub voice_commands: VoiceCommands,
+    pub microphones: Microphones,
     pub wardrobe: Wardrobe
 }
 
@@ -139,6 +141,7 @@ impl Default for AppState {
             mcp: Mcp::default(),
             voicefx: VoiceFx::default(),
             voice_commands: VoiceCommands::default(),
+            microphones: Microphones::default(),
             wardrobe: Wardrobe::default()
         }
     }

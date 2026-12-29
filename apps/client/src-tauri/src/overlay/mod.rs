@@ -60,7 +60,7 @@ fn destination(app: &AppHandle) -> Option<Target> {
 }
 
 /// Every running process's name, in lower case.
-fn process_names() -> Vec<String> {
+pub fn process_names() -> Vec<String> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
     let mut system = System::new();
