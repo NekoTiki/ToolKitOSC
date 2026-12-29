@@ -18,6 +18,12 @@ pub struct Entry {
     pub via: Option<String>
 }
 
+impl Entry {
+    pub fn is_outside_shock(&self) -> bool {
+        !self.ours && self.mode == ControlType::Shock
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Sender {
@@ -160,6 +166,8 @@ mod tests {
         assert_eq!((website[0].by.as_str(), website[0].ours, website[0].mode), ("Kim", false, ControlType::Vibrate));
         assert_eq!(sent(json!("ShockOSC"), json!(1))[0].via.as_deref(), Some("ShockOSC"));
         assert!(!sent(json!("ToolKitOSCish"), json!(1))[0].ours);
+        assert!(sent(Value::Null, json!(1))[0].is_outside_shock());
+        assert!(!ours[0].is_outside_shock() && !website[0].is_outside_shock());
         assert!(sent(Value::Null, json!(99)).is_empty());
     }
 

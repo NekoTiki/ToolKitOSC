@@ -475,6 +475,7 @@ export const triggerIcon = (when: AutomationTrigger): string => {
     case 'board-event':
       return 'i-lucide-cpu'
     case 'shock-sent':
+    case 'shock-received':
       return 'i-lucide-zap'
     case 'touch':
       return 'i-lucide-hand'
@@ -874,6 +875,7 @@ export const describeWhen = (when: AutomationTrigger, context?: DescribeContext)
   if (when.kind === 'toy-event') return TOY_EVENTS[when.event].toLowerCase()
   if (when.kind === 'board-event') return `${when.boardId ? (context?.boards.find((b) => b.id === when.boardId)?.name ?? 'a board') : 'a board'} goes ${when.event}`
   if (when.kind === 'shock-sent') return 'a shock goes out'
+  if (when.kind === 'shock-received') return 'another app sends a shock'
   if (when.kind === 'touch') return `avatar touch ${when.event === 'starts' ? 'starts' : 'stops'}`
   if (when.kind === 'after-automation') return `${context?.automationName?.(when.automationId) ?? 'another automation'} ${when.whenStops ? 'stops' : 'runs'}`
   if (when.kind === 'avatar-changed')

@@ -81,6 +81,7 @@ export type ToyEvent = 'connected' | 'disconnected' | 'battery-low'
 export type ToyEventTrigger = { kind: 'toy-event'; event: ToyEvent }
 export type BoardEventTrigger = { kind: 'board-event'; event: 'online' | 'offline'; boardId: string | null }
 export type ShockSentTrigger = { kind: 'shock-sent' }
+export type ShockReceivedTrigger = { kind: 'shock-received' }
 export type TouchTrigger = { kind: 'touch'; event: 'starts' | 'stops' }
 // Another automation starts, or with `whenStops`, stops running.
 export type AfterAutomationTrigger = { kind: 'after-automation'; automationId: string; whenStops: boolean }
@@ -95,6 +96,7 @@ export type AutomationTrigger =
   | ToyEventTrigger
   | BoardEventTrigger
   | ShockSentTrigger
+  | ShockReceivedTrigger
   | TouchTrigger
   | AfterAutomationTrigger
 

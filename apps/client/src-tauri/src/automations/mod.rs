@@ -477,6 +477,10 @@ pub fn shock_sent(app: &AppHandle) {
     trigger(app, |when| matches!(when, model::Trigger::ShockSent));
 }
 
+pub fn shock_received(app: &AppHandle) {
+    trigger(app, |when| matches!(when, model::Trigger::ShockReceived));
+}
+
 pub fn touch_event(app: &AppHandle, event: model::TouchEvent) {
     trigger(app, |when| matches!(when, model::Trigger::Touch { event: e } if *e == event));
 }

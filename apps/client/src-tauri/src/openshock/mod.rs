@@ -609,6 +609,9 @@ fn logged(app: &AppHandle, id: u64, arguments: &[Value]) {
         return;
     }
     let entries = log::live(arguments);
+    if entries.iter().any(log::Entry::is_outside_shock) {
+        crate::automations::shock_received(app);
+    }
     if !entries.is_empty() {
         let _ = app.emit("openshock-log", entries);
     }
@@ -947,7 +950,7 @@ impl crate::addons::Addon for Addon {
             needs: &[],
             needs_any: &[],
             control_types: &["open-shock-shocker", "open-shock-fixed", "open-shock-choice"],
-            automation_kinds: &["shock-sent"],
+            automation_kinds: &["shock-sent", "shock-received"],
             pages: &[]
         }
     }
