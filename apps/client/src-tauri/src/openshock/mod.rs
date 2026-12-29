@@ -9,6 +9,7 @@
 //! The webview still rolls intensity and duration and checks the cooldown, because the tile
 //! animation and the activity log need them straight away. Rust waits, checks and sends.
 mod hub;
+mod log;
 mod rest;
 pub mod commands;
 
@@ -601,6 +602,21 @@ pub async fn pause(app: &AppHandle, shocker_id: String, paused: bool) -> Result<
     }
     emit_state(app);
     Ok(())
+}
+
+fn logged(app: &AppHandle, id: u64, arguments: &[Value]) {
+    if openshock(app).inner.lock().unwrap().hub.as_ref().map(|(hub_id, _)| *hub_id) != Some(id) {
+        return;
+    }
+    let entries = log::live(arguments);
+    if !entries.is_empty() {
+        let _ = app.emit("openshock-log", entries);
+    }
+}
+
+pub async fn history(app: &AppHandle) -> Result<Vec<log::Entry>, String> {
+    let token = openshock(app).inner.lock().unwrap().token.clone().ok_or("No OpenShock token saved")?;
+    rest::logs(&openshock(app).client, &token).await.map(log::saved).map_err(|err| err.to_string())
 }
 
 /// Fetches the shocker list for the control editor, and keeps it.

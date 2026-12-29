@@ -45,13 +45,6 @@ const hasToken = computed(() => state.value?.hasToken ?? false)
 const status = computed<OpenShockStatus>(() => (enabled.value ? (state.value?.status ?? 'unconfigured') : 'disabled'))
 const isAvailable = computed(() => status.value === 'valid')
 
-// id -> name, refreshed with every token check and shocker list change. Lets useControls'
-// handleCommand resolve a shocker's name synchronously and write it straight into the command log
-// at the moment the command fires, rather than the log viewer resolving ids on read.
-const shockerNames = computed(
-  () => new Map((state.value?.hubs ?? []).flatMap((hub) => hub.shockers.map((shocker) => [shocker.id, shocker.name] as const)))
-)
-
 // Shocker id -> the hub (device) it's paired to.
 const shockerHub = computed(
   () => new Map((state.value?.hubs ?? []).flatMap((hub) => hub.shockers.map((shocker) => [shocker.id, hub.id] as const)))
@@ -84,7 +77,6 @@ export function useOpenShock(): {
   status: ComputedRef<OpenShockStatus>
   isAvailable: ComputedRef<boolean>
   testConnection: () => void
-  shockerNames: ComputedRef<Map<string, string>>
   hubsOffline: (shockerIds: string[]) => boolean
   shockersPaused: (shockerIds: string[]) => boolean
   fire: (fire: OpenShockFire) => Promise<void>
@@ -100,7 +92,6 @@ export function useOpenShock(): {
     status,
     isAvailable,
     testConnection: () => void api.openShockRecheck(),
-    shockerNames,
     hubsOffline,
     shockersPaused,
     fire: api.openShockFire,

@@ -219,6 +219,7 @@ fn on_record(app: &AppHandle, id: u64, record: &Value) {
             let changes = states.into_iter().map(|state| (state.device, state.online)).collect();
             super::hubs_online(app, id, changes, false);
         }
+        Some("Log") => super::logged(app, id, arguments.map_or(&[], Vec::as_slice)),
         // A hub was added, renamed or removed, or its shockers changed.
         Some("DeviceUpdate") => super::refresh_hubs(app),
         _ => {}
