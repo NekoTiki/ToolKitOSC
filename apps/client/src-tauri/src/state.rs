@@ -12,7 +12,6 @@ use crate::automations::Automations;
 use crate::bhaptics::Bhaptics;
 use crate::boards::Boards;
 use crate::haptics::Haptics;
-use crate::osc::cache::CacheThrottle;
 use crate::intiface::Intiface;
 use crate::leash::Leash;
 use crate::mcp::Mcp;
@@ -42,7 +41,7 @@ pub struct AppState {
     /// The last avatar ID whose OSC config couldn't be read (see `osc::udp::on_avatar_change`).
     /// The poll retries it every tick, so this only keeps the warning to once per avatar.
     pub unresolved_avatar: Mutex<Option<String>>,
-    pub cache_throttle: CacheThrottle,
+    pub avatar_values_loaded: AtomicBool,
     /// The socket already `.connect()`-ed to VRChat's inbound OSC port (127.0.0.1:9000). Set
     /// once at startup by `osc::udp::run`; `osc::send` sends directly on it.
     pub sender_socket: Mutex<Option<Arc<UdpSocket>>>,
@@ -115,7 +114,7 @@ impl Default for AppState {
             avatar_details: Mutex::new(None),
             original_states: Mutex::new(HashMap::new()),
             unresolved_avatar: Mutex::new(None),
-            cache_throttle: CacheThrottle::default(),
+            avatar_values_loaded: AtomicBool::new(true),
             sender_socket: Mutex::new(None),
             oscquery_target: Mutex::new(None),
             oscquery_http_target: Mutex::new(None),

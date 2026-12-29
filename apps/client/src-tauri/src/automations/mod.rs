@@ -539,21 +539,21 @@ pub fn on_parameter(app: &AppHandle, message: &OscMessage, previous: Option<&Osc
     apply(app, effects);
 }
 
-/// The new avatar is loaded (details and saved values): its "avatar changed" automations run.
+/// The new avatar is loaded (details and current values): its "avatar changed" automations run.
 pub fn avatar_worn(app: &AppHandle, avatar_id: &str) {
-    let effects = {
-        let mut state = automations(app).state.lock().unwrap();
-        state.context.avatar_id = Some(avatar_id.to_owned());
-        state.on_avatar_worn(avatar_id, &AppEnv(app))
-    };
+    let effects = automations(app).state.lock().unwrap().on_avatar_worn(avatar_id, &AppEnv(app));
     apply(app, effects);
 }
 
 /// The avatar changed: everything the old one was holding lets go.
-pub fn avatar_changed(app: &AppHandle) {
+pub fn avatar_changed(app: &AppHandle, avatar_id: &str) {
     // Control holds and pulses belonged to the old avatar's controls: forgotten, not put back.
     control_runs::forget();
     app_steps::avatar_changed();
-    let effects = automations(app).state.lock().unwrap().release_all();
+    let effects = {
+        let mut state = automations(app).state.lock().unwrap();
+        state.context.avatar_id = Some(avatar_id.to_owned());
+        state.release_all()
+    };
     apply(app, effects);
 }
