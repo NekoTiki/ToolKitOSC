@@ -457,9 +457,10 @@ pub fn battery_row(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, area: Rect, ba
     for (i, (battery, level)) in batteries.iter().enumerate() {
         let left = area.left() - scroll.offset + i as f32 * (BATTERY_WIDTH + GAP);
         let rect = Rect::from_min_size(Pos2::new(left, area.top()), Vec2::new(BATTERY_WIDTH, area.height()));
-        battery_icon(&row, rect.center() - Vec2::new(0.0, 7.0), battery, 28.0, cx.theme.fg);
-        let level_bar = Rect::from_center_size(rect.center_bottom() - Vec2::new(0.0, 6.0), Vec2::new(BATTERY_WIDTH, 5.0));
+        battery_icon(&row, rect.center_top() + Vec2::new(0.0, 15.0), battery, 28.0, cx.theme.fg);
+        let level_bar = Rect::from_center_size(rect.center_bottom() - Vec2::new(0.0, 19.0), Vec2::new(BATTERY_WIDTH, 5.0));
         bar(&row, cx, level_bar, *level, battery_color(cx.theme, *level));
+        text(&row, rect.center_bottom() - Vec2::new(0.0, 7.0), Align2::CENTER_CENTER, &format!("{} %", (level * 100.0).round()), 11.5, cx.theme.fg, BATTERY_WIDTH);
         cx.mark(&format!("{} battery", battery.name), rect);
     }
 }
@@ -514,14 +515,16 @@ pub fn ring(ui: &mut Ui, cx: &mut Cx, level: f64, color: Color32) {
     text(ui, rect.center(), Align2::CENTER_CENTER, &format!("{}", (level * 100.0).round()), 10.0, cx.theme.fg, rect.width());
 }
 
-pub fn toy_rings(ui: &mut Ui, cx: &Cx, toy: &ToyRow) {
+pub fn toy_rings(ui: &mut Ui, cx: &Cx, toy: &ToyRow, number: Option<f64>) {
     let theme = cx.theme;
     let rect = take(ui, 38.0, 38.0);
     arc(ui, cx, rect.center(), 17.0, 3.0, toy.level, if toy.touched { theme.hot } else { theme.secondary });
     if let Some(battery) = toy.battery {
         arc(ui, cx, rect.center(), 12.0, 2.5, battery, if battery < LOW_BATTERY { theme.hot } else { theme.ok });
     }
-    bold(ui, rect.center(), Align2::CENTER_CENTER, &format!("{}", (toy.level * 100.0).round()), 9.5, theme.fg, rect.width());
+    if let Some(number) = number {
+        bold(ui, rect.center(), Align2::CENTER_CENTER, &format!("{}", (number * 100.0).round()), 9.5, theme.fg, rect.width());
+    }
 }
 
 pub const LOW_BATTERY: f64 = 0.25;

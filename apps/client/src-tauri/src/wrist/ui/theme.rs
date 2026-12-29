@@ -121,9 +121,9 @@ pub fn fonts() -> FontDefinitions {
 pub const PANE: egui::Vec2 = egui::Vec2::new(560.0, 388.0);
 pub const SPACE: f32 = 10.0;
 pub const BAR_HEIGHT: f32 = 68.0;
-pub const STRIP_HEIGHT: f32 = 64.0;
+pub const STRIP_HEIGHT: f32 = 72.0;
 /// The panel's layout size in points, all three panes; it's drawn at a multiple of it.
-pub const SIZE: egui::Vec2 = egui::Vec2::new(PANE.x, PANE.y + BAR_HEIGHT + STRIP_HEIGHT + 2.0 * SPACE);
+pub const SIZE: egui::Vec2 = egui::Vec2::new(PANE.x, PANE.y + BAR_HEIGHT + STRIP_HEIGHT + SPACE);
 /// Around the page, inside its pane.
 pub const MARGIN: f32 = 16.0;
 /// Between the blocks of a page.

@@ -242,6 +242,7 @@ pub struct Panel {
     state: State,
     toy_batteries: Vec<Battery>,
     vr_batteries: Vec<Battery>,
+    strip: Vec<Battery>,
     theme: Theme,
     pages: Vec<Box<dyn pages::Page>>,
     page: usize,
@@ -253,7 +254,7 @@ pub struct Panel {
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default(), floating: false, place: None, battery_scroll: Default::default() }
+        Self { state: State::default(), toy_batteries: Vec::new(), vr_batteries: Vec::new(), strip: Vec::new(), theme: Theme::default(), pages: pages::all(), page: 0, touch: Touch::default(), floating: false, place: None, battery_scroll: Default::default() }
     }
 }
 
@@ -271,6 +272,9 @@ impl Panel {
     fn merge_batteries(&mut self) {
         let mut all: Vec<Battery> = self.toy_batteries.iter().chain(&self.vr_batteries).cloned().collect();
         all.sort_by(|a, b| a.level.unwrap_or(f64::MAX).total_cmp(&b.level.unwrap_or(f64::MAX)).then_with(|| a.name.cmp(&b.name)));
+        if all.iter().any(|battery| battery.level.is_some()) {
+            self.strip.clone_from(&all);
+        }
         self.state.batteries = all;
     }
 
@@ -279,7 +283,7 @@ impl Panel {
     pub fn show(&mut self, ctx: &egui::Context) -> (Vec<ToApp>, bool) {
         #[cfg(test)]
         self.touch.rects.clear();
-        let Self { state, theme, pages, page, touch, floating, place, battery_scroll, .. } = self;
+        let Self { state, theme, pages, page, touch, floating, place, battery_scroll, strip: strip_shown, .. } = self;
         if !pages[*page].shown(state) {
             pages[*page].leave();
             *page = 0;
@@ -312,8 +316,8 @@ impl Panel {
                 let below = |above: Rect, height: f32| Rect::from_min_size(above.left_bottom() + Vec2::new(0.0, SPACE), Vec2::new(PANE.x, height));
                 let card = Rect::from_min_size(Pos2::ZERO, PANE);
                 let bar_card = below(card, BAR_HEIGHT);
-                let strip_card = below(bar_card, STRIP_HEIGHT);
-                for rect in [card, bar_card, strip_card] {
+                let strip_card = Rect::from_min_size(bar_card.left_bottom(), Vec2::new(PANE.x, STRIP_HEIGHT)).shrink2(Vec2::new(STRIP_INSET, 0.0));
+                for rect in [card, bar_card] {
                     widgets::pane(ui, theme, rect, PANE_ROUND);
                 }
                 if state.paused {
@@ -322,7 +326,7 @@ impl Panel {
                     pages[*page].leave();
                     *page = picked;
                 }
-                strip(ui, &mut cx, strip_card, state, battery_scroll);
+                strip(ui, &mut cx, strip_card, state.batteries.iter().any(|battery| battery.level.is_some()), strip_shown, battery_scroll);
                 let main = card.shrink(MARGIN);
                 let mut ui = ui.new_child(UiBuilder::new().max_rect(main).layout(Layout::top_down(Align::Min)));
                 // A little past the page, so the outlines on its edges aren't cut in half.
@@ -408,7 +412,9 @@ fn bar(ui: &egui::Ui, cx: &mut Cx, card: Rect, pages: &[Box<dyn pages::Page>], c
 const TAB_WIDTH: f32 = 72.0;
 const TAB_GAP: f32 = 6.0;
 const STOP_GAP: f32 = 14.0;
-const STRIP_BATTERIES_WIDTH: f32 = 282.0;
+const STRIP_INSET: f32 = 28.0;
+const STRIP_PADDING: f32 = 20.0;
+const STRIP_SLIDE: f32 = 0.25;
 
 fn strip_batteries(batteries: &[Battery]) -> Vec<(&Battery, f64)> {
     let mut shown: Vec<_> = batteries.iter().filter_map(|battery| Some((battery, battery.level?))).collect();
@@ -416,26 +422,19 @@ fn strip_batteries(batteries: &[Battery]) -> Vec<(&Battery, f64)> {
     shown
 }
 
-fn strip(ui: &mut egui::Ui, cx: &mut Cx, card: Rect, state: &State, scroll: &mut widgets::Scroll) {
-    let theme = cx.theme;
-    let inner = card.shrink(8.0);
-    let (label, color) = if state.paused { ("Stopped", theme.stop) } else { ("Sharing", theme.ok) };
-    let watching = state.home.watching.to_string();
-    let (label_width, count_width) = (widgets::bold_width(ui, label, 14.0), widgets::bold_width(ui, &watching, 16.0));
-    let pill = inner.with_max_x(inner.left() + 34.0 + label_width + 8.0 + count_width + 18.0);
-    ui.painter().rect_filled(pill, TILE_ROUND, color.gamma_multiply(0.16));
-    ui.painter().circle_filled(pill.left_center() + Vec2::new(20.0, 0.0), 4.5, color);
-    widgets::bold(ui, pill.left_center() + Vec2::new(34.0, 0.0), Align2::LEFT_CENTER, label, 14.0, theme.fg, f32::INFINITY);
-    widgets::bold(ui, pill.left_center() + Vec2::new(42.0 + label_width, 0.0), Align2::LEFT_CENTER, &watching, 16.0, theme.fg, f32::INFINITY);
-    let batteries = strip_batteries(&state.batteries);
-    let right = inner.right() - 10.0;
-    let left = right - widgets::battery_row_width(batteries.len()).min(STRIP_BATTERIES_WIDTH);
-    widgets::battery_row(ui, cx, scroll, inner.with_min_x(left).with_max_x(right), &batteries);
-    let last = inner.with_min_x(pill.right() + 14.0).with_max_x(left - 14.0);
-    if let Some(entry) = state.activity.first() {
-        let ago = widgets::text(ui, last.right_center(), Align2::RIGHT_CENTER, &widgets::ago(entry.at), theme::SMALL, theme.muted, 60.0);
-        widgets::text(ui, last.left_center(), Align2::LEFT_CENTER, &widgets::entry_text(entry), 13.5, theme.muted, ago.left() - last.left() - 10.0);
+fn strip(ui: &mut egui::Ui, cx: &mut Cx, card: Rect, open: bool, batteries: &[Battery], scroll: &mut widgets::Scroll) {
+    let out = ui.ctx().animate_bool_with_time_and_easing(egui::Id::unique("strip"), open, STRIP_SLIDE, egui::emath::easing::cubic_out);
+    cx.again |= out != if open { 1.0 } else { 0.0 };
+    if out == 0.0 {
+        return;
     }
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(card));
+    ui.set_clip_rect(card);
+    let card = card.translate(Vec2::new(0.0, (out - 1.0) * card.height()));
+    let color = cx.theme.base.lerp_to_gamma(egui::Color32::BLACK, 0.45).gamma_multiply(cx.theme.glass);
+    let bottom = PANE_ROUND as u8;
+    ui.painter().rect_filled(card, egui::CornerRadius { nw: 0, ne: 0, sw: bottom, se: bottom }, color);
+    widgets::battery_row(&mut ui, cx, scroll, card.shrink2(Vec2::new(STRIP_PADDING, 8.0)), &strip_batteries(batteries));
 }
 
 /// The bar once everything is stopped: all of it is the button that resumes, filling up while
@@ -671,21 +670,29 @@ mod tests {
     }
 
     #[test]
-    fn an_avatar_changes_on_a_second_press_not_a_double_one() {
+    fn an_avatar_changes_after_a_hold() {
         let ctx = context();
         let mut panel = wardrobe();
         press(&ctx, &mut panel, "Fluffy");
-        assert!(press(&ctx, &mut panel, "Kitsu").is_empty() && press(&ctx, &mut panel, "Kitsu").is_empty(), "too fast");
-        std::thread::sleep(pages::DOUBLE_PRESS);
-        assert_eq!(press(&ctx, &mut panel, "Kitsu"), vec![ToApp::Wear { avatar_id: "Kitsu".into() }]);
+        let hold = |panel: &mut Panel, name: &str| {
+            let pos = find(&ctx, panel, name).center();
+            let sent = hold_for(&ctx, panel, pos, pages::FIRE_HOLD.as_millis() as u64 + 100);
+            frame(&ctx, panel, vec![button(pos, false)]);
+            sent
+        };
+        assert!(press(&ctx, &mut panel, "Kitsu").is_empty() && press(&ctx, &mut panel, "Kitsu").is_empty(), "presses do nothing");
+        assert_eq!(hold(&mut panel, "Kitsu"), vec![ToApp::Wear { avatar_id: "Kitsu".into() }], "once per hold");
         panel.state.avatars.as_mut().unwrap().changing = Some("Kitsu".into());
-        press(&ctx, &mut panel, "Kitsu");
-        std::thread::sleep(pages::DOUBLE_PRESS);
-        assert!(press(&ctx, &mut panel, "Kitsu").is_empty(), "already changing");
+        assert!(hold(&mut panel, "Kitsu").is_empty(), "already changing");
         panel.state.avatars.as_mut().unwrap().changing = None;
-        press(&ctx, &mut panel, "Snowy");
-        std::thread::sleep(pages::DOUBLE_PRESS);
-        assert!(press(&ctx, &mut panel, "Snowy").is_empty(), "already worn");
+        press(&ctx, &mut panel, "Winter");
+        assert!(hold(&mut panel, "Snowy").is_empty(), "already worn");
+        press(&ctx, &mut panel, "Back");
+        let from = find(&ctx, &mut panel, "Kitsu").center();
+        press_down(&ctx, &mut panel, from);
+        frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(from + Vec2::new(0.0, 200.0))]);
+        std::thread::sleep(pages::FIRE_HOLD);
+        assert!(frame(&ctx, &mut panel, Vec::new()).is_empty(), "slid off");
     }
 
     #[test]
@@ -1117,21 +1124,46 @@ mod tests {
     fn many_batteries_scroll_sideways() {
         let ctx = context();
         let mut panel = on_page("Devices");
-        panel.set_batteries((0..9).map(|i| battery(&format!("t{i}"), crate::wrist::protocol::BatteryKind::Tracker, 0.5)).collect());
-        let edge = PANE.x - 18.0;
-        let first = find(&ctx, &mut panel, "t0 battery");
-        assert_eq!(first.left(), edge - STRIP_BATTERIES_WIDTH);
-        assert!(find(&ctx, &mut panel, "t8 battery").left() > edge, "starts out of sight");
+        panel.set_batteries((0..14).map(|i| battery(&format!("t{i:02}"), crate::wrist::protocol::BatteryKind::Tracker, 0.5)).collect());
+        let start = STRIP_INSET + STRIP_PADDING;
+        let edge = PANE.x - start;
+        let first = find(&ctx, &mut panel, "t00 battery");
+        assert_eq!(first.left(), start);
+        assert!(find(&ctx, &mut panel, "t13 battery").left() > edge, "starts out of sight");
         let start = Pos2::new(edge - 10.0, first.center().y);
         press_down(&ctx, &mut panel, start);
         for step in 1..=10 {
             frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start - Vec2::new(step as f32 * 20.0, 0.0))]);
         }
         assert!(frame(&ctx, &mut panel, vec![button(start - Vec2::new(200.0, 0.0), false)]).is_empty());
-        assert!((find(&ctx, &mut panel, "t8 battery").right() - edge).abs() < 0.1, "scrolled to the end");
+        assert!((find(&ctx, &mut panel, "t13 battery").right() - edge).abs() < 0.1, "scrolled to the end");
         let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: Vec2::new(0.0, 400.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Default::default() };
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start), wheel]);
-        assert_eq!(find(&ctx, &mut panel, "t0 battery").left(), first.left(), "the stick goes back");
+        assert_eq!(find(&ctx, &mut panel, "t00 battery").left(), first.left(), "the stick goes back");
+    }
+
+    #[test]
+    fn the_strip_slides_out_with_the_first_device_and_back_with_the_last() {
+        let ctx = context();
+        let mut panel = on_page("Devices");
+        let step = |panel: &mut Panel| {
+            let mut again = false;
+            ctx.run_pass(input(Vec::new()), |ctx| again = panel.show(ctx).1).textures_delta.clear();
+            (panel.touch.rects.iter().find(|(name, _)| name == "Lush battery").map(|(_, rect)| rect.top()), again)
+        };
+        let settle = |panel: &mut Panel| (0..30).map(|_| step(panel)).last().unwrap();
+        assert_eq!(step(&mut panel), (None, false), "no device");
+        panel.set_batteries(vec![battery("Lush", crate::wrist::protocol::BatteryKind::Toy, 0.5)]);
+        let (coming, again) = step(&mut panel);
+        assert!(again);
+        let (out, again) = settle(&mut panel);
+        assert!(!again && coming.unwrap() < out.unwrap());
+        panel.set_batteries(Vec::new());
+        let (_, again) = step(&mut panel);
+        assert!(again);
+        let (leaving, _) = step(&mut panel);
+        assert!(leaving.unwrap() < out.unwrap(), "still there on its way up");
+        assert_eq!(settle(&mut panel), (None, false));
     }
 
     #[test]

@@ -108,6 +108,6 @@ fn toy_card(ui: &mut Ui, cx: &mut Cx, rect: Rect, toy: &ToyRow) {
         (false, true) => "Running",
         (false, false) => "Idle"
     };
-    widgets::row_in(ui, cx, rect, ICON_INDENT, &toy.name, sub, |ui, cx| widgets::toy_rings(ui, cx, toy));
+    widgets::row_in(ui, cx, rect, ICON_INDENT, &toy.name, sub, |ui, cx| widgets::toy_rings(ui, cx, toy, toy.battery));
     widgets::toy_icon(ui, rect.left_center() + ICON_AT, &toy.name, ICON_SIZE, cx.theme.fg);
 }

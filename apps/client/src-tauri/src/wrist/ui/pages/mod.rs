@@ -14,8 +14,6 @@ use egui::Ui;
 use super::Cx;
 use crate::wrist::protocol::State;
 #[cfg(test)]
-pub use avatars::DOUBLE_PRESS;
-#[cfg(test)]
 pub use controls::FIRE_HOLD;
 pub use remote::shown_value;
 

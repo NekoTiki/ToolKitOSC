@@ -429,7 +429,7 @@ fn who_did(ui: &mut Ui, theme: &Theme, who: &str, what: &str, max: f32) {
     ui.painter().galley(rect.min, galley, theme.fg);
 }
 
-/// "Sharing" or "Stopped" as on the panel's strip: a dot and the word on a tinted pill, with the
+/// "Sharing" or "Stopped": a dot and the word on a tinted pill, with the
 /// viewer count in it.
 fn pill(ui: &mut Ui, theme: &Theme, text: &str, color: Color32, count: Option<&str>) {
     let width = widgets::bold_width(ui, text, 13.0) + count.map_or(0.0, |count| 7.0 + widgets::bold_width(ui, count, 15.0));
@@ -486,7 +486,7 @@ fn toy_width(ui: &Ui, toy: &ToyRow) -> f32 {
 
 fn toy_ring(ui: &mut Ui, cx: &mut Cx, toy: &ToyRow) {
     let theme = cx.theme;
-    widgets::toy_rings(ui, cx, toy);
+    widgets::toy_rings(ui, cx, toy, Some(toy.level));
     let note = toy_note(toy);
     let color = if matches!(note, "Touch" | "Low battery") { theme.hot } else { theme.muted };
     let names = ui.allocate_exact_size(Vec2::new(names_width(ui, toy), 32.0), Sense::hover()).0;
