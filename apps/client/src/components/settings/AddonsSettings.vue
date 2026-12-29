@@ -17,7 +17,7 @@ const { boards } = useBoards()
 const { installed: intifaceInstalled, servers: intifaceServers, launch: launchIntiface } = useIntiface()
 const router = useRouter()
 
-const GROUPS: Record<string, string> = { shockers: 'Shockers', toys: 'Toys', avatar: 'Your avatar', voice: 'Voice', gear: 'Haptic gear', vr: 'In VR', assistants: 'AI assistants', remote: 'Remote control' }
+const GROUPS: Record<string, string> = { shockers: 'Shockers', toys: 'Toys', avatar: 'Your avatar', assistants: 'AI assistants', vr: 'In VR', remote: 'Remote control', voice: 'Voice', gear: 'Haptic gear' }
 
 const BADGES: Record<string, { label: string; color: 'error' | 'warning' | 'info' | 'neutral' }> = {
   shocks: { label: 'Shocks', color: 'error' },
@@ -35,11 +35,11 @@ const DOT: Record<AddonState, string> = {
 }
 
 const groups = computed(() => {
-  const byGroup = new Map<string, Addon[]>()
+  const byGroup = new Map<string, Addon[]>(Object.keys(GROUPS).map((key) => [key, []]))
 
   addons.value.forEach((addon) => byGroup.set(addon.group, [...(byGroup.get(addon.group) ?? []), addon]))
 
-  return Array.from(byGroup, ([key, items]) => ({ key, label: GROUPS[key] ?? key, items }))
+  return Array.from(byGroup, ([key, items]) => ({ key, label: GROUPS[key] ?? key, items })).filter(({ items }) => items.length > 0)
 })
 
 const onCount = computed(() => addons.value.filter((addon) => addon.enabled).length)
@@ -99,6 +99,7 @@ const canLaunch = (addon: Addon): boolean =>
       v-for="group in groups"
       :key="group.key"
       class="mb-3.5 grid break-inside-avoid gap-2"
+      :class="group.key === 'assistants' ? 'break-after-column' : undefined"
     >
       <h2 class="font-mono text-[11.5px] tracking-widest text-muted uppercase">
         {{ group.label }}

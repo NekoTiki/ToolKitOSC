@@ -121,7 +121,7 @@ through setting each one up. An add-on that's off opens no connection.
 
 - **Remotes** _(beta)_: paste someone's share link and use their controls from your app, your wrist or your avatar's
   radial menu (with the [ToolKitOSC Remote](https://github.com/NekoTiki/ToolKitOSC-Remote) package). **Settings > Remote access** decides who can do the same to you; it's off until you turn it on.
-- **AI assistants** _(beta)_: let AI apps on your PC, such as Cursor and VS Code, read your avatar, use your controls and
+- **AI assistants**: let AI apps on your PC, such as Cursor and VS Code, read your avatar, use your controls and
   draft new ones over MCP. You choose what each tool may do and when it has to ask.
 
 ### 🔗 VRChat, SteamVR and VRCX
