@@ -14,5 +14,6 @@ export type OpenShockControlValue = {
 export type OpenShockCommandResult = {
   intensity: number
   duration: number
+  mode?: 'Shock' | 'Vibrate' | 'Sound'
   shockers: string[]
 }

@@ -459,7 +459,7 @@ fn resume(ui: &egui::Ui, cx: &mut Cx, card: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wrist::protocol::{Tile, TileKind};
+    use crate::wrist::protocol::{ShockMode, Tile, TileKind};
 
     fn input(events: Vec<egui::Event>) -> egui::RawInput {
         egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SIZE)), events, ..Default::default() }
@@ -952,7 +952,7 @@ mod tests {
     fn scrolling_across_a_hold_never_fires_it() {
         let ctx = context();
         let mut panel = on_page("Controls");
-        panel.state.pinned.tiles = (1..=11).map(|i| tile(&format!("c{i}"), TileKind::Hold { wait: 0 }, false)).collect();
+        panel.state.pinned.tiles = (1..=11).map(|i| tile(&format!("c{i}"), TileKind::Hold { mode: ShockMode::Shock, wait: 0 }, false)).collect();
         let from = find(&ctx, &mut panel, "c4").center();
         assert!(press_down(&ctx, &mut panel, from).is_empty());
         assert!(frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(from - Vec2::new(0.0, 40.0))]).is_empty());
@@ -999,7 +999,7 @@ mod tests {
     fn a_press_from_elsewhere_doesnt_move_a_level_or_fire_a_hold() {
         let ctx = context();
         let mut panel = on_page("Controls");
-        panel.state.pinned.tiles = vec![tile("lush", TileKind::Level { value: 0.2 }, false), tile("shocker", TileKind::Hold { wait: 0 }, false)];
+        panel.state.pinned.tiles = vec![tile("lush", TileKind::Level { value: 0.2 }, false), tile("shocker", TileKind::Hold { mode: ShockMode::Shock, wait: 0 }, false)];
         let lush = find(&ctx, &mut panel, "lush");
         let shocker = find(&ctx, &mut panel, "shocker");
         // Pressed in the gap under the tiles, then slid onto each.
@@ -1047,7 +1047,7 @@ mod tests {
     fn a_shock_fires_only_after_its_hold() {
         let ctx = context();
         let mut panel = on_page("Controls");
-        panel.state.pinned.tiles = vec![tile("shocker", TileKind::Hold { wait: 0 }, false)];
+        panel.state.pinned.tiles = vec![tile("shocker", TileKind::Hold { mode: ShockMode::Shock, wait: 0 }, false)];
         let pos = find(&ctx, &mut panel, "shocker").center();
         assert!(press_down(&ctx, &mut panel, pos).is_empty());
         std::thread::sleep(pages::FIRE_HOLD + Duration::from_millis(50));
@@ -1239,7 +1239,7 @@ mod tests {
     fn it_buzzes_once_on_each_thing_you_can_press() {
         let ctx = context();
         let mut panel = on_page("Controls");
-        panel.state.pinned.tiles = vec![tile("Ears", TileKind::Toggle { on: true }, false), tile("Locked", TileKind::Press, true), tile("Zap", TileKind::Hold { wait: 0 }, false)];
+        panel.state.pinned.tiles = vec![tile("Ears", TileKind::Toggle { on: true }, false), tile("Locked", TileKind::Press, true), tile("Zap", TileKind::Hold { mode: ShockMode::Shock, wait: 0 }, false)];
         let at = |panel: &mut Panel, name: &str| find(&ctx, panel, name).center();
         let buzzes = |panel: &mut Panel, pos: Pos2| {
             frame(&ctx, panel, vec![egui::Event::PointerMoved(pos)]);
@@ -1300,13 +1300,13 @@ mod tests {
     fn a_shock_needs_a_new_press_after_its_cooldown() {
         let ctx = context();
         let mut panel = on_page("Controls");
-        panel.state.pinned.tiles = vec![tile("shocker", TileKind::Hold { wait: 0 }, false)];
+        panel.state.pinned.tiles = vec![tile("shocker", TileKind::Hold { mode: ShockMode::Shock, wait: 0 }, false)];
         let pos = find(&ctx, &mut panel, "shocker").center();
         press_down(&ctx, &mut panel, pos);
         std::thread::sleep(pages::FIRE_HOLD);
         assert_eq!(frame(&ctx, &mut panel, Vec::new()), vec![control("shocker", None)]);
         for wait in [2, 0, 0] {
-            panel.state.pinned.tiles[0].kind = TileKind::Hold { wait };
+            panel.state.pinned.tiles[0].kind = TileKind::Hold { mode: ShockMode::Shock, wait };
             assert!(frame(&ctx, &mut panel, Vec::new()).is_empty());
             std::thread::sleep(pages::FIRE_HOLD);
         }
@@ -1317,7 +1317,7 @@ mod tests {
     fn a_chosen_shock_sends_its_power_and_time() {
         let ctx = context();
         let mut panel = on_page("Controls");
-        let shock = |wait: u64| TileKind::Shock { vibrate: false, power: [5.0, 30.0], time: [300.0, 2000.0], wait };
+        let shock = |wait: u64| TileKind::Shock { mode: ShockMode::Shock, power: [5.0, 30.0], time: [300.0, 2000.0], wait };
         panel.state.pinned.tiles = vec![tile("zap", shock(0), false)];
         assert!(press(&ctx, &mut panel, "zap").is_empty(), "opening sends nothing");
         let hold = |panel: &mut Panel| {

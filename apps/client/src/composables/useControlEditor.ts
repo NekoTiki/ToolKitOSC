@@ -172,7 +172,7 @@ export function useControlEditor(source: ControlType | ControlType['type']): Con
       if (!value || value === model.value.type) return
 
       // Keep what carries over between types (name, icon, tile width, pin), reset the rest.
-      const { name, icon, size, pinned, createdBy, ai, id, inputAddress, reverse, mode, shockers, cooldown } = model.value
+      const { name, icon, size, pinned, createdBy, ai, id, inputAddress, reverse, mode, warn, shockers, cooldown } = model.value
       const fromShocker = isOpenShockType(model.value.type)
       const sameKind = !!model.value.type && ADDRESS_TYPE[model.value.type] === ADDRESS_TYPE[value]
 
@@ -182,7 +182,7 @@ export function useControlEditor(source: ControlType | ControlType['type']): Con
       if (sameKind && inputAddress && model.value.inputAddress !== undefined) model.value.inputAddress = inputAddress
       if (reverse && (value === 'boolean' || value === 'button')) model.value.reverse = reverse
       // From one Shocker type to another: the shockers, mode and cooldown too.
-      if (fromShocker && isOpenShockType(value)) Object.assign(model.value, { mode, shockers, cooldown })
+      if (fromShocker && isOpenShockType(value)) Object.assign(model.value, { mode, warn, shockers, cooldown })
     }
   })
 

@@ -249,6 +249,7 @@ const voiceFxOptions = computed<VoiceFxOptions>({
     />
     <OpenShockFields
       v-model:mode="model.mode"
+      v-model:warn="model.warn"
       v-model:shockers="model.shockers"
       v-model:intensity="model.intensity"
       v-model:duration="model.duration"

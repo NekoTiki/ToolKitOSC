@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { useOpenShockControl } from '../composables/useOpenShockControl'
 import type { OpenShockControl } from '../types/controls'
+import { SHOCK_MODES } from '../utils/shockModes'
 import ControlBase from './ControlBase.vue'
 import Fader from './Fader.vue'
 
@@ -27,9 +28,8 @@ const emit = defineEmits<{ (e: 'run', choice: { intensity?: number; duration?: n
 const { lastUpdate } = useOpenShockControl()
 
 const viewer = computed(() => !!props.choice)
-const shock = computed(() => props.mode === 'Shock')
-// Vibrations are blue instead of red: every error-colored part takes the info color instead.
-const VIBRATE = '[--ui-error:var(--ui-info)]'
+const look = computed(() => SHOCK_MODES[props.mode])
+const beep = computed(() => props.mode === 'Sound')
 
 // The viewer's choice, kept for the next press. Starts at the gentlest the control allows.
 const power = ref(props.intensity.min)
@@ -49,8 +49,10 @@ const seconds = (ms: number): string => (ms / 1000).toFixed(1)
 // What the host reports it sent (the `shock-value` event, which the share page gets too): the shock
 // runs for its duration, then the cooldown, which starts once it ends, drains.
 const now = ref(Date.now())
+const sendStart = ref(0)
 const sendEnd = ref(0)
 const sendTotal = ref(0)
+const warnTotal = ref(0)
 const coolEnd = ref(0)
 let ticker: ReturnType<typeof setInterval> | undefined
 
@@ -68,7 +70,9 @@ watch(
 
     now.value = start
     sendTotal.value = Math.max(update.value.duration, 1)
-    sendEnd.value = start + update.value.duration
+    warnTotal.value = Math.max(update.value.animationDuration, 1)
+    sendStart.value = start + update.value.animationDuration
+    sendEnd.value = sendStart.value + update.value.duration
     coolEnd.value = update.value.cooldownEnd
 
     stopTicker()
@@ -82,21 +86,33 @@ watch(
 
 onBeforeUnmount(stopTicker)
 
-const phase = computed(() => (now.value < sendEnd.value ? 'sending' : now.value < coolEnd.value ? 'cooling' : 'idle'))
+const phase = computed(() => {
+  if (now.value < sendStart.value) return 'warning'
+  if (now.value < sendEnd.value) return 'sending'
+
+  return now.value < coolEnd.value ? 'cooling' : 'idle'
+})
 
 // The bar along the button's bottom edge: the shock running out, then the cooldown draining.
 const bar = computed(() => {
+  if (phase.value === 'warning') return (sendStart.value - now.value) / warnTotal.value
   if (phase.value === 'sending') return (sendEnd.value - now.value) / sendTotal.value
   if (phase.value === 'cooling') return (coolEnd.value - now.value) / Math.max(coolEnd.value - sendEnd.value, 1)
 
   return 0
 })
 
-const busyLabel = computed(() =>
-  phase.value === 'sending' ? (shock.value ? 'SHOCKING' : 'VIBRATING') : `${((coolEnd.value - now.value) / 1000).toFixed(1)}s`
-)
+const busyLabel = computed(() => {
+  if (phase.value === 'warning') return `IN ${((sendStart.value - now.value) / 1000).toFixed(1)}s`
 
-const busyIcon = computed(() => (phase.value === 'sending' ? 'material-symbols:electric-bolt' : 'lucide:hourglass'))
+  return phase.value === 'sending' ? look.value.running : `${((coolEnd.value - now.value) / 1000).toFixed(1)}s`
+})
+
+const busyIcon = computed(() => {
+  if (phase.value === 'warning') return SHOCK_MODES.Sound.icon
+
+  return phase.value === 'sending' ? look.value.icon : 'lucide:hourglass'
+})
 
 // A one-cell viewer tile opens the panel instead of firing.
 const choosing = ref(false)
@@ -105,7 +121,7 @@ const opensPanel = computed(() => viewer.value && !props.wide)
 const fire = (): void => {
   if (phase.value !== 'idle') return
 
-  emit('run', viewer.value ? { intensity: power.value, duration: time.value } : {})
+  emit('run', viewer.value ? { ...(beep.value ? {} : { intensity: power.value }), duration: time.value } : {})
   choosing.value = false
 }
 
@@ -115,7 +131,7 @@ const onTileButton = (): void => {
 }
 
 const readouts = computed(() =>
-  viewer.value
+  (viewer.value
     ? [
         { label: 'Up to', value: String(props.intensity.max), unit: '%' },
         { label: 'Up to', value: seconds(props.duration.max), unit: 's' }
@@ -124,6 +140,7 @@ const readouts = computed(() =>
         { label: 'Power', value: String(props.intensity.min), unit: '%' },
         { label: 'Time', value: seconds(props.duration.min), unit: 's' }
       ]
+  ).filter((readout) => !beep.value || readout.unit === 's')
 )
 </script>
 
@@ -131,15 +148,15 @@ const readouts = computed(() =>
   <control-base
     :title="title"
     kind="danger"
-    :class="{ 'shock-running': phase === 'sending', [VIBRATE]: !shock }"
+    :class="[{ 'shock-running': phase === 'sending' }, look.tint]"
   >
     <template #badge>
       <span
         class="grid size-5 shrink-0 place-items-center rounded-full bg-error/15 text-error"
-        :title="mode"
+        :title="look.label"
       >
         <UIcon
-          :name="shock ? 'material-symbols:electric-bolt' : 'lucide:waves'"
+          :name="look.icon"
           class="size-3"
         />
       </span>
@@ -151,7 +168,10 @@ const readouts = computed(() =>
         v-if="viewer && wide"
         class="grid w-full gap-1.5 [--fader-h:calc(var(--tile-control)*0.62)]"
       >
-        <div class="flex items-center gap-2">
+        <div
+          v-if="!beep"
+          class="flex items-center gap-2"
+        >
           <span class="grid w-14 shrink-0 gap-0.5 text-left">
             <span class="font-mono text-[10px] leading-none text-muted uppercase">Power</span>
             <span class="text-[calc(var(--tile-value)*0.55)] leading-none font-semibold text-highlighted tabular-nums">{{ power }}<span class="text-[0.6em] opacity-70">%</span></span>
@@ -186,7 +206,8 @@ const readouts = computed(() =>
 
       <div
         v-else
-        class="grid w-full grid-cols-2 gap-1.5"
+        class="grid w-full gap-1.5"
+        :class="{ 'grid-cols-2': readouts.length > 1 }"
       >
         <div
           v-for="(readout, i) in readouts"
@@ -211,10 +232,10 @@ const readouts = computed(() =>
       @click.stop="onTileButton"
     >
       <UIcon
-        :name="phase !== 'idle' ? busyIcon : opensPanel ? 'lucide:sliders-horizontal' : 'material-symbols:electric-bolt'"
+        :name="phase !== 'idle' ? busyIcon : opensPanel ? 'lucide:sliders-horizontal' : look.icon"
         class="size-4"
       />
-      {{ phase !== 'idle' ? busyLabel : opensPanel ? 'CHOOSE' : 'FIRE' }}
+      {{ phase !== 'idle' ? busyLabel : opensPanel ? 'CHOOSE' : look.fire }}
       <span
         v-if="phase !== 'idle'"
         class="absolute bottom-0 left-0 h-1 bg-error"
@@ -226,12 +247,15 @@ const readouts = computed(() =>
       v-if="opensPanel"
       v-model:open="choosing"
       :title="title"
-      :ui="{ content: shock ? undefined : VIBRATE }"
-      :description="`Up to ${intensity.max}% for ${seconds(duration.max)}s.`"
+      :ui="{ content: look.tint }"
+      :description="beep ? `Up to ${seconds(duration.max)}s.` : `Up to ${intensity.max}% for ${seconds(duration.max)}s.`"
     >
       <template #body>
         <div class="grid gap-6 [--fader-h:4rem]">
-          <div class="grid gap-2.5">
+          <div
+            v-if="!beep"
+            class="grid gap-2.5"
+          >
             <div class="flex items-baseline justify-between">
               <span class="font-mono text-xs text-muted uppercase">Power</span>
               <span class="text-3xl font-semibold text-highlighted tabular-nums">{{ power }}<span class="text-[0.6em] opacity-70">%</span></span>
@@ -270,10 +294,10 @@ const readouts = computed(() =>
           @click="fire"
         >
           <UIcon
-            :name="phase !== 'idle' ? busyIcon : 'material-symbols:electric-bolt'"
+            :name="phase !== 'idle' ? busyIcon : look.icon"
             class="size-5"
           />
-          {{ phase !== 'idle' ? busyLabel : 'FIRE' }}
+          {{ phase !== 'idle' ? busyLabel : look.fire }}
           <span
             v-if="phase !== 'idle'"
             class="absolute bottom-0 left-0 h-1 bg-error"

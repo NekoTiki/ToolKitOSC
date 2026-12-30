@@ -6,8 +6,8 @@ use egui::{Align, Align2, Color32, Layout, Rect, Sense, Stroke, Ui, UiBuilder, V
 use super::body::Body;
 use super::recorder::Recorder;
 use super::Page;
-use crate::wrist::protocol::{Pinned, Pattern, State, Tile, TileKind, ToApp};
-use crate::wrist::ui::theme::{icon, GAP, LINE_HEIGHT, LIST_GAP, ROW_HEIGHT, SMALL, TEXT, TILE_ROUND};
+use crate::wrist::protocol::{Pinned, Pattern, ShockMode, State, Tile, TileKind, ToApp};
+use crate::wrist::ui::theme::{icon, Theme, GAP, LINE_HEIGHT, LIST_GAP, ROW_HEIGHT, SMALL, TEXT, TILE_ROUND};
 use crate::wrist::ui::widgets::{self, Scroll};
 use crate::wrist::ui::Cx;
 
@@ -297,24 +297,32 @@ impl Grid {
     }
 
     fn shock(&mut self, ui: &mut Ui, cx: &mut Cx, tile: &Tile) {
-        let TileKind::Shock { vibrate, power, time, wait } = &tile.kind else {
+        let TileKind::Shock { mode, power, time, wait } = &tile.kind else {
             return;
         };
         let seconds = |ms: f64| format!("{:.1} s", ms / 1000.0);
-        let back = widgets::back_header(ui, cx, &tile.name, if *vibrate { "Vibration" } else { "Shock" });
+        let back = widgets::back_header(ui, cx, &tile.name, match mode { ShockMode::Shock => "Shock", ShockMode::Vibrate => "Vibration", ShockMode::Beep => "Beep" });
         let choice = self.choices.entry(tile.control_id.clone()).or_insert(Choice { power: power[0], time: time[0], pick: 0 });
         choice.power = choice.power.clamp(power[0], power[1]);
         choice.time = choice.time.clamp(time[0], time[1]);
         let range = |range: &[f64; 2]| range[0] as f32..=range[1] as f32;
-        if let Some(picked) = widgets::fader(ui, cx, "Power", choice.power as f32, range(power), 1.0, |value| format!("{value:.0} %")) {
+        let beep = *mode == ShockMode::Beep;
+        if beep {
+            choice.power = power[0];
+        } else if let Some(picked) = widgets::fader(ui, cx, "Power", choice.power as f32, range(power), 1.0, |value| format!("{value:.0} %")) {
             choice.power = f64::from(picked);
         }
         if let Some(picked) = widgets::fader(ui, cx, "Time", choice.time as f32, range(time), 100.0, |value| seconds(f64::from(value))) {
             choice.time = f64::from(picked);
         }
         let rect = ui.available_rect_before_wrap();
-        let (label, color) = if *vibrate { ("Hold to vibrate", cx.theme.secondary) } else { ("Hold to shock", cx.theme.stop) };
-        let hint = format!("{:.0} % for {}", choice.power, seconds(choice.time));
+        let label = match mode {
+            ShockMode::Shock => "Hold to shock",
+            ShockMode::Vibrate => "Hold to vibrate",
+            ShockMode::Beep => "Hold to beep"
+        };
+        let color = shock_color(cx.theme, *mode);
+        let hint = if beep { seconds(choice.time) } else { format!("{:.0} % for {}", choice.power, seconds(choice.time)) };
         if widgets::hold_action(ui, cx, rect, label, &hint, color, FIRE_HOLD, *wait) {
             cx.actions.push(ToApp::Control { group_id: tile.group_id.clone(), control_id: tile.control_id.clone(), level: Some(choice.power), pick: None, time: Some(choice.time) });
         }
@@ -428,11 +436,19 @@ fn menu_start(tile: &Tile) -> Scroll {
     }
 }
 
+fn shock_color(theme: &Theme, mode: ShockMode) -> Color32 {
+    match mode {
+        ShockMode::Shock => theme.stop,
+        ShockMode::Vibrate => theme.secondary,
+        ShockMode::Beep => theme.hot
+    }
+}
+
 /// Draws a tile and acts on it. Returns true when its own page should open.
 fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
     let theme = cx.theme;
     let key = format!("{}/{}", tile.group_id, tile.control_id);
-    let waiting = matches!(tile.kind, TileKind::Voice { timed: true, left: 1.., .. } | TileKind::Hold { wait: 1.. });
+    let waiting = matches!(tile.kind, TileKind::Voice { timed: true, left: 1.., .. } | TileKind::Hold { wait: 1.., .. });
     let usable = !tile.locked && tile.kind != TileKind::AppOnly;
     let hold = usable && matches!(tile.kind, TileKind::Hold { .. } | TileKind::Shock { .. } | TileKind::Muscles { .. });
     let on = usable && match &tile.kind {
@@ -442,10 +458,14 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
         TileKind::Pattern { current, .. } => *current != Some(0),
         _ => false
     };
+    let shade = match &tile.kind {
+        TileKind::Hold { mode, .. } | TileKind::Shock { mode, .. } => shock_color(theme, *mode),
+        _ => theme.stop
+    };
     if on {
         widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
     } else if hold {
-        ui.painter().rect_filled(rect, TILE_ROUND, theme.stop.gamma_multiply(0.24));
+        ui.painter().rect_filled(rect, TILE_ROUND, shade.gamma_multiply(0.24));
     } else {
         widgets::well(ui, theme, rect);
         if usable && !waiting && widgets::hovered(ui, rect) {
@@ -534,8 +554,8 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
             open = cx.clicked(rect);
         }
-        TileKind::Shock { power, time, wait, .. } => {
-            detail(&if *wait > 0 { format!("Ready in {wait} s") } else { format!("Up to {:.0} % · {:.1} s", power[1], time[1] / 1000.0) });
+        TileKind::Shock { mode, power, time, wait } => {
+            detail(&if *wait > 0 { format!("Ready in {wait} s") } else if *mode == ShockMode::Beep { format!("Beep up to {:.1} s", time[1] / 1000.0) } else { format!("Up to {:.0} % · {:.1} s", power[1], time[1] / 1000.0) });
             widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
             open = cx.clicked(rect);
         }
@@ -569,7 +589,7 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             widgets::track(ui, cx, rect, rect.bottom() - 24.0, level);
             widgets::bold(ui, rect.right_top() + Vec2::new(-14.0, 12.0), Align2::RIGHT_TOP, &format!("{} %", (level * 100.0).round()), TEXT, theme.fg, 60.0);
         }
-        TileKind::Hold { wait } => {
+        TileKind::Hold { mode, wait } => {
             let held = down(true).is_some();
             let (progress, fire) = cx.hold(&key, held, FIRE_HOLD);
             if fire {
@@ -578,14 +598,14 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             }
             if progress > 0.0 {
                 let filled = rect.with_max_x(rect.left() + rect.width() * progress);
-                ui.painter().with_clip_rect(filled).rect_filled(rect, TILE_ROUND, theme.stop.gamma_multiply(0.55));
+                ui.painter().with_clip_rect(filled).rect_filled(rect, TILE_ROUND, shade.gamma_multiply(0.55));
             }
             if *wait > 0 {
                 detail(&format!("Ready in {wait} s"));
             } else {
-                detail(if progress > 0.0 { "Keep holding" } else { "Hold to fire" });
+                detail(if progress > 0.0 { "Keep holding" } else if *mode == ShockMode::Beep { "Hold to beep" } else { "Hold to fire" });
             }
-            widgets::icon(ui, corner, icon::SHOCK, 17.0, theme.stop.lerp_to_gamma(Color32::WHITE, 0.35));
+            widgets::icon(ui, corner, icon::SHOCK, 17.0, shade.lerp_to_gamma(Color32::WHITE, 0.35));
         }
     }
     // Last, over a level's fill.

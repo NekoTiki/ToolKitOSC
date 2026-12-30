@@ -246,7 +246,8 @@ export const isOpenShockType = (type: string | null | undefined): type is OpenSh
 
 export interface OpenShockControl extends BaseControl {
   type: OpenShockType
-  mode: 'Shock' | 'Vibrate'
+  mode: 'Shock' | 'Vibrate' | 'Sound'
+  warn?: boolean
   shockers: string[]
   intensity: {
     min: number

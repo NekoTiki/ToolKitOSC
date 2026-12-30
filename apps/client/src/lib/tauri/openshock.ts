@@ -34,7 +34,7 @@ export interface OpenShockState {
 // One rolled shock or vibration. Rust sends it once `delayMs` (the reel animation) is over.
 export interface OpenShockFire {
   shockers: string[]
-  mode: 'Shock' | 'Vibrate'
+  mode: 'Shock' | 'Vibrate' | 'Sound'
   intensity: number
   duration: number
   delayMs: number

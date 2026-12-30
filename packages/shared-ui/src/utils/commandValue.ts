@@ -3,6 +3,7 @@ import { INTIFACE_PATTERN_OFF_ID, isOpenShockControl, OWO_SENSATIONS, VIEWER_PAT
 import type { OpenShockCommandResult } from '../types/openShock'
 import type { CommandValue } from '../types/protocol'
 import { optionLabel } from './optionNames'
+import { SHOCK_MODES } from './shockModes'
 
 // Shared by every place that renders a logged command (the desktop app's Activity and Viewers
 // pages and its Controls page log line, and the share page's last-action bar).
@@ -11,7 +12,9 @@ export const isOpenShockCommandValue = (value: CommandValue | undefined): value 
 
 export const formatCommandValue = (value: CommandValue | undefined): string => {
   if (isOpenShockCommandValue(value)) {
-    return `${value.intensity}% • ${(value.duration / 1000).toFixed(1)}s`
+    const time = `${(value.duration / 1000).toFixed(1)}s`
+
+    return value.mode === 'Sound' ? time : `${value.intensity}% • ${time}`
   }
   if (typeof value === 'boolean') return value ? 'On' : 'Off'
   if (typeof value === 'number') return Number.isInteger(value) ? String(value) : value.toFixed(2)
@@ -61,7 +64,8 @@ export const describeCommand = (control: ControlType | undefined, type: ControlT
     case 'open-shock-shocker':
     case 'open-shock-fixed':
     case 'open-shock-choice': {
-      const mode = isOpenShockControl(control) && control.mode === 'Vibrate' ? 'vibration' : 'shock'
+      const sent = isOpenShockCommandValue(value) ? value.mode : undefined
+      const mode = SHOCK_MODES[sent ?? (isOpenShockControl(control) ? control.mode : 'Shock')].noun
 
       return isOpenShockCommandValue(value) ? `sent a ${mode} · ${formatCommandValue(value)}` : `sent a ${mode}`
     }

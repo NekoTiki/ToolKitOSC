@@ -218,14 +218,19 @@ pub fn describe(control: Option<&serde_json::Value>, kind: &str, name: &str, val
             }
         }
         "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" => {
-            let vibrate = control.and_then(|c| c.get("mode")).and_then(serde_json::Value::as_str) == Some("Vibrate");
+            let mode = control.and_then(|c| c.get("mode")).and_then(serde_json::Value::as_str);
             let intensity = value.and_then(|v| v.get("intensity")).and_then(serde_json::Value::as_f64);
             let duration = value.and_then(|v| v.get("duration")).and_then(serde_json::Value::as_f64);
             let detail = match (intensity, duration) {
+                (_, Some(d)) if mode == Some("Sound") => format!("{:.1} s", d / 1000.0),
                 (Some(i), Some(d)) => format!("{} % · {:.1} s", i.round(), d / 1000.0),
                 _ => String::new()
             };
-            (format!("fired {name}{}", if vibrate { " (vibrate)" } else { "" }), detail)
+            (format!("fired {name}{}", match mode {
+                Some("Vibrate") => " (vibrate)",
+                Some("Sound") => " (beep)",
+                _ => ""
+            }), detail)
         }
         "owo" => (format!("played {} on {name}", value.and_then(serde_json::Value::as_str).unwrap_or("a sensation")), String::new()),
         "voice-fx" => {

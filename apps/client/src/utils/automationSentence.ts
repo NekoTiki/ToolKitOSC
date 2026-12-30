@@ -194,7 +194,11 @@ const controlStep = (step: ControlAction, context?: DescribeContext): Rich => {
     case 'toggle':
       return rich`flip ${name}`
     case 'press':
-      if (isOpenShockControl(control)) return control.mode === 'Vibrate' ? rich`vibrate with ${name}` : rich`shock with ${name}`
+      if (isOpenShockControl(control)) {
+        if (control.mode === 'Sound') return rich`beep with ${name}`
+
+        return control.mode === 'Vibrate' ? rich`vibrate with ${name}` : rich`shock with ${name}`
+      }
       return step.controlType === 'preset' ? rich`apply ${name}` : rich`press ${name}`
     case 'follow':
       return [...(toy ? rich`buzz ${name} following it` : rich`move ${name} with it`), ...range(run.min, run.max)]
