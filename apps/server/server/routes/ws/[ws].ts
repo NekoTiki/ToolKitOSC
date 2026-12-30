@@ -4,7 +4,7 @@ import type { Peer } from 'crossws'
 import { eq } from 'drizzle-orm'
 
 import type { User } from '#auth-utils'
-import type { ControlGroup, ControlType, PresenceEntry, ShareSettingsMessage, ViewerToServerMessage } from '#shared/types/protocol'
+import type { ControlGroup, ControlType, PresenceEntry, ShareSettingsMessage, ViewerToServerMessage, VrchatIdentity } from '#shared/types/protocol'
 import { resolveControlForViewer } from '#shared/utils/controlLimits'
 import { guestName } from '#shared/utils/guestName'
 import { getDb } from '~~/server/db'
@@ -12,6 +12,7 @@ import { isSuspended } from '~~/server/db/accounts'
 import { users } from '~~/server/db/schema'
 import { resolveShareCode } from '~~/server/db/shareLinks'
 import { markSeen, upsertUserFromAuth } from '~~/server/db/users'
+import { verifiedVrchatOf } from '~~/server/db/vrchatAccounts'
 import {
   hostArgs,
   hostControls,
@@ -20,6 +21,7 @@ import {
   hostPaused,
   hostShareSettings,
   hostTheme,
+  hostViewerAccess,
   hostViewerGroups,
   sendClientListToHost,
   sendMessageToHost
@@ -34,6 +36,7 @@ import { getSettings } from '~~/server/utils/serverSettings'
 import { accessDecision, remoteDecision } from '~~/server/utils/shareAccess'
 import { noteViewerCount, topViewers } from '~~/server/utils/streamRecap'
 import { useWsIp } from '~~/server/utils/useWsIp'
+import { accessMessageFor } from '~~/server/utils/viewerAccess'
 
 type RoomId = string
 type PeerId = string
@@ -54,6 +57,7 @@ interface Client {
   guestId?: string
   lastActiveAt?: number
   via?: 'app'
+  vrchat?: VrchatIdentity | null
 }
 
 type Identity = Omit<Client, 'peers'>
@@ -158,6 +162,12 @@ const addClient = (roomId: RoomId, peerId: PeerId, peer: Peer, data: Omit<Client
   if (existing) {
     existing.peers.set(peer.id, peer)
     existing.user = data.user
+
+    if (existing.vrchat?.id !== data.vrchat?.id) {
+      existing.vrchat = data.vrchat
+      sendClientListToHost(roomId)
+    }
+
     peer.send({ type: 'presence', message: { you: publicIdOf(existing), viewers: roomPresence(roomId) } })
     return
   }
@@ -194,6 +204,29 @@ export const sendToEveryoneInRoom = (roomId: RoomId, data: unknown) => {
   }
 }
 
+export const sendViewerAccess = (roomId: RoomId) => {
+  for (const client of clientList.get(roomId)?.values() ?? []) {
+    for (const peer of client.peers.values()) {
+      peer.send({ type: 'viewer-access', message: accessMessageFor(hostViewerAccess.get(roomId), client.sessionId, client.vrchat) })
+    }
+  }
+}
+
+export const refreshVrchatAccount = async (discordId: string) => {
+  const vrchat = await verifiedVrchatOf(discordId)
+
+  sendMessageToHost(discordId, 'vrchat-account', vrchat)
+
+  for (const [roomId, room] of clientList) {
+    const clients = [...room.values()].filter((client) => client.user?.discord?.id === discordId)
+
+    if (!clients.length) continue
+
+    for (const client of clients) client.vrchat = vrchat
+    if (hostViewerAccess.get(roomId)?.sameInstance) sendClientListToHost(roomId)
+  }
+}
+
 // A suspended account's open share pages carry on as a guest, like their next visit will.
 export const demoteViewerAccount = (discordId: string) => {
   for (const [roomId, room] of clientList) {
@@ -201,7 +234,10 @@ export const demoteViewerAccount = (discordId: string) => {
 
     if (!clients.length) continue
 
-    for (const client of clients) client.user = null
+    for (const client of clients) {
+      client.user = null
+      client.vrchat = null
+    }
     sendClientListToHost(roomId)
     broadcastPresence(roomId)
   }
@@ -375,7 +411,10 @@ const join = async (peer: Peer, roomId: RoomId, identity: Identity) => {
     return
   }
 
-  addClient(roomId, sessionId, peer, identity)
+  const vrchat = user?.discord?.id ? await verifiedVrchatOf(user.discord.id) : null
+
+  addClient(roomId, sessionId, peer, { ...identity, vrchat })
+  peer.send({ type: 'viewer-access', message: accessMessageFor(hostViewerAccess.get(roomId), sessionId, vrchat) })
 
   const controls = viewerControlsFor(roomId, sessionId)
   const args = hostArgs.get(roomId)!

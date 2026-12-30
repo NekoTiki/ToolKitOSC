@@ -1,4 +1,5 @@
 import { markVrchatVerified, vrchatAccountOf, vrchatAccountState } from '~~/server/db/vrchatAccounts'
+import { refreshVrchatAccount } from '~~/server/routes/ws/[ws]'
 
 export default defineEventHandler(async (event) => {
   const discordId = await shareLinkOwner(event)
@@ -18,7 +19,9 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 422, statusMessage: 'The code isn’t in your status or bio yet. Save it in VRChat, then try again.' })
   }
 
-  await markVrchatVerified(discordId, account.vrchatId, account.code, profile.displayName)
+  const previousOwners = await markVrchatVerified(discordId, account.vrchatId, account.code, profile.displayName)
+
+  await Promise.all([discordId, ...previousOwners].map(refreshVrchatAccount))
 
   return vrchatAccountState(discordId)
 })

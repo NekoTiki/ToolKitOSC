@@ -1,4 +1,4 @@
-import type { VrchatAccountState } from '@toolkitosc/shared-ui/types'
+import type { VrchatAccountState, VrchatIdentity } from '@toolkitosc/shared-ui/types'
 import { and, eq, ne } from 'drizzle-orm'
 
 import { getDb } from './index'
@@ -10,6 +10,12 @@ export async function vrchatAccountOf(discordId: string) {
   const [account] = await getDb().select().from(vrchatAccounts).where(eq(vrchatAccounts.discordId, discordId)).limit(1)
 
   return account
+}
+
+export async function verifiedVrchatOf(discordId: string): Promise<VrchatIdentity | null> {
+  const account = await vrchatAccountOf(discordId)
+
+  return account?.verifiedAt ? { id: account.vrchatId, name: account.displayName } : null
 }
 
 export async function vrchatAccountState(discordId: string): Promise<VrchatAccountState> {
@@ -57,17 +63,20 @@ export async function startVrchatCode(discordId: string): Promise<void> {
     .where(eq(vrchatAccounts.discordId, discordId))
 }
 
-export async function markVrchatVerified(discordId: string, vrchatId: string, code: string, displayName: string): Promise<void> {
+export async function markVrchatVerified(discordId: string, vrchatId: string, code: string, displayName: string): Promise<string[]> {
   const db = getDb()
 
-  await db.batch([
+  const [previous] = await db.batch([
     db
       .update(vrchatAccounts)
       .set({ verifiedAt: null })
-      .where(and(eq(vrchatAccounts.vrchatId, vrchatId), ne(vrchatAccounts.discordId, discordId))),
+      .where(and(eq(vrchatAccounts.vrchatId, vrchatId), ne(vrchatAccounts.discordId, discordId)))
+      .returning({ discordId: vrchatAccounts.discordId }),
     db
       .update(vrchatAccounts)
       .set({ verifiedAt: new Date(), displayName, code: null, codeExpiresAt: null })
       .where(and(eq(vrchatAccounts.discordId, discordId), eq(vrchatAccounts.vrchatId, vrchatId), eq(vrchatAccounts.code, code)))
   ])
+
+  return previous.map((owner) => owner.discordId)
 }

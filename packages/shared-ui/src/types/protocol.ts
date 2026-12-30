@@ -6,6 +6,7 @@ import type { BhapticsPosition, ControlCommand, ControlGroup, ControlTypes, OwoM
 import type { OpenShockCommandResult, OpenShockControlValue } from './openShock'
 import type { OSCArg } from './osc'
 import type { ColorFamilyWithoutNeutral } from './theme'
+import type { VrchatIdentity } from './vrchatAccount'
 
 export interface WsEnvelope<Type extends string, Message> {
   type: Type
@@ -271,6 +272,7 @@ export interface ClientListEntry {
   // host merge that guest's history into their Discord account. Older servers never send it.
   guestId?: string
   via?: 'app'
+  vrchat?: VrchatIdentity | null
 }
 
 // The host's share-page settings that the server enforces when talking to viewers. An older host
@@ -293,6 +295,19 @@ export interface ShareSettingsMessage {
   showTopViewers?: boolean
   remoteAccess?: RemoteAccess
   remoteApproved?: string[]
+}
+
+export const VIEWER_ACCESS = ['ok', 'checking', 'sign-in', 'unverified', 'elsewhere', 'host-away', 'host-unverified'] as const
+export type ViewerAccess = (typeof VIEWER_ACCESS)[number]
+
+export interface ViewerAccessUpdate {
+  sameInstance: boolean
+  viewers: Record<string, ViewerAccess>
+}
+
+export interface ViewerAccessMessage {
+  access: ViewerAccess
+  vrchatName?: string
 }
 
 export interface TopViewer {
@@ -400,6 +415,7 @@ export type HostToServerMessage =
   | WsEnvelope<'command-accepted', CommandAcceptedMessage>
   | WsEnvelope<'pause-state', PauseStateMessage>
   | WsEnvelope<'viewer-groups', ViewerGroupsMessage>
+  | WsEnvelope<'viewer-access', ViewerAccessUpdate>
   // Turns a waiting viewer away (letting one in is adding them to ShareSettingsMessage.approved).
   | WsEnvelope<'viewer-declined', { peerId: string }>
 
@@ -422,6 +438,7 @@ export type ServerToHostMessage =
   | WsEnvelope<'server-notice', ServerNotice | null>
   | WsEnvelope<'viewers-waiting', WaitingViewer[]>
   | WsEnvelope<'room-stats', RoomStatsMessage>
+  | WsEnvelope<'vrchat-account', VrchatIdentity | null>
 
 // Server -> browser viewer, over /ws/[roomId].
 export type ServerToViewerMessage =
@@ -456,6 +473,7 @@ export type ServerToViewerMessage =
   | WsEnvelope<'viewer-auth-success', { name: string }>
   | WsEnvelope<'auth-error', string>
   | WsEnvelope<'remote-off', null>
+  | WsEnvelope<'viewer-access', ViewerAccessMessage | null>
 
 // Browser viewer -> server, over /ws/[roomId].
 export type ViewerToServerMessage =

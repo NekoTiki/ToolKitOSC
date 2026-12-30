@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { linkVrchatAccount, vrchatAccountState } from '~~/server/db/vrchatAccounts'
+import { refreshVrchatAccount } from '~~/server/routes/ws/[ws]'
 
 const bodySchema = z.object({ profile: z.string().max(200) })
 
@@ -18,6 +19,7 @@ export default defineEventHandler(async (event) => {
   if (!displayName) throw createError({ statusCode: 404, statusMessage: 'No VRChat account was found with this ID' })
 
   await linkVrchatAccount(discordId, vrchatId, displayName)
+  await refreshVrchatAccount(discordId)
 
   return vrchatAccountState(discordId)
 })
