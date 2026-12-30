@@ -1,10 +1,9 @@
 import { viewersSetup } from '@renderer/composables/useSetup'
 import type { Client } from '@renderer/db/clients.db'
 import { db, mergeClients } from '@renderer/db/clients.db'
-import { db as commandsDb } from '@renderer/db/commands.db'
 import type { OnlineViewer, ViewerSource } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
-import { viewerCommandIds } from '@renderer/utils/viewers'
+import { commandOwner } from '@renderer/utils/viewers'
 import { computed, shallowRef, watch } from 'vue'
 
 const onlineViewers = shallowRef<OnlineViewer[]>([])
@@ -60,13 +59,7 @@ export const setOnlineViewers = (viewers: OnlineViewer[]): void => {
 }
 
 // Deletes everything this viewer did from the activity log; returns how many actions that was.
-const clearViewerActivity = async (client: Client): Promise<number> => {
-  const ids = await viewerCommandIds(client)
-
-  await commandsDb.commands.bulkDelete(ids)
-
-  return ids.length
-}
+const clearViewerActivity = (client: Client): Promise<number> => api.activityDeleteViewer(commandOwner(client))
 
 // Forgets a viewer, their activity and their groups. Their bans stay: deleting someone isn't
 // unbanning them. The log goes first, so a failure never leaves actions behind with nobody to show

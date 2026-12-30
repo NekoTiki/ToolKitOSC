@@ -1,4 +1,4 @@
-import { purgeOldCommands } from '@renderer/composables/useCommandsDb'
+import { purgeOldActivity } from '@renderer/composables/useActivity'
 import { onBeforeUnmount, onMounted } from 'vue'
 
 // This app can legitimately stay open for days at a time (see useTraySettings.ts's "keep running
@@ -7,16 +7,14 @@ import { onBeforeUnmount, onMounted } from 'vue'
 // query needlessly often.
 const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000
 
-// Called once, unconditionally, from App.vue - deliberately not tied to sign-in/avatar state the
-// way useCommandsDb.ts's old purge() accidentally was (it only ran via whichever component first
-// called useCommandsDb(), which happened to be StatusBar.vue, itself gated behind `v-if="loggedIn"`).
+// Called once, unconditionally, from App.vue - deliberately not tied to sign-in/avatar state.
 export function useLogRetention(): void {
   let intervalId: ReturnType<typeof setInterval> | undefined
 
   onMounted(() => {
-    void purgeOldCommands()
+    void purgeOldActivity()
 
-    intervalId = setInterval(() => void purgeOldCommands(), PURGE_INTERVAL_MS)
+    intervalId = setInterval(() => void purgeOldActivity(), PURGE_INTERVAL_MS)
   })
 
   onBeforeUnmount(() => {

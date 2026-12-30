@@ -160,6 +160,10 @@ fn overlaps(a: &[ActuatorRef], b: &[ActuatorRef]) -> bool {
     a.iter().any(|x| b.iter().any(|y| x.server == y.server && x.device_index == y.device_index && x.actuator_index == y.actuator_index))
 }
 
+pub fn is_running(app: &AppHandle, run: u64) -> bool {
+    patterns(app).runners.lock().unwrap().values().any(|runner| runner.run == run)
+}
+
 /// Stops a control's runner without touching its toys or its value. Returns whether one ran.
 pub fn stop(app: &AppHandle, control_id: &str) -> bool {
     let runner = patterns(app).runners.lock().unwrap().remove(control_id);
@@ -167,6 +171,7 @@ pub fn stop(app: &AppHandle, control_id: &str) -> bool {
         Some(runner) => {
             runner.task.abort();
             let _ = app.emit("pattern-ended", Ended { control_id: control_id.to_owned(), run: runner.run });
+            crate::activity::pattern_ended(app, runner.run);
             true
         }
         None => false

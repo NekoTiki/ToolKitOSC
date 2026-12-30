@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { useActivityQuery } from '@renderer/composables/useActivity'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
 import { hostStatus, roomStats } from '@renderer/composables/useWebsocketHost'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
-import type { Command } from '@renderer/db/commands.db'
-import { db } from '@renderer/db/commands.db'
+import type { Command } from '@renderer/lib/tauri-bridge'
+import { api } from '@renderer/lib/tauri-bridge'
 import { viewerLookup } from '@renderer/utils/viewers'
 import { useNow } from '@vueuse/core'
 import { computed } from 'vue'
@@ -17,9 +18,9 @@ const now = useNow({ interval: 60_000 })
 
 const live = computed(() => hostStatus.value === 'OPEN' && !!roomStats.value)
 
-const commands = useLiveQuery(
+const commands = useActivityQuery(
   () => (live.value ? roomStats.value!.startedAt : null),
-  (startedAt) => (startedAt === null ? Promise.resolve([]) : db.commands.where('createdAt').aboveOrEqual(startedAt).toArray()),
+  (startedAt) => (startedAt === null ? Promise.resolve([]) : api.activityList({ from: startedAt })),
   [] as Command[]
 )
 

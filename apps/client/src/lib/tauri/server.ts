@@ -48,9 +48,6 @@ export interface CommandExecuted {
   controlName: string
   type: string
   value?: CommandValue
-  // A viewer's own pattern: its samples, and the run that plays it (onPatternEnded carries it).
-  samples?: number[]
-  patternRun?: number | null
 }
 
 export type ViewerSource = 'web' | 'app'
@@ -81,7 +78,7 @@ export const serverApi = {
   onViewersOnline: (callback: (viewers: OnlineViewer[]) => void): Promise<() => void> => listen<OnlineViewer[]>('viewers-online', (event) => callback(event.payload)),
   // The rules viewer commands are checked against, in Rust.
   serverSetPolicy: (policy: ServerPolicy): Promise<void> => invoke('server_set_policy', { policy }),
-  // A viewer's command Rust checked and ran (or accepted without a control to run), to log.
+  // A viewer's command Rust checked and ran (or accepted without a control to run).
   onCommandExecuted: (callback: (executed: CommandExecuted) => void): Promise<() => void> => listen<CommandExecuted>('command-executed', (event) => callback(event.payload)),
   // Signs in with the token Rust keeps for that server. Asking again for the link that's already up
   // keeps it and replays its status, auth-success and client-list, which is how a reloaded webview

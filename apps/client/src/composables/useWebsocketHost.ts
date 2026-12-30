@@ -5,9 +5,7 @@ import { useAuth } from '@renderer/composables/useAuth'
 import { useChatbox } from '@renderer/composables/useChatbox'
 import { setOnlineViewers, useClientsDb } from '@renderer/composables/useClientsDb'
 import { useClientType } from '@renderer/composables/useClientType'
-import { useCommandsDb } from '@renderer/composables/useCommandsDb'
 import { useControls } from '@renderer/composables/useControls'
-import { onPatternRunEnd } from '@renderer/composables/useIntifacePatterns'
 import { notify } from '@renderer/composables/useNotifications'
 import { useRemoteAccess } from '@renderer/composables/useRemoteAccess'
 import { useShareSettings } from '@renderer/composables/useShareSettings'
@@ -112,7 +110,6 @@ export function useWebsocketHost(): {
     { deep: true, immediate: true }
   )
 
-  const { add: addCommandToDb, update: updateCommandInDb } = useCommandsDb()
   const { lastUpdate } = useOpenShockControl()
   const { lastUpdate: intifaceLastUpdate } = useIntifaceControl()
   const { lastUpdate: intifacePatternLastUpdate } = useIntifacePatternControl()
@@ -126,11 +123,11 @@ export function useWebsocketHost(): {
   const { selectedPrimary, selectedSecondary } = useTheme()
 
   // A viewer's command Rust checked and ran (src-tauri/src/server/commands.rs), or accepted
-  // without a control to run: log it, note who used the control last, and post it to VRChat's
-  // chatbox if the host turned that on. Rust already replied to the viewer and started automations.
+  // without a control to run: note who used the control last, and post it to VRChat's chatbox if the host
+  // turned that on. Rust already logged it, replied to the viewer and started automations.
   const commandListener = api.onCommandExecuted((executed) => {
     const online = onlineViewers.value.find((viewer) => viewer.peerIds.includes(executed.peerId))
-    // An AI assistant's command (src-tauri/src/mcp) is logged and announced under its name.
+    // An AI assistant's command (src-tauri/src/mcp) is announced under its name.
     const assistant = assistantName(executed.peerId)
 
     if (!online && assistant === null) return
@@ -151,17 +148,6 @@ export function useWebsocketHost(): {
         displayName: viewer.displayName,
         discordId: viewer.discordId ?? undefined,
         ip: viewer.ip
-      })
-    }
-
-    // A viewer's own pattern is logged with its samples, and its row gets the time it stopped.
-    const logged = addCommandToDb({ ...accepted, samples: executed.samples, discordId: viewer.discordId ?? undefined, peerId: executed.peerId, ip: viewer.ip })
-
-    if (executed.patternRun !== undefined && executed.patternRun !== null) {
-      onPatternRunEnd(executed.patternRun, () => {
-        const endedAt = Date.now()
-
-        void logged.then((id) => id !== undefined && updateCommandInDb(id, { endedAt }))
       })
     }
 

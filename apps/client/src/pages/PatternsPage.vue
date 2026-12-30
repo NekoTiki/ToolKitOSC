@@ -7,7 +7,7 @@ import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { BUILTIN_PATTERNS, toDefinition } from '@renderer/composables/useIntifacePatterns'
 import { PATTERN_SAMPLE_MS, useSavedPatterns } from '@renderer/composables/useSavedPatterns'
-import { db as commandsDb } from '@renderer/db/commands.db'
+import { api } from '@renderer/lib/tauri-bridge'
 import { timeAgo } from '@renderer/utils/time'
 import { formatDuration } from '@toolkitosc/shared-ui'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -69,7 +69,7 @@ const fromError = ref(false)
 onMounted(async () => {
   if (fromCommand === null) return
 
-  const command = await commandsDb.commands.get(fromCommand).catch(() => undefined)
+  const command = await api.activityGet(fromCommand).catch(() => null)
 
   if (command?.samples?.length && draft.value) draft.value.samples = [...command.samples]
   else fromError.value = true

@@ -139,7 +139,7 @@ api.onPatternEnded(({ run }) => {
 })
 
 // Calls `onEnd` once pattern run `run` stops, even if it already has.
-export const onPatternRunEnd = (run: number, onEnd: () => void): void => {
+const onPatternRunEnd = (run: number, onEnd: () => void): void => {
   if (endedRuns.delete(run)) onEnd()
   else endCallbacks.set(run, onEnd)
 }
