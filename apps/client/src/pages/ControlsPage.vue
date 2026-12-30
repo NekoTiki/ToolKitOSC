@@ -640,7 +640,7 @@ const mode = computed<'use' | 'edit'>({
             >
               <button
                 type="button"
-                class="flex h-15 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border transition-colors"
+                class="flex h-15 cursor-pointer flex-col items-center justify-center gap-1 rounded-field border transition-colors"
                 :class="selectedId === view.id ? 'border-primary/50 bg-primary/14 text-highlighted' : 'border-transparent bg-(--aurora-well) text-muted hover:bg-(--aurora-glass)'"
                 :aria-pressed="selectedId === view.id"
                 @click="selectGroup(view.id)"
