@@ -8,6 +8,21 @@ export interface OpenShockShocker {
   id: string
   name: string
   isPaused: boolean
+  permissions: { shock: boolean; vibrate: boolean; sound: boolean; live: boolean }
+  limits: { intensity: number | null; duration: number | null }
+}
+
+export interface OpenShockKeyRange {
+  min: number
+  max: number
+  mode: string
+}
+
+export interface OpenShockKey {
+  name: string
+  validUntil: string | null
+  permissions: string[]
+  shockerControl: { paused: boolean; intensity: OpenShockKeyRange; duration: OpenShockKeyRange }
 }
 
 // GET /1/shockers/own returns one entry per hub (the device), each grouping the shockers paired
@@ -27,6 +42,8 @@ export interface OpenShockState {
   live: boolean
   // Ids of the hubs that are online.
   online: string[]
+  key: OpenShockKey | null
+  keyWarning: string | null
   // Where the token is saved: the system's password store, or a file when there's none.
   secretStore: 'keyring' | 'file'
 }
@@ -53,6 +70,8 @@ export const openshockApi = {
   // An empty token removes it. Rejects with a message when the password store refuses it.
   openShockSetToken: (token: string): Promise<void> => invoke('openshock_set_token', { token }),
   openShockRecheck: (): Promise<void> => invoke('openshock_recheck'),
+  openShockRefresh: (): Promise<void> => invoke('openshock_refresh'),
+  openShockPause: (shockerId: string, paused: boolean): Promise<void> => invoke('openshock_pause', { shockerId, paused }),
   openShockShockers: (): Promise<OpenShockHub[]> => invoke('openshock_shockers'),
   // Rejects when OpenShock isn't available. A failure while sending arrives as onOpenShockError.
   openShockFire: (fire: OpenShockFire): Promise<void> => invoke('openshock_fire', { fire }),

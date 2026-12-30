@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import CheckChip from '@renderer/components/ui/CheckChip.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
+import { useOpenShock } from '@renderer/composables/useOpenShock'
+import { shockerNotes } from '@renderer/utils/shockerNotes'
 import type { ControlTypes, OpenShockControl } from '@toolkitosc/shared-ui'
 import { SHOCK_MODES } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
@@ -21,6 +23,14 @@ const cooldown = defineModel<OpenShockControl['cooldown']>('cooldown')
 const fixed = computed(() => props.type === 'open-shock-fixed')
 
 const beep = computed(() => mode.value === 'Sound')
+
+const { state } = useOpenShock()
+const notes = computed(() =>
+  shockerNotes(
+    { mode: mode.value ?? 'Shock', warn: warn.value, shockers: shockers.value ?? [], intensity: intensity.value?.max ?? 0, duration: duration.value?.max ?? 0 },
+    state.value?.hubs ?? []
+  )
+)
 
 const RANGE_HELP: Partial<Record<ControlTypes, string>> = {
   'open-shock-shocker': 'Each press rolls at random within these ranges.',
@@ -99,6 +109,22 @@ const onSliderUpdate = (value: number | number[] | undefined, apply: (value: num
         >
           No shockers found on your OpenShock account.
         </p>
+        <ul
+          v-if="notes.length"
+          class="mt-2 grid gap-1 text-[13px] text-warning"
+        >
+          <li
+            v-for="note in notes"
+            :key="note"
+            class="flex items-start gap-1.5"
+          >
+            <UIcon
+              name="i-lucide-triangle-alert"
+              class="mt-0.5 size-3.5 shrink-0"
+            />
+            {{ note }}
+          </li>
+        </ul>
       </UFormField>
     </div>
 
