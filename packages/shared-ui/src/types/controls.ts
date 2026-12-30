@@ -15,6 +15,7 @@ export type ControlTypes =
   | 'open-shock-shocker'
   | 'open-shock-fixed'
   | 'open-shock-choice'
+  | 'open-shock-hold'
   | 'intiface-toy'
   | 'intiface-pattern'
   | 'preset'
@@ -46,6 +47,7 @@ export const CONTROL_TYPE_LABELS: Record<ControlTypes, string> = {
   'open-shock-shocker': 'Shocker',
   'open-shock-fixed': 'Fixed Shocker',
   'open-shock-choice': 'Viewer Shocker',
+  'open-shock-hold': 'Hold to Vibrate',
   'intiface-toy': 'Toy',
   'intiface-pattern': 'Toy Pattern',
   preset: 'Preset',
@@ -66,6 +68,7 @@ export const CONTROL_TYPE_COLORS: Record<ControlTypes, UiColor> = {
   'open-shock-shocker': 'error',
   'open-shock-fixed': 'error',
   'open-shock-choice': 'error',
+  'open-shock-hold': 'info',
   'intiface-toy': 'success',
   // Reuses 'enum''s 'warning' - it's a chip-picker built on the exact same UX, and we're already
   // out of unique semantic colors (see the comment above).
@@ -240,6 +243,8 @@ export interface ButtonControl extends BaseControl {
 // (an automation, the overlay, an assistant) rolls.
 export const OPEN_SHOCK_TYPES = ['open-shock-shocker', 'open-shock-fixed', 'open-shock-choice'] as const
 
+export const OPEN_SHOCK_MAX_COOLDOWN_MS = 5 * 60_000
+
 export type OpenShockType = (typeof OPEN_SHOCK_TYPES)[number]
 
 export const isOpenShockType = (type: string | null | undefined): type is OpenShockType => OPEN_SHOCK_TYPES.includes(type as OpenShockType)
@@ -259,6 +264,13 @@ export interface OpenShockControl extends BaseControl {
   }
   cooldown: number
   animationDuration: 3000
+}
+
+export interface OpenShockHoldControl extends BaseControl {
+  type: 'open-shock-hold'
+  shockers: string[]
+  maxIntensity: number
+  maxHoldMs: number
 }
 
 // One entry per selected Buttplug actuator, not per toy - a toy with more than one motor is asked
@@ -469,6 +481,7 @@ export const OWO_SENSATIONS: { id: string; label: string }[] = [
 
 // No viewer tap comes sooner than this after the last one on the same control.
 export const OWO_MIN_COOLDOWN_MS = 2000
+export const OWO_MAX_COOLDOWN_MS = 5 * 60_000
 
 // The OWO Skin on the share page: viewers pick muscles and play a sensation there. It's electrical,
 // so it's kept like a shocker: a low cap, a cooldown and signed-in viewers by default. The active
@@ -503,6 +516,7 @@ export const voiceFxEffect = (id: string | undefined): (typeof VOICE_FX_EFFECTS)
 
 // The longest a timed Voice effects control plays, and waits before it can be used again.
 export const VOICE_FX_MAX_SECONDS = 600
+export const VOICE_FX_MAX_COOLDOWN_SECONDS = 5 * 60
 
 // Puts an effect on the wearer's voice (the client's voice effects add-on). One effect plays at a
 // time: the newest thing holding one on wins.
@@ -530,6 +544,7 @@ export type ControlType =
   | StepEnumControl
   | ButtonControl
   | OpenShockControl
+  | OpenShockHoldControl
   | IntifaceToyControl
   | IntifacePatternControl
   | PresetControl
@@ -586,6 +601,13 @@ export interface OpenShockControlCommand extends BaseControlCommand {
   type: OpenShockType
   intensity?: number
   duration?: number
+}
+
+export interface OpenShockHoldControlCommand extends BaseControlCommand {
+  type: 'open-shock-hold'
+  value: boolean
+  holdId: number
+  level?: number
 }
 
 export interface IntifaceToyControlCommand extends BaseControlCommand {
@@ -653,6 +675,7 @@ export type ControlCommand =
   | StepEnumControlCommand
   | ButtonControlCommand
   | OpenShockControlCommand
+  | OpenShockHoldControlCommand
   | IntifaceToyControlCommand
   | IntifacePatternControlCommand
   | PresetControlCommand
@@ -669,6 +692,7 @@ export type CommandWithoutIds =
   | Omit<StepEnumControlCommand, 'groupId' | 'controlId'>
   | Omit<ButtonControlCommand, 'groupId' | 'controlId'>
   | Omit<OpenShockControlCommand, 'groupId' | 'controlId'>
+  | Omit<OpenShockHoldControlCommand, 'groupId' | 'controlId'>
   | Omit<IntifaceToyControlCommand, 'groupId' | 'controlId'>
   | Omit<IntifacePatternControlCommand, 'groupId' | 'controlId'>
   | Omit<PresetControlCommand, 'groupId' | 'controlId'>

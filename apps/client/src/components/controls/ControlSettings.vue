@@ -8,6 +8,7 @@ import EnumOptionsField from '@renderer/components/control-modal/EnumOptionsFiel
 import IntifaceFields from '@renderer/components/control-modal/IntifaceFields.vue'
 import IntifacePatternFields from '@renderer/components/control-modal/IntifacePatternFields.vue'
 import OpenShockFields from '@renderer/components/control-modal/OpenShockFields.vue'
+import OpenShockHoldFields from '@renderer/components/control-modal/OpenShockHoldFields.vue'
 import type { OwoOptions } from '@renderer/components/control-modal/OwoFields.vue'
 import OwoFields from '@renderer/components/control-modal/OwoFields.vue'
 import PresetField from '@renderer/components/control-modal/PresetField.vue'
@@ -238,7 +239,7 @@ const voiceFxOptions = computed<VoiceFxOptions>({
     v-model:inputs="booleanEnumInputs"
   />
 
-  <template v-if="isOpenShockType(type)">
+  <template v-if="isOpenShockType(type) || type === 'open-shock-hold'">
     <UAlert
       v-if="!openShockAvailable && !addonOff"
       color="warning"
@@ -247,7 +248,15 @@ const voiceFxOptions = computed<VoiceFxOptions>({
       title="OpenShock unavailable"
       description="No valid OpenShock API key is set. Add one in Settings; until then this control is unavailable to everyone."
     />
+    <OpenShockHoldFields
+      v-if="type === 'open-shock-hold'"
+      v-model:shockers="model.shockers"
+      v-model:max-intensity="model.maxIntensity"
+      v-model:max-hold-ms="model.maxHoldMs"
+      :shocker-list="shockerList"
+    />
     <OpenShockFields
+      v-else
       v-model:mode="model.mode"
       v-model:warn="model.warn"
       v-model:shockers="model.shockers"

@@ -49,6 +49,7 @@ VRChat doesn't say how many values an Int has or what they are. Don't guess: lea
 These need their add-on: get_status lists the add-ons. No tool lists shockers or toy motors, so copy `shockers` and `actuators` from a control the host already has (get_control), or ask the host to make the first one.
 
 - `open-shock-shocker`: rolls within the ranges. `open-shock-fixed`: always the same, with min and max equal. `open-shock-choice`: the viewer picks within the ranges. `mode` is `Shock`, `Vibrate` or `Sound` (a beep, which ignores `intensity`), `warn` beeps before it fires, `intensity` is 0 to 100, `duration` is 300 to 10000 ms, `cooldown` is in ms, and `animationDuration` is always 3000.
+- `open-shock-hold`: vibrates the shockers for as long as it's held. `maxIntensity` is 0 to 1, `maxHoldMs` is 1000 to 30000.
 - `intiface-toy`: a slider for toy motors.
 - `intiface-pattern`: plays a pattern on toy motors. `allowedPatterns` takes patterns from list_patterns.
 - `bhaptics`: a body to touch. `maxIntensity` is 0 to 1, `pulseMs` is how long a tap plays, `maxHoldMs` the longest hold. `effects`: `heartbeat`, `rain`, `sweep`.

@@ -109,7 +109,7 @@ const count = computed(() => controls.value.find((group) => group.id === props.g
       />
     </UFormField>
     <UFormField
-      v-if="!isOpenShockType(type)"
+      v-if="!isOpenShockType(type) && type !== 'open-shock-hold'"
       label="Icon"
     >
       <IconSelectMenu

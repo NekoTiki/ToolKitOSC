@@ -4,13 +4,14 @@ import { isOpenShockType } from '@toolkitosc/shared-ui'
 
 type Draft = ControlEditor['model']['value']
 
-const TRYABLE: ControlType['type'][] = ['boolean', 'button', 'slider', 'boolean-group', 'boolean-enum', 'preset', 'bhaptics', 'owo', 'voice-fx']
+const TRYABLE: ControlType['type'][] = ['boolean', 'button', 'slider', 'boolean-group', 'boolean-enum', 'preset', 'open-shock-hold', 'bhaptics', 'owo', 'voice-fx']
 
 export const canTry = (type?: ControlType['type']): boolean => !!type && (TRYABLE.includes(type) || isOpenShockType(type))
 
 export const tryNote = (type?: ControlType['type']): string => {
   if (type === 'voice-fx') return 'This is real: it plays on your voice.'
   if (type === 'bhaptics' || type === 'owo') return "This is real: you'll feel it."
+  if (type === 'open-shock-hold') return 'This is real: it vibrates your shocker while you hold it.'
   if (isOpenShockType(type)) return 'This is real: it runs your shocker with the settings below.'
 
   return 'This is real: it changes your avatar in VRChat, and it stays that way.'

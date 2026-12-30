@@ -15,6 +15,7 @@ import type {
   IntifacePatternControl,
   IntifaceToyControl,
   OpenShockControl,
+  OpenShockHoldControl,
   OwoControl,
   PresetControl,
   SliderControl,
@@ -39,6 +40,7 @@ type AnyDraft = Partial<
     Fields<SliderControl> &
     Fields<StepEnumControl> &
     Fields<OpenShockControl> &
+    Fields<OpenShockHoldControl> &
     Fields<IntifaceToyControl> &
     Fields<IntifacePatternControl> &
     Fields<PresetControl> &
@@ -79,6 +81,11 @@ const typeDefaults: Record<ControlType['type'], (m: AnyDraft) => void> = {
   // Fixed keeps each range's min and max equal: the host sends the minimum.
   'open-shock-fixed': (m) => shockerDefaults(m, { min: 25, max: 25 }, { min: 1000, max: 1000 }),
   'open-shock-choice': (m) => shockerDefaults(m, { min: 0, max: 50 }, { min: 300, max: 3000 }),
+  'open-shock-hold': (m) => {
+    m.shockers = []
+    m.maxIntensity = 0.3
+    m.maxHoldMs = 10_000
+  },
   'intiface-toy': (m) => (m.actuators = []),
   'intiface-pattern': (m) => {
     m.actuators = []
@@ -251,6 +258,9 @@ export function useControlEditor(source: ControlType | ControlType['type']): Con
         if (!m.shockers?.length) return 'Pick at least one shocker.'
         if (m.intensity && m.intensity.min > m.intensity.max) return 'Minimum intensity is higher than the maximum.'
         if (m.duration && m.duration.min > m.duration.max) return 'Minimum duration is longer than the maximum.'
+        break
+      case 'open-shock-hold':
+        if (!m.shockers?.length) return 'Pick at least one shocker.'
         break
       case 'intiface-toy':
         if (!m.actuators?.length) return 'Pick at least one toy.'

@@ -24,5 +24,6 @@ describe('shockerNotes', () => {
   it('names modes the shocker refuses', () => {
     expect(notes({ permissions: { ...all, shock: false } })).toEqual(["Leg doesn't allow shocks on OpenShock."])
     expect(notes({ permissions: { ...all, sound: false } }, { warn: true })).toEqual(["Leg doesn't allow beeps on OpenShock, so it fires without a warning."])
+    expect(notes({ permissions: { ...all, live: false } }, { mode: 'Vibrate', live: true })).toEqual(["Leg doesn't allow live control on OpenShock."])
   })
 })

@@ -232,6 +232,7 @@ pub fn describe(control: Option<&serde_json::Value>, kind: &str, name: &str, val
                 _ => ""
             }), detail)
         }
+        crate::openshock::HOLD_TYPE => (format!("held {name}"), String::new()),
         "owo" => (format!("played {} on {name}", value.and_then(serde_json::Value::as_str).unwrap_or("a sensation")), String::new()),
         "voice-fx" => {
             let on = value.and_then(serde_json::Value::as_bool).unwrap_or(false);
@@ -246,7 +247,7 @@ pub fn describe(control: Option<&serde_json::Value>, kind: &str, name: &str, val
 /// The kind of toast a control type makes.
 pub fn kind_of(control_type: &str) -> Kind {
     match control_type {
-        "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" | "owo" => Kind::Shock,
+        "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" | crate::openshock::HOLD_TYPE | "owo" => Kind::Shock,
         "intiface-toy" | "intiface-pattern" => Kind::Toy,
         _ => Kind::Control
     }

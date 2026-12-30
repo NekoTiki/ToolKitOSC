@@ -78,7 +78,7 @@ fn unavailable(control: &Value, live: &impl Live) -> (bool, Option<String>) {
         return (true, Some(format!("{addon} is off")));
     }
     match kind {
-        "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" => {
+        "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" | crate::openshock::HOLD_TYPE => {
             if !live.openshock_available() {
                 return (true, None);
             }

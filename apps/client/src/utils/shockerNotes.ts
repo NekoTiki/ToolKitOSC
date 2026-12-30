@@ -1,7 +1,7 @@
 import type { OpenShockHub, OpenShockShocker } from '@renderer/lib/tauri-bridge'
 import type { OpenShockControl } from '@toolkitosc/shared-ui'
 
-type Wanted = Pick<OpenShockControl, 'mode' | 'warn' | 'shockers'> & { intensity: number; duration: number }
+type Wanted = Pick<OpenShockControl, 'mode' | 'warn' | 'shockers'> & { intensity: number; duration: number; live?: boolean }
 
 const MODE: Record<OpenShockControl['mode'], { key: 'shock' | 'vibrate' | 'sound'; plural: string }> = {
   Shock: { key: 'shock', plural: 'shocks' },
@@ -15,6 +15,7 @@ const note = (wanted: Wanted, { name, isPaused, permissions, limits }: OpenShock
 
   if (isPaused) notes.push(`${name} is paused on OpenShock.`)
   if (!permissions[key]) return [...notes, `${name} doesn't allow ${plural} on OpenShock.`]
+  if (wanted.live && !permissions.live) return [...notes, `${name} doesn't allow live control on OpenShock.`]
   if (wanted.warn && wanted.mode !== 'Sound' && !permissions.sound) notes.push(`${name} doesn't allow beeps on OpenShock, so it fires without a warning.`)
 
   const over = [

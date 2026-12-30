@@ -238,6 +238,16 @@ pub fn sanitize_command(control: &Value, command: &Value) -> Option<Value> {
             }
             Some(sanitized)
         }
+        crate::openshock::HOLD_TYPE => {
+            let holding = value?.as_bool()?;
+            let hold_id = number(command.get("holdId"))?;
+            if !holding {
+                return Some(json!({ "type": kind, "value": false, "holdId": hold_id }));
+            }
+            let cap = number(control.get("maxIntensity")).map(|cap| clamp(cap, 0.0, 1.0))?;
+            let level = clamp(number(command.get("level"))?, 0.0, cap);
+            Some(json!({ "type": kind, "value": true, "holdId": hold_id, "level": level }))
+        }
         "preset" | "button" => Some(json!({ "type": kind })),
         "bhaptics" => {
             let action = value?.as_str()?;

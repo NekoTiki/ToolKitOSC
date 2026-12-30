@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import CheckChip from '@renderer/components/ui/CheckChip.vue'
 import type { OwoControl, OwoMuscle } from '@toolkitosc/shared-ui'
-import { OWO_MIN_COOLDOWN_MS, OWO_MUSCLES, OWO_SENSATIONS } from '@toolkitosc/shared-ui'
+import { OWO_MAX_COOLDOWN_MS, OWO_MIN_COOLDOWN_MS, OWO_MUSCLES, OWO_SENSATIONS } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 // The OWO control's options: which muscles viewers reach, which sensations they get, and how hard,
@@ -102,7 +102,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
         <USlider
           :model-value="cooldown / 1000"
           :min="OWO_MIN_COOLDOWN_MS / 1000"
-          :max="30"
+          :max="OWO_MAX_COOLDOWN_MS / 1000"
           :step="1"
           @update:model-value="fromSlider($event, (value) => (cooldown = value * 1000))"
         />

@@ -599,7 +599,7 @@ pub enum ControlRun {
 /// Which control types each way of running fits.
 fn run_fits(run: &ControlRun, control_type: &str) -> bool {
     match run {
-        ControlRun::Set { .. } => !matches!(control_type, "preset" | "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" | "button"),
+        ControlRun::Set { .. } => !matches!(control_type, "preset" | crate::openshock::HOLD_TYPE | "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" | "button"),
         ControlRun::Toggle => matches!(control_type, "boolean" | "boolean-group"),
         ControlRun::Pulse { .. } => control_type == "intiface-toy",
         ControlRun::Press => matches!(control_type, "preset" | "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" | "button"),

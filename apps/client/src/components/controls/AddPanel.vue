@@ -141,6 +141,13 @@ const choices = computed(() =>
         description: 'The same each time, random, or chosen by viewers',
         off: openShockAvailable.value ? undefined : 'Add an OpenShock API key in Settings'
       },
+      {
+        type: 'open-shock-hold',
+        title: 'Hold to vibrate',
+        icon: 'i-lucide-waves',
+        description: 'The shocker vibrates for as long as they hold it · Beta',
+        off: openShockAvailable.value ? undefined : 'Add an OpenShock API key in Settings'
+      },
       { type: 'intiface-toy', title: 'Toy', icon: 'mdi:vibrate', description: 'Vibration strength', off: intifaceAvailable.value ? undefined : "Intiface isn't connected" },
       { type: 'intiface-pattern', title: 'Toy pattern', icon: 'i-lucide-audio-waveform', description: 'Pick a vibration pattern', off: intifaceAvailable.value ? undefined : "Intiface isn't connected" },
       { type: 'voice-fx', title: 'Voice effect', icon: 'i-lucide-audio-lines', description: 'Viewers put an effect on your voice · Beta' },

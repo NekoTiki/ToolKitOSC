@@ -287,6 +287,24 @@
     "expected": { "type": "open-shock-fixed" }
   },
   {
+    "name": "open-shock-hold: the strength stops at the control's maximum",
+    "control": { "id": "c", "name": "C", "type": "open-shock-hold", "shockers": ["s"], "maxIntensity": 0.3, "maxHoldMs": 10000 },
+    "command": { "type": "open-shock-hold", "value": true, "holdId": 7, "level": 1, "shockers": ["other"] },
+    "expected": { "type": "open-shock-hold", "value": true, "holdId": 7, "level": 0.3 }
+  },
+  {
+    "name": "open-shock-hold: letting go needs no strength",
+    "control": { "id": "c", "name": "C", "type": "open-shock-hold", "shockers": ["s"], "maxIntensity": 0.3, "maxHoldMs": 10000 },
+    "command": { "type": "open-shock-hold", "value": false, "holdId": 7 },
+    "expected": { "type": "open-shock-hold", "value": false, "holdId": 7 }
+  },
+  {
+    "name": "open-shock-hold: a hold without a strength is dropped",
+    "control": { "id": "c", "name": "C", "type": "open-shock-hold", "shockers": ["s"], "maxIntensity": 0.3, "maxHoldMs": 10000 },
+    "command": { "type": "open-shock-hold", "value": true, "holdId": 7 },
+    "expected": null
+  },
+  {
     "name": "a preset carries no value",
     "control": { "id": "c", "name": "C", "type": "preset", "presetId": "p" },
     "command": { "type": "preset" },
