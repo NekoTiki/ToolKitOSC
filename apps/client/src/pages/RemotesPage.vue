@@ -9,7 +9,7 @@ import { useControlsView } from '@renderer/composables/useControlsView'
 import { useRemotes } from '@renderer/composables/useRemotes'
 import type { Remote } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
-import { REMOTE_STATUS } from '@renderer/utils/remoteStatus'
+import { REMOTE_STATUS, remoteAway } from '@renderer/utils/remoteStatus'
 import type { CommandWithoutIds, ControlType } from '@toolkitosc/shared-ui'
 import { Control, controlTileSpan } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
@@ -29,6 +29,8 @@ const selected = computed(() => (adding.value ? null : (remotes.value.find((remo
 const groups = computed(() => (selected.value?.status === 'online' ? (selected.value.controls ?? []) : []))
 const group = computed(() => groups.value.find((g) => g.id === route.params.group) ?? groups.value[0] ?? null)
 const status = computed(() => (selected.value ? REMOTE_STATUS[selected.value.status] : null))
+const away = computed(() => (selected.value ? remoteAway(selected.value) : null))
+const accountUrl = computed(() => `${selected.value?.server.replace(/^ws/, 'http').replace(/\/+$/, '')}/account`)
 const lastAction = computed(() => (selected.value ? lastActions.value[selected.value.id] : undefined))
 
 const send = (control: ControlType, command: CommandWithoutIds): void => {
@@ -87,9 +89,9 @@ const toneClass: Record<string, string> = { success: 'bg-success', warning: 'bg-
               <span class="flex items-center gap-1.5 text-xs text-muted">
                 <span
                   class="size-2 rounded-full"
-                  :class="toneClass[REMOTE_STATUS[remote.status].tone]"
+                  :class="toneClass[remoteAway(remote) ? 'warning' : REMOTE_STATUS[remote.status].tone]"
                 />
-                {{ remote.status === 'online' && !remote.hostOnline ? 'Their app is closed' : REMOTE_STATUS[remote.status].label }}
+                {{ remote.status === 'online' && !remote.hostOnline ? 'Their app is closed' : remoteAway(remote)?.label ?? REMOTE_STATUS[remote.status].label }}
               </span>
             </span>
           </RouterLink>
@@ -134,7 +136,7 @@ const toneClass: Record<string, string> = { success: 'bg-success', warning: 'bg-
       <PageHeader
         v-else
         :title="nameOf(selected)"
-        :meta="status?.label"
+        :meta="away?.label ?? status?.label"
       >
         <template #actions>
           <UButton
@@ -210,6 +212,16 @@ const toneClass: Record<string, string> = { success: 'bg-success', warning: 'bg-
         title="They stopped everything"
         description="Nothing you press reaches them until they resume."
       />
+      <UAlert
+        v-else-if="away"
+        class="mb-4"
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-map-pin-off"
+        :title="away.title"
+        :description="away.description"
+        :actions="away.verify ? [{ label: 'Open your account on their server', icon: 'i-lucide-external-link', color: 'neutral', variant: 'subtle', onClick: () => api.openUrl(accountUrl) }] : []"
+      />
       <p
         v-if="lastAction"
         class="mb-3 text-[13px] text-muted"
@@ -237,6 +249,7 @@ const toneClass: Record<string, string> = { success: 'bg-success', warning: 'bg-
               :limits="control.limits"
               :via-group="control.viaGroup"
               :offline="!selected.hostOnline"
+              :blocked="away?.tile"
               @command="send(control, $event)"
             />
           </div>

@@ -25,6 +25,7 @@ type Props = {
   lastUser?: LastUser
   control: ControlType
   offline?: boolean
+  blocked?: string
   // Blocking states (viewer side): the tile can't be used at all.
   locked?: boolean
   unavailable?: boolean
@@ -93,6 +94,7 @@ provide(
 // the old full black cover - the tile's name and state stay readable underneath.
 const blocker = computed<{ icon: string; label: string } | null>(() => {
   if (props.offline) return { icon: 'i-lucide-wifi-off', label: 'Host offline' }
+  if (props.blocked) return { icon: 'i-lucide-map-pin-off', label: props.blocked }
   if (props.locked) return { icon: 'i-lucide-lock', label: 'Locked' }
   if (props.unavailable) return { icon: 'i-lucide-shield-off', label: unavailableReason.value }
 
@@ -103,7 +105,7 @@ const blocker = computed<{ icon: string; label: string } | null>(() => {
 <template>
   <div
     class="relative isolate h-full w-full"
-    :class="{ grayscale: offline }"
+    :class="{ grayscale: offline || blocked }"
   >
     <control-boolean
       v-if="control.type === 'boolean'"

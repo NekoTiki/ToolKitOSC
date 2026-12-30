@@ -76,6 +76,7 @@ struct Live {
     authed: bool,
     host_online: bool,
     paused: bool,
+    access: Value,
     controls: Value,
     args: Map<String, Value>,
     theme: Value,
@@ -97,6 +98,7 @@ pub struct View {
     pub status: Status,
     pub host_online: bool,
     pub paused: bool,
+    pub access: Value,
     pub controls: Value,
     pub args: Map<String, Value>,
     pub theme: Value,
@@ -113,8 +115,24 @@ impl View {
         self.status == Status::Online && self.host_online
     }
 
+    pub fn away(&self) -> Option<&'static str> {
+        away(&self.access).filter(|_| self.connected())
+    }
+
     pub fn shown_status(&self) -> &'static str {
-        if self.status == Status::Online && !self.host_online { "Their app is closed" } else { self.status.label() }
+        if self.status == Status::Online && !self.host_online { "Their app is closed" } else { self.away().unwrap_or(self.status.label()) }
+    }
+}
+
+fn away(access: &Value) -> Option<&'static str> {
+    match access.get("access")?.as_str()? {
+        "ok" => None,
+        "sign-in" | "unverified" => Some("Verify your VRChat account"),
+        "elsewhere" => Some("Not in their instance"),
+        "host-away" => Some("They're not in a world"),
+        "host-unverified" => Some("They're not verified yet"),
+        "checking" => Some("Checking your instance"),
+        _ => Some("Not available right now")
     }
 }
 
@@ -138,6 +156,7 @@ fn view_of(record: &Record, live: Option<&Live>) -> View {
         status: live.status.unwrap_or(Status::Off),
         host_online: live.host_online,
         paused: live.paused,
+        access: live.access.clone(),
         controls: live.controls.clone(),
         args: live.args.clone(),
         theme: live.theme.clone(),
@@ -293,6 +312,7 @@ fn apply(live: &mut Live, value: &Value) -> Outcome {
         "theme-update" => live.theme = message,
         "host-status" => live.host_online = message.as_str() == Some("online"),
         "host-paused" => live.paused = message.as_bool().unwrap_or(false),
+        "viewer-access" => live.access = message,
         "remote-off" => outcome.after = After::Stop(Status::Refused),
         "access-declined" => outcome.after = After::Stop(Status::Declined),
         "auth-error" => outcome.after = After::Stop(Status::Rejected),
@@ -346,6 +366,9 @@ fn controls(app: &AppHandle, id: &str) -> Value {
 pub fn send_command(app: &AppHandle, id: &str, command: Value) -> Result<(), String> {
     if crate::automations::is_paused(app) {
         return Err("Stop everything is on".to_owned());
+    }
+    if let Some(why) = with(app, |remotes| remotes.live.get(id).and_then(|live| away(&live.access))) {
+        return Err(why.to_owned());
     }
     send_release(app, id, command)
 }
@@ -562,6 +585,19 @@ mod tests {
         assert_eq!(Value::Object(live.args.clone()), json!({ "/a": [1], "/b": [true] }));
         assert!(live.host_online && live.paused);
         assert!(apply(&mut live, &msg("viewer-action", json!({}))).forward);
+    }
+
+    #[test]
+    fn being_away_says_why_and_clears() {
+        let mut live = Live::default();
+        assert_eq!(away(&live.access), None);
+        for (access, blocked) in [("elsewhere", true), ("unverified", true), ("something-new", true), ("ok", false)] {
+            apply(&mut live, &msg("viewer-access", json!({ "access": access })));
+            assert_eq!(away(&live.access).is_some(), blocked, "{access}");
+        }
+        apply(&mut live, &msg("viewer-access", json!({ "access": "elsewhere" })));
+        apply(&mut live, &msg("viewer-access", Value::Null));
+        assert_eq!(away(&live.access), None);
     }
 
     #[test]

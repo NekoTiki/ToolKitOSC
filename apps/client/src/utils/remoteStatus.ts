@@ -1,4 +1,4 @@
-import type { RemoteStatus } from '@renderer/lib/tauri-bridge'
+import type { Remote, RemoteStatus } from '@renderer/lib/tauri-bridge'
 
 export interface RemoteStatusInfo {
   label: string
@@ -7,6 +7,45 @@ export interface RemoteStatusInfo {
   title: string
   description: string
   retry: boolean
+}
+
+export interface RemoteAway {
+  label: string
+  tile: string
+  title: string
+  description: string
+  verify?: boolean
+}
+
+export const remoteAway = (remote: Remote): RemoteAway | null => {
+  if (remote.status !== 'online' || !remote.hostOnline || !remote.access) return null
+
+  switch (remote.access.access) {
+    case 'ok':
+      return null
+    case 'sign-in':
+    case 'unverified':
+      return {
+        label: 'Verify your VRChat account',
+        tile: 'Not verified',
+        title: 'Verify your VRChat account',
+        description: 'They only share their controls with people in their VRChat instance. Link and verify your VRChat account so they know it’s you. You only do this once.',
+        verify: true
+      }
+    case 'elsewhere':
+      return {
+        label: 'Not in their instance',
+        tile: 'Other instance',
+        title: 'You’re not in the same instance',
+        description: `Join them in VRChat to use their controls. You’re verified as ${remote.access.vrchatName}, and this opens up by itself.`
+      }
+    case 'host-away':
+      return { label: 'They’re not in a world', tile: 'Not in a world', title: 'They’re not in a VRChat world', description: 'You can use their controls once you’re both in the same instance.' }
+    case 'host-unverified':
+      return { label: 'They’re not verified yet', tile: 'Not available yet', title: 'They need to verify their VRChat account', description: 'They only share their controls with people in their VRChat instance, but their own account isn’t verified yet.' }
+    default:
+      return { label: 'Checking your instance', tile: 'Checking', title: 'Checking your instance', description: 'They only share their controls with people in their VRChat instance.' }
+  }
 }
 
 export const REMOTE_STATUS: Record<RemoteStatus, RemoteStatusInfo> = {

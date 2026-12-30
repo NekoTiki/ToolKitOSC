@@ -161,6 +161,7 @@ pub fn people(app: &AppHandle, remotes: &[View]) -> Vec<RemotePerson> {
         .iter()
         .map(|remote| {
             let connected = remote.connected();
+            let blocked = remote.paused || remote.away().is_some();
             let (groups, controls) = pinned::all(remote.controls.as_array().filter(|_| connected).map_or(&[][..], Vec::as_slice));
             let room = Room { shapes: &shapes, args: &remote.args, devices: &remote.devices };
             RemotePerson {
@@ -168,8 +169,8 @@ pub fn people(app: &AppHandle, remotes: &[View]) -> Vec<RemotePerson> {
                 name: remote.shown_name().to_owned(),
                 status: if connected && remote.paused { "Stopped everything" } else { remote.shown_status() }.to_owned(),
                 connected,
-                paused: remote.paused,
-                controls: Pinned { groups, tiles: controls.iter().filter_map(|(group_id, control)| tile(&room, group_id, control, stopped || remote.paused)).collect(), ..Pinned::default() }
+                paused: blocked,
+                controls: Pinned { groups, tiles: controls.iter().filter_map(|(group_id, control)| tile(&room, group_id, control, stopped || blocked)).collect(), ..Pinned::default() }
             }
         })
         .collect();

@@ -78,7 +78,7 @@ useSeoMeta({
 // groups in a sidebar - or a row of chips on a phone - and the selected group's tiles filling the
 // page, in the host's theme. Sign-in, banned, offline and disconnected are full-page states
 // rather than modals.
-const { controlGroups, authRequired, banned, viewers, you, lastAction, paused, notice, refused, waiting, declined, topViewers, status, hostStatus, open, close, sendMessage } =
+const { controlGroups, authRequired, banned, viewers, you, lastAction, paused, notice, refused, waiting, declined, access, topViewers, status, hostStatus, open, close, sendMessage } =
   useWebsocketClient(shareId)
 const { removeTheme } = useClientTheme()
 
@@ -253,7 +253,24 @@ const submitUsername = (): void => {
 
 // Which full-page state replaces the tiles, if any. Offline with controls still shows them, dimmed
 // under a banner, so viewers see what will come back. Paused hides them: nothing would work.
-const pageState = computed<'refused' | 'declined' | 'waiting' | 'banned' | 'signin' | 'connecting' | 'disconnected' | 'paused' | 'offline-empty' | 'empty' | null>(() => {
+const away = computed<{ label: string; text?: string } | null>(() => {
+  const { access: state, vrchatName } = access.value ?? {}
+
+  switch (state) {
+    case 'elsewhere':
+      return { label: 'Other instance', text: `Join ${hostName.value} in VRChat to use these controls. You're verified as ${vrchatName}, and this page opens up by itself once you're in the same instance.` }
+    case 'host-away':
+      return { label: 'Not in a world', text: `${hostName.value} isn't in a VRChat world right now. You can use these controls once you're both in the same instance.` }
+    case 'host-unverified':
+      return { label: 'Not available yet', text: `${hostName.value} only shares these controls with people in their VRChat instance, and needs to verify their own VRChat account first.` }
+    case 'checking':
+      return { label: 'Checking your instance' }
+    default:
+      return null
+  }
+})
+
+const pageState = computed<'vrchat-signin' | 'vrchat-verify' | 'refused' | 'declined' | 'waiting' | 'banned' | 'signin' | 'connecting' | 'disconnected' | 'paused' | 'offline-empty' | 'empty' | null>(() => {
   if (refused.value) return 'refused'
   if (declined.value) return 'declined'
   if (waiting.value) return 'waiting'
@@ -263,6 +280,8 @@ const pageState = computed<'refused' | 'declined' | 'waiting' | 'banned' | 'sign
   if (wsOffline.value) return 'disconnected'
   if (paused.value) return 'paused'
   if (!controlGroups.value.length) return hostOffline.value ? 'offline-empty' : 'empty'
+  if (!hostOffline.value && access.value?.access === 'sign-in') return 'vrchat-signin'
+  if (!hostOffline.value && access.value?.access === 'unverified') return 'vrchat-verify'
 
   return null
 })
@@ -420,6 +439,18 @@ const pageState = computed<'refused' | 'declined' | 'waiting' | 'banned' | 'sign
         </div>
 
         <div
+          v-else-if="!pageState && away?.text"
+          role="status"
+          class="mx-4 mt-3 flex items-center gap-3 rounded-field border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm lg:mx-5.5"
+        >
+          <UIcon
+            name="i-lucide-map-pin-off"
+            class="size-5 shrink-0 text-warning"
+          />
+          <span>{{ away.text }}</span>
+        </div>
+
+        <div
           v-if="!pageState"
           class="flex min-w-0 shrink-0 items-center gap-3 px-4 pt-3.5 pb-3 max-lg:hidden lg:px-5.5"
         >
@@ -454,6 +485,7 @@ const pageState = computed<'refused' | 'declined' | 'waiting' | 'banned' | 'sign
                 :limits="control.limits"
                 :via-group="control.viaGroup"
                 :offline="hostOffline"
+                :blocked="away?.label"
                 :pattern-maker="patternMaker(control)"
                 :mine-pattern="minePatterns.has(control.id)"
                 :signed-out="!(loggedIn && user?.discord)"
@@ -542,6 +574,38 @@ const pageState = computed<'refused' | 'declined' | 'waiting' | 'banned' | 'sign
           </template>
         </ShareStateCard>
         <ShareStateCard
+          v-else-if="pageState === 'vrchat-signin'"
+          icon="i-lucide-map-pin"
+          title="Only for people in their instance"
+          :description="`${hostName} only shares these controls with people in their VRChat instance. Sign in with Discord first, then verify your VRChat account.`"
+        >
+          <UButton
+            size="xl"
+            block
+            icon="ic:baseline-discord"
+            target="_top"
+            href="/auth/discord"
+            class="bg-[#5865f2] text-white hover:bg-[#4752c4]"
+          >
+            Sign in with Discord
+          </UButton>
+        </ShareStateCard>
+        <ShareStateCard
+          v-else-if="pageState === 'vrchat-verify'"
+          icon="i-lucide-badge-check"
+          title="Verify your VRChat account"
+          :description="`${hostName} only shares these controls with people in their VRChat instance. Link and verify your VRChat account so they know it's you. You only do this once.`"
+        >
+          <UButton
+            size="xl"
+            block
+            icon="i-lucide-link"
+            :to="{ path: '/account', query: { from: shareId } }"
+          >
+            Link my VRChat account
+          </UButton>
+        </ShareStateCard>
+        <ShareStateCard
           v-else-if="pageState === 'waiting'"
           icon="i-lucide-hourglass"
           :title="`Waiting for ${hostName}`"
@@ -613,7 +677,7 @@ const pageState = computed<'refused' | 'declined' | 'waiting' | 'banned' | 'sign
         <!-- Its own page on a phone; a solid panel on the right on a desktop, with the tiles staying
         where they are behind it. -->
         <ShareRecorder
-          v-if="!pageState && recorderControl"
+          v-if="!pageState && !away && recorderControl"
           :control="recorderControl"
           :host-name="hostName"
           :mine="minePatterns.has(recorderControl.id)"
