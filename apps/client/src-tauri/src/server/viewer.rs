@@ -6,6 +6,9 @@ use std::net::IpAddr;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::same_instance::Access;
+use crate::instance::Identity;
+
 // The share page's guest names, copied from packages/shared-ui/src/utils/guestName.ts. Change both.
 const ADJECTIVES: [&str; 150] = [
     "Agile", "Amber", "Ancient", "Arctic", "Astral", "Autumn", "Bashful", "Blazing", "Bold", "Bouncy",
@@ -83,7 +86,9 @@ pub struct Viewer {
     /// The client check (see `passes_client_check`) wants a name.
     pub has_name: bool,
     /// Joined from someone's app, gated by Remote access instead of the share page's own access.
-    pub from_app: bool
+    pub from_app: bool,
+    pub vrchat: Option<Identity>,
+    pub vrchat_known: bool
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -103,7 +108,9 @@ pub struct Online {
     pub ip: String,
     pub display_name: String,
     pub avatar: String,
-    pub sources: Vec<Source>
+    pub sources: Vec<Source>,
+    pub vrchat: Option<Identity>,
+    pub access: Option<Access>
 }
 
 pub fn online(clients: &[Value]) -> Vec<Online> {
@@ -117,7 +124,7 @@ pub fn online(clients: &[Value]) -> Vec<Online> {
         sources.sort();
         sources.dedup();
         guest_id = viewer.guest_id.or(guest_id);
-        let person = Online { key: viewer.key, discord_id: viewer.discord_id, guest_id, peer_ids, ip: viewer.ip, display_name: viewer.display_name, avatar: viewer.avatar, sources };
+        let person = Online { key: viewer.key, discord_id: viewer.discord_id, guest_id, peer_ids, ip: viewer.ip, display_name: viewer.display_name, avatar: viewer.avatar, sources, vrchat: viewer.vrchat, access: None };
         match known {
             Some(at) => people[at] = person,
             None => people.push(person)
@@ -151,7 +158,9 @@ pub fn describe(client: &Value) -> Option<Viewer> {
         avatar,
         ip: stable_ip(client.get("ip").and_then(Value::as_str).unwrap_or("unknown")),
         display_name,
-        from_app: text(client, "/via") == Some("app")
+        from_app: text(client, "/via") == Some("app"),
+        vrchat: client.get("vrchat").and_then(|vrchat| Identity::deserialize(vrchat).ok()),
+        vrchat_known: client.get("vrchat").is_some()
     })
 }
 

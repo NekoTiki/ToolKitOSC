@@ -18,11 +18,16 @@ const FRIENDS_EVERY: Duration = Duration::from_secs(60);
 const JUST_LOADED_MS: u64 = 10_000;
 
 static SHOWN: Mutex<Option<Location>> = Mutex::new(None);
+static PLAYERS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 static IDENTITY: Mutex<Option<Identity>> = Mutex::new(None);
 static FRIENDS_STALE: AtomicBool = AtomicBool::new(false);
 
 pub fn current() -> Option<Location> {
     SHOWN.lock().unwrap().clone()
+}
+
+pub fn is_here(vrchat_id: &str) -> bool {
+    PLAYERS.lock().unwrap().as_ref().is_some_and(|players| players.contains(vrchat_id))
 }
 
 pub fn identity() -> Option<Identity> {
@@ -49,6 +54,25 @@ pub fn start(app: AppHandle) {
                 if changed {
                     let _ = app.emit("vrchat-identity", found);
                 }
+            }
+            let same_instance = crate::server::same_instance::required(&app);
+            let running = same_instance && {
+                let names = crate::overlay::process_names();
+                let running = names.iter().any(|name| is_vrchat(name));
+                if !running && !names.is_empty() {
+                    log.room = None;
+                }
+                running
+            };
+            let players = log.room.as_ref().filter(|_| running).map(|room| room.players.clone());
+            let moved = {
+                let mut known = PLAYERS.lock().unwrap();
+                let moved = *known != players;
+                *known = players;
+                moved
+            };
+            if moved {
+                crate::server::same_instance::sync(&app, false);
             }
             let loaded = log.room.as_ref().and_then(|room| room.avatar_loaded_at_ms);
             if loaded != avatar_loaded {
@@ -86,7 +110,7 @@ pub fn start(app: AppHandle) {
     });
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Identity {
     pub id: String,
     pub name: String
@@ -178,6 +202,10 @@ impl Log {
         }
         joined
     }
+}
+
+fn is_vrchat(process: &str) -> bool {
+    matches!(process, "vrchat.exe" | "vrchat")
 }
 
 fn newest_log() -> Option<PathBuf> {

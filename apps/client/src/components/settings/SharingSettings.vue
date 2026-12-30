@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SameInstanceStatus from '@renderer/components/settings/SameInstanceStatus.vue'
 import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import ChoiceCard from '@renderer/components/ui/ChoiceCard.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
@@ -6,6 +7,7 @@ import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useAuth } from '@renderer/composables/useAuth'
 import type { ClientType } from '@renderer/composables/useClientType'
 import { useClientType } from '@renderer/composables/useClientType'
+import { hostVrchat, useSameInstance } from '@renderer/composables/useSameInstance'
 import { useShareLink } from '@renderer/composables/useShareLink'
 import { useShareSettings } from '@renderer/composables/useShareSettings'
 import { serverHttpUrl } from '@renderer/composables/useWebsocketSettings'
@@ -16,6 +18,7 @@ import { ref, watch } from 'vue'
 const { loggedIn } = useAuth()
 const { clientType, setClient } = useClientType()
 const { showViewers, setShowViewers, showTopViewers, setShowTopViewers } = useShareSettings()
+const { sameInstance, setSameInstance } = useSameInstance()
 const toast = useToast()
 
 const { links, shareUrl, reset, setName, setOfflineMessage } = useShareLink()
@@ -205,6 +208,17 @@ const OPTIONS: { value: ClientType; label: string; description: string; icon: st
             @click="setClient(option.value)"
           />
         </div>
+        <USwitch
+          :model-value="sameInstance"
+          :disabled="!sameInstance && !hostVrchat"
+          label="Only people in my VRChat instance"
+          description="On top of the choice above, and for people using their own app too. They sign in with Discord and verify their VRChat account. VRChat must run on this PC."
+          @update:model-value="setSameInstance(!!$event)"
+        />
+        <SameInstanceStatus
+          v-if="sameInstance || !hostVrchat"
+          :on="sameInstance"
+        />
       </FormSection>
 
       <FormSection>

@@ -2,7 +2,7 @@
 // the HTTP API - src-tauri/src/server/.
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { CommandValue } from '@toolkitosc/shared-ui'
+import type { CommandValue, ViewerAccess, VrchatIdentity } from '@toolkitosc/shared-ui'
 
 // The share server link - mirrors `Status` in src-tauri/src/server/mod.rs. 'rejected': the server
 // refused the token (auth-error). 'mismatch': it speaks another protocol version. Neither retries.
@@ -39,6 +39,7 @@ export interface ServerPolicy {
   clientType: string
   showViewers: boolean
   remoteAccess: string
+  sameInstance: boolean
 }
 
 export interface CommandExecuted {
@@ -61,6 +62,8 @@ export interface OnlineViewer {
   displayName: string
   avatar: string
   sources: ViewerSource[]
+  vrchat: VrchatIdentity | null
+  access: ViewerAccess | null
 }
 
 export type RequestAnswer = 'always' | 'once' | 'no'
