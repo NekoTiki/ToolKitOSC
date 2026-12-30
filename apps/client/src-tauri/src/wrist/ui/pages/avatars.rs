@@ -1,22 +1,19 @@
 use std::collections::HashSet;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use egui::{Align2, Pos2, Ui, Vec2};
 
+use super::controls::FIRE_HOLD;
 use super::Page;
 use crate::wrist::protocol::{AvatarFolder, AvatarRow, Avatars as Wardrobe, State, ToApp};
 use crate::wrist::ui::theme::{icon, ROW_HEIGHT, SMALL, TEXT, TILE_ROUND};
 use crate::wrist::ui::widgets::{self, Scroll};
 use crate::wrist::ui::Cx;
 
-const CONFIRM_FOR: Duration = Duration::from_secs(5);
-pub const DOUBLE_PRESS: Duration = Duration::from_millis(400);
-
 #[derive(Default)]
 pub struct Avatars {
     top: Scroll,
-    open: Vec<(String, Scroll)>,
-    armed: Option<(String, Instant)>
+    open: Vec<(String, Scroll)>
 }
 
 enum Row<'a> {
@@ -91,52 +88,47 @@ fn folder_row(ui: &mut Ui, cx: &mut Cx, wardrobe: &Wardrobe, folder: &AvatarFold
     cx.clicked(rect)
 }
 
-impl Avatars {
-    fn avatar_row(&mut self, ui: &mut Ui, cx: &mut Cx, wardrobe: &Wardrobe, avatar: &AvatarRow) {
-        let theme = cx.theme;
-        let rect = widgets::take(ui, ui.available_width(), ROW_HEIGHT);
-        let is = |id: &Option<String>| id.as_deref() == Some(avatar.id.as_str());
-        let (changing, worn) = (is(&wardrobe.changing), is(&wardrobe.worn));
-        let armed = self.armed.as_ref().is_some_and(|(id, _)| *id == avatar.id);
-        let failed = wardrobe.failed.as_ref().filter(|failed| failed.id == avatar.id);
-        if armed || changing {
-            widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
-        } else {
-            widgets::well(ui, theme, rect);
-        }
-        let (status, color) = match failed {
-            _ if changing => ("Changing…".to_owned(), theme.hot),
-            _ if armed => ("Press again to change".to_owned(), theme.fg),
-            _ if worn => ("Wearing now".to_owned(), theme.ok),
-            Some(failed) => (failed.why.clone(), theme.stop),
-            None => (history(avatar), theme.muted)
-        };
-        let left = rect.left_center() + Vec2::new(16.0, 0.0);
-        let width = rect.width() - 32.0;
-        let name = if avatar.name.is_empty() { "Unnamed avatar" } else { &avatar.name };
-        let title = widgets::bold(ui, left + Vec2::new(0.0, 1.0), Align2::LEFT_BOTTOM, name, TEXT, theme.fg, width);
-        let room = width - title.width() - 10.0;
-        if let Some(description) = avatar.description.as_deref().filter(|_| room > 40.0) {
-            widgets::text(ui, Pos2::new(title.right() + 10.0, title.bottom() - 1.0), Align2::LEFT_BOTTOM, description, SMALL, theme.muted, room);
-        }
-        widgets::text(ui, left + Vec2::new(0.0, 3.0), Align2::LEFT_TOP, &status, SMALL, color, width);
-        cx.mark(name, rect);
-        if wardrobe.changing.is_none() && !worn && cx.clicked(rect) {
-            self.press(cx, avatar);
-        }
+fn avatar_row(ui: &mut Ui, cx: &mut Cx, wardrobe: &Wardrobe, avatar: &AvatarRow) {
+    let theme = cx.theme;
+    let rect = widgets::take(ui, ui.available_width(), ROW_HEIGHT);
+    let is = |id: &Option<String>| id.as_deref() == Some(avatar.id.as_str());
+    let (changing, worn) = (is(&wardrobe.changing), is(&wardrobe.worn));
+    let usable = wardrobe.changing.is_none() && !worn;
+    let held = usable && !cx.scrolling() && cx.held(ui, rect, true).is_some();
+    let (progress, done) = cx.hold(&format!("wear/{}", avatar.id), held, FIRE_HOLD);
+    let failed = wardrobe.failed.as_ref().filter(|failed| failed.id == avatar.id);
+    if changing {
+        widgets::lit(ui, theme, rect, TILE_ROUND, theme.primary);
+    } else {
+        widgets::well(ui, theme, rect);
     }
-
-    fn press(&mut self, cx: &mut Cx, avatar: &AvatarRow) {
-        match &self.armed {
-            Some((id, at)) if *id == avatar.id => {
-                if at.elapsed() >= DOUBLE_PRESS {
-                    self.armed = None;
-                    cx.actions.push(ToApp::Wear { avatar_id: avatar.id.clone() });
-                }
-            }
-            _ => self.armed = Some((avatar.id.clone(), Instant::now()))
-        }
-        cx.again = true;
+    if progress > 0.0 {
+        let filled = rect.with_max_x(rect.left() + rect.width() * progress);
+        ui.painter().with_clip_rect(filled.intersect(ui.clip_rect())).rect_filled(rect, TILE_ROUND, theme.primary.gamma_multiply(0.55));
+    }
+    let (status, color) = match failed {
+        _ if changing => ("Changing…".to_owned(), theme.hot),
+        _ if progress > 0.0 => ("Keep holding to change".to_owned(), theme.fg),
+        _ if worn => ("Wearing now".to_owned(), theme.ok),
+        Some(failed) => (failed.why.clone(), theme.stop),
+        None => (history(avatar), theme.muted)
+    };
+    let left = rect.left_center() + Vec2::new(16.0, 0.0);
+    let width = rect.width() - 32.0;
+    let name = if avatar.name.is_empty() { "Unnamed avatar" } else { &avatar.name };
+    let title = widgets::bold(ui, left + Vec2::new(0.0, 1.0), Align2::LEFT_BOTTOM, name, TEXT, theme.fg, width);
+    let room = width - title.width() - 10.0;
+    if let Some(description) = avatar.description.as_deref().filter(|_| room > 40.0) {
+        widgets::text(ui, Pos2::new(title.right() + 10.0, title.bottom() - 1.0), Align2::LEFT_BOTTOM, description, SMALL, theme.muted, room);
+    }
+    widgets::text(ui, left + Vec2::new(0.0, 3.0), Align2::LEFT_TOP, &status, SMALL, color, width);
+    cx.mark(name, rect);
+    if usable {
+        cx.pressable(rect);
+    }
+    if done {
+        cx.forget_press();
+        cx.actions.push(ToApp::Wear { avatar_id: avatar.id.clone() });
     }
 }
 
@@ -160,9 +152,6 @@ impl Page for Avatars {
     fn show(&mut self, ui: &mut Ui, state: &State, cx: &mut Cx) {
         let Some(wardrobe) = &state.avatars else { return };
         let folders = &wardrobe.folders;
-        if self.armed.as_ref().is_some_and(|(_, at)| at.elapsed() >= CONFIRM_FOR) {
-            self.armed = None;
-        }
         while self.open.last().is_some_and(|(id, _)| !folders.iter().any(|folder| folder.id == *id)) {
             self.open.pop();
         }
@@ -173,7 +162,7 @@ impl Page for Avatars {
             None => widgets::header(ui, cx, "Avatars", &if folders.is_empty() { String::new() } else { count(folders.len(), "folder") }, |_, _| {}),
             Some(folder) => {
                 let avatars = within(wardrobe, &folder.id);
-                back = widgets::back_header(ui, cx, &folder.name, &format!("{} · press one twice to change", count(avatars.len(), "avatar")));
+                back = widgets::back_header(ui, cx, &folder.name, &format!("{} · hold one to change", count(avatars.len(), "avatar")));
                 rows.extend(avatars.into_iter().map(Row::Avatar));
             }
         }
@@ -186,7 +175,7 @@ impl Page for Avatars {
                     opened = Some(folder.id.clone());
                 }
             }
-            Row::Avatar(avatar) => self.avatar_row(ui, cx, wardrobe, avatar)
+            Row::Avatar(avatar) => avatar_row(ui, cx, wardrobe, avatar)
         });
         *self.open.last_mut().map_or(&mut self.top, |(_, scroll)| scroll) = scroll;
         if back {
@@ -196,7 +185,6 @@ impl Page for Avatars {
         } else {
             return;
         }
-        self.armed = None;
         cx.again = true;
     }
 }
