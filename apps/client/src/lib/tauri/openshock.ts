@@ -112,7 +112,5 @@ export const openshockApi = {
   onOpenShockState: (callback: (state: OpenShockState) => void): void => {
     void listen<OpenShockState>('openshock-state', (event) => callback(event.payload))
   },
-  onOpenShockError: (callback: (message: string) => void): void => {
-    void listen<string>('openshock-error', (event) => callback(event.payload))
-  }
+  onOpenShockError: (callback: (message: string) => void): Promise<() => void> => listen<string>('openshock-error', (event) => callback(event.payload))
 }

@@ -20,8 +20,7 @@ import type { ControlTypes, RoomStatsMessage, ServerNotice, WaitingViewer } from
 import { PROTOCOL_VERSION, useBhapticsControl, useIntifaceControl, useIntifacePatternControl, useOpenShockControl, useOwoControl, useVoiceFxControl } from '@toolkitosc/shared-ui'
 import type { WebSocketStatus } from '@vueuse/core'
 import type { ComputedRef } from 'vue'
-import { watch } from 'vue'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 
 // Signed-in viewers waiting on the share page for you to let them in ("Only people you let in").
 export const waitingViewers = ref<WaitingViewer[]>([])
@@ -129,7 +128,7 @@ export function useWebsocketHost(): {
   // A viewer's command Rust checked and ran (src-tauri/src/server/commands.rs), or accepted
   // without a control to run: log it, note who used the control last, and post it to VRChat's
   // chatbox if the host turned that on. Rust already replied to the viewer and started automations.
-  api.onCommandExecuted((executed) => {
+  const commandListener = api.onCommandExecuted((executed) => {
     const online = onlineViewers.value.find((viewer) => viewer.peerIds.includes(executed.peerId))
     // An AI assistant's command (src-tauri/src/mcp) is logged and announced under its name.
     const assistant = assistantName(executed.peerId)
@@ -169,6 +168,8 @@ export function useWebsocketHost(): {
     // Names follow the share page's own setting. An assistant is always named.
     announceAction({ ...accepted, viewerKey: viewer.key, viewerName: showViewers.value || assistant !== null ? viewer.displayName : null, control })
   })
+
+  onScopeDispose(() => void commandListener.then((unlisten) => unlisten()))
 
   // The share settings Rust checks viewer commands against: who may use controls at all, and
   // whether viewers see each other's names. Controls, groups and bans are Rust's own.
