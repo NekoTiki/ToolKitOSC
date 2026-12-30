@@ -7,3 +7,9 @@
    (which is how @toolkitosc/shared-ui gets pulled in, via the workspace symlink) — without
    this, none of the shared control components' utility classes make it into the generated CSS. */
 @source "../../../../../packages/shared-ui/src/**/*.{vue,ts}";
+
+devframes-onboard {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+}
