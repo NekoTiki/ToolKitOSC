@@ -12,6 +12,8 @@ let dir: string
 let api: typeof import('../server/utils/vrchatApi')
 const fetchMock = vi.fn<(url: string, init: { headers: Record<string, string> }) => Promise<Response>>()
 
+const sendAlert = vi.fn()
+
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'vrchat-'))
   fetchMock.mockReset()
@@ -20,7 +22,7 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', fetchMock)
   vi.stubGlobal('totp', totp)
   vi.stubGlobal('nameFromProfilePage', nameFromProfilePage)
-  vi.stubGlobal('sendAlert', vi.fn())
+  vi.stubGlobal('sendAlert', sendAlert.mockReset())
   vi.stubGlobal('createError', (input: { statusCode: number; statusMessage: string }) => Object.assign(new Error(input.statusMessage), input))
   vi.stubGlobal('useRuntimeConfig', () => ({
     sqlitePath: join(dir, 'app.db'),
@@ -53,9 +55,15 @@ describe('readVrchatProfile', () => {
 
     vi.resetModules()
     api = await import('../server/utils/vrchatApi')
-    fetchMock.mockResolvedValueOnce(answer(200, { displayName: 'Neko' }))
+    fetchMock.mockResolvedValueOnce(answer(200, { displayName: 'Neko', bio: null }))
     expect(await api.readVrchatProfile('usr_1')).toEqual({ displayName: 'Neko', bio: '' })
     expect(fetchMock).toHaveBeenCalledTimes(5)
+  })
+
+  it('says so when VRChat leaves the bio out', async () => {
+    fetchMock.mockResolvedValueOnce(answer(200, { displayName: 'Neko' }))
+    await expect(api.readVrchatProfile('usr_1')).rejects.toMatchObject({ statusCode: 503 })
+    expect(sendAlert).toHaveBeenCalledOnce()
   })
 
   it('stops asking after a refused sign-in', async () => {
