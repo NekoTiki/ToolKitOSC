@@ -13,7 +13,7 @@ import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useAvatarDetails } from '@renderer/composables/useAvatarDetails'
 import { useControls } from '@renderer/composables/useControls'
 import type { GroupOverrides, LockedControlGroup } from '@renderer/composables/useLockedControls'
-import { groupOverrideCounts, profileCounts, profileSummary, SAME_INSTANCE_PROFILE, useLockedControls } from '@renderer/composables/useLockedControls'
+import { groupOverrideCounts, profileCounts, SAME_INSTANCE_PROFILE, useLockedControls } from '@renderer/composables/useLockedControls'
 import { useSameInstance } from '@renderer/composables/useSameInstance'
 import { useViewerGroups } from '@renderer/composables/useViewerGroups'
 import { isLimitable } from '@renderer/utils/limitFields'
@@ -183,7 +183,17 @@ const draftCounts = computed(() => profileCounts(draft.value ?? { lockedControls
 
 const draftGroupCounts = computed(() => groupOverrideCounts(draft.value ?? {}, controlIds.value))
 
-const summary = (item: LockedControlGroup): string => profileSummary({ ...item, sameInstance: false }, controlIds.value, viewerGroups.value)
+const cardCounts = (item: LockedControlGroup): { icon: string; count: number; text: string }[] => {
+  const { locked, limited } = profileCounts(item, controlIds.value)
+  const counts = groupOverrideCounts(item, controlIds.value)
+  const changed = viewerGroups.value.filter((group) => counts[group.id])
+
+  return [
+    { icon: 'i-lucide-lock', count: locked, text: `${locked} locked` },
+    { icon: 'i-lucide-sliders-horizontal', count: limited, text: `${limited} limited` },
+    { icon: 'i-lucide-users', count: _.sumBy(changed, (group) => counts[group.id]!), text: `Different for ${changed.map((group) => `${group.name} +${counts[group.id]}`).join(', ')}` }
+  ].filter(({ count }) => count)
+}
 
 // Other profiles of this avatar with rules for the group being edited, to copy them from.
 const copySources = computed(() =>
@@ -621,7 +631,7 @@ onBeforeRouteLeave(async (to) => {
                     />
                   </UDropdownMenu>
                 </span>
-                <span class="col-start-2 flex min-w-0 items-center gap-1">
+                <span class="col-start-2 flex h-5 min-w-0 flex-wrap items-center gap-1 overflow-hidden">
                   <UTooltip
                     v-if="item.sameInstance && item.id !== SAME_INSTANCE_PROFILE"
                     text="Same instance: only people in your VRChat instance"
@@ -664,7 +674,27 @@ onBeforeRouteLeave(async (to) => {
                       />
                     </span>
                   </UTooltip>
-                  <small class="truncate text-xs text-muted">{{ summary(item) }}</small>
+                  <small
+                    v-if="item.id === SAME_INSTANCE_PROFILE || !cardCounts(item).length"
+                    class="truncate text-xs text-muted"
+                  >{{ item.id === SAME_INSTANCE_PROFILE ? 'Built in' : 'No limits' }}</small>
+                  <UTooltip
+                    v-for="part in cardCounts(item)"
+                    :key="part.icon"
+                    :text="part.text"
+                  >
+                    <span
+                      role="img"
+                      class="flex h-5 shrink-0 items-center gap-1 px-0.5 text-xs text-muted tabular-nums"
+                      :aria-label="part.text"
+                    >
+                      <UIcon
+                        :name="part.icon"
+                        class="size-3.5"
+                      />
+                      {{ part.count }}
+                    </span>
+                  </UTooltip>
                 </span>
               </RouterLink>
             </VueDraggable>
