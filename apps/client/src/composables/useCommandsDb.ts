@@ -29,7 +29,7 @@ export const purgeOldCommands = async (): Promise<void> => {
 // every single one would flood a client's history, so writes for these types are debounced per
 // client+control - trailing only, so the log ends up with the settled value rather than noise,
 // with a maxWait so a long, continuous drag still leaves a few entries instead of going silent.
-const DEBOUNCED_LOG_TYPES = new Set(['slider'])
+const DEBOUNCED_LOG_TYPES = new Set(['slider', 'intiface-toy'])
 const LOG_DEBOUNCE_WAIT = 500
 const LOG_DEBOUNCE_MAX_WAIT = 2000
 
