@@ -54,6 +54,7 @@ const AVATAR_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const AVATAR_LOAD_PULL_DELAY: Duration = Duration::from_secs(1);
 const AVATAR_LOAD_PULL_RETRY_DELAY: Duration = Duration::from_secs(2);
 const AVATAR_LOAD_PULL_RETRIES: usize = 3;
+const WORLD_JOIN_TRIES: usize = 30;
 
 /// Runs until aborted (see `AppState::avatar_poll_task`). Deliberately has no special-cased retry
 /// logic for VRChat's avatar still loading, a transient GET failure, etc. - the next tick a few
@@ -232,6 +233,30 @@ async fn fetch_parameter_values(app: &AppHandle) -> Result<Vec<rosc::OscMessage>
 
 fn is_current_avatar(app: &AppHandle, avatar_id: &str) -> bool {
     app.state::<AppState>().avatar_details.lock().unwrap().as_ref().is_some_and(|d| d.id == avatar_id)
+}
+
+async fn avatar_in_vrchat(app: &AppHandle) -> Option<String> {
+    let state = app.state::<AppState>();
+    let vrchat_osc = state.oscquery.lock().unwrap().clone()?;
+    let addr = (*state.oscquery_http_target.lock().unwrap())?;
+    let node = vrchat_osc.get_parameter_from_addr("/avatar/change", addr).await.ok()?;
+    match node.value?.into_iter().next()? {
+        OscValue::String(avatar_id) => Some(avatar_id),
+        _ => None
+    }
+}
+
+pub async fn wait_for_avatar(app: &AppHandle) -> Option<String> {
+    for _ in 0..WORLD_JOIN_TRIES {
+        tokio::time::sleep(AVATAR_LOAD_PULL_DELAY).await;
+        let ready = avatar_in_vrchat(app)
+            .await
+            .filter(|avatar_id| is_current_avatar(app, avatar_id) && app.state::<AppState>().avatar_values_loaded.load(Ordering::Relaxed));
+        if ready.is_some() {
+            return ready;
+        }
+    }
+    None
 }
 
 /// Run (spawned) on every avatar change: reads every parameter's current value from VRChat, so the

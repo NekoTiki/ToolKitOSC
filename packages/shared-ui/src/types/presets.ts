@@ -29,4 +29,5 @@ export interface Preset {
 export interface PresetStore {
   excludedAddresses: string[]
   presets: Preset[]
+  worldPresetId?: string
 }

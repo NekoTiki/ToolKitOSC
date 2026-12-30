@@ -33,7 +33,7 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const { avatarDetails } = useAvatarDetails()
-const { presets, originalState, getPreset, addPreset, updatePreset, deletePreset, setPresets, applyPreset, captureParameters, coverage, includedParameters } = usePresets()
+const { presets, worldPresetId, originalState, getPreset, addPreset, updatePreset, deletePreset, setPresets, setWorldPreset, applyPreset, captureParameters, coverage, includedParameters } = usePresets()
 const { openModal: confirm } = useAreYouSureModal()
 
 const isNew = route.name === 'preset-new'
@@ -314,7 +314,24 @@ const presetMenu = (item: Preset): DropdownMenuItem[][] => item.id === ORIGINAL_
       icon: 'i-lucide-pen',
       onSelect: () => (item.id === presetId.value ? void focusName() : void router.push({ path: `/presets/${item.id}`, query: { rename: '1' } }))
     },
-    { label: 'Duplicate', icon: 'i-lucide-copy', onSelect: () => duplicate(item) }
+    { label: 'Duplicate', icon: 'i-lucide-copy', onSelect: () => duplicate(item) },
+    worldPresetId.value === item.id
+      ? {
+          label: 'Stop applying on world change',
+          icon: 'i-lucide-globe-off',
+          onSelect: () => {
+            setWorldPreset(undefined)
+            toast.add({ title: 'No preset is applied on world change now', icon: 'i-lucide-globe-off' })
+          }
+        }
+      : {
+          label: 'Apply on world change',
+          icon: 'i-lucide-globe',
+          onSelect: () => {
+            setWorldPreset(item.id)
+            toast.add({ title: `"${item.name}" is now applied when you change world`, icon: 'i-lucide-globe' })
+          }
+        }
   ],
   [
     { label: 'Move up', icon: 'i-lucide-arrow-up', disabled: presets.value[0]?.id === item.id, onSelect: () => move(item.id, -1) },
@@ -413,33 +430,48 @@ onBeforeRouteLeave(async (to) => {
                   />
                 </span>
                 <b class="truncate text-[14.5px] font-semibold text-highlighted">{{ item.name }}</b>
-                <!-- .prevent: the menu button sits inside the link, and must not follow it. -->
-                <span
-                  v-if="reordering && item.id !== ORIGINAL_STATE_ID"
-                  class="preset-handle row-span-2 grid size-9 cursor-grab place-items-center rounded-xl bg-(--aurora-well) text-muted active:cursor-grabbing"
-                  title="Drag to reorder"
-                  @click.prevent.stop
-                >
-                  <UIcon
-                    name="i-lucide-grip-vertical"
-                    class="size-4"
-                  />
-                </span>
-                <UDropdownMenu
-                  v-else-if="item.id === presetId"
-                  :items="presetMenu(item)"
-                  :content="{ align: 'start', side: 'right' }"
-                >
-                  <UButton
-                    icon="i-lucide-ellipsis"
-                    color="neutral"
-                    variant="ghost"
-                    size="md"
-                    class="row-span-2"
-                    :aria-label="`${item.name} actions`"
+                <span class="row-span-2 flex items-center gap-1">
+                  <UTooltip
+                    v-if="item.id === worldPresetId"
+                    text="Applied each time you change world"
+                  >
+                    <span
+                      class="grid size-6 place-items-center rounded-full bg-primary/15 text-primary"
+                      aria-label="Applied on world change"
+                    >
+                      <UIcon
+                        name="i-lucide-globe"
+                        class="size-3.5"
+                      />
+                    </span>
+                  </UTooltip>
+                  <!-- .prevent: the menu button sits inside the link, and must not follow it. -->
+                  <span
+                    v-if="reordering && item.id !== ORIGINAL_STATE_ID"
+                    class="preset-handle grid size-9 cursor-grab place-items-center rounded-xl bg-(--aurora-well) text-muted active:cursor-grabbing"
+                    title="Drag to reorder"
                     @click.prevent.stop
-                  />
-                </UDropdownMenu>
+                  >
+                    <UIcon
+                      name="i-lucide-grip-vertical"
+                      class="size-4"
+                    />
+                  </span>
+                  <UDropdownMenu
+                    v-else-if="item.id === presetId"
+                    :items="presetMenu(item)"
+                    :content="{ align: 'start', side: 'right' }"
+                  >
+                    <UButton
+                      icon="i-lucide-ellipsis"
+                      color="neutral"
+                      variant="ghost"
+                      size="md"
+                      :aria-label="`${item.name} actions`"
+                      @click.prevent.stop
+                    />
+                  </UDropdownMenu>
+                </span>
                 <small class="col-start-2 truncate text-xs text-muted">{{ item.parameters.length }} parameters · {{ item.sharedWith?.length ? `Shared with ${item.sharedWith.length - 1} more · ` : '' }}{{ item.id === ORIGINAL_STATE_ID ? 'This session' : timeAgo(item.updatedAt) }}</small>
               </RouterLink>
             </VueDraggable>
