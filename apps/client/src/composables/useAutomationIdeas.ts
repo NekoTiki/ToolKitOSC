@@ -2,7 +2,7 @@ import { useAddons } from '@renderer/composables/useAddons'
 import { useAvatarDetails } from '@renderer/composables/useAvatarDetails'
 import { useBoards } from '@renderer/composables/useBoards'
 import { useControls } from '@renderer/composables/useControls'
-import { useLockedControls } from '@renderer/composables/useLockedControls'
+import { SAME_INSTANCE_PROFILE, useLockedControls } from '@renderer/composables/useLockedControls'
 import type { Automation } from '@renderer/lib/tauri-bridge'
 import type { AutomationIdea, IdeaContext } from '@renderer/utils/automationIdeas'
 import { AUTOMATION_IDEAS } from '@renderer/utils/automationIdeas'
@@ -25,7 +25,7 @@ export function useAutomationIdeas(): { ideas: ComputedRef<(AutomationIdea & { a
       controls: controls.value.flatMap((group) =>
         group.controls.filter((c) => !offAddonForControlType(c.type)).map((c) => ({ groupId: group.id, id: c.id, type: c.type }))
       ),
-      profiles: lockedControlGroups.value,
+      profiles: lockedControlGroups.value.filter((profile) => profile.id !== SAME_INSTANCE_PROFILE),
       boards: boards.value
     }
     return AUTOMATION_IDEAS.filter((idea) => idea.kinds.every((kind) => !offAddonForAutomationKind(kind))).flatMap((idea) => {

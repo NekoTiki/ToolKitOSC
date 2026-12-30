@@ -3,6 +3,7 @@ import AddonsStatusChip from '@renderer/components/AddonsStatusChip.vue'
 import type { StatusTone } from '@renderer/components/layout/StatusChip.vue'
 import { notify } from '@renderer/composables/useNotifications'
 import { useOscConnection } from '@renderer/composables/useOscConnection'
+import { announceSameInstanceProblem } from '@renderer/composables/useSameInstanceProblem'
 import { uniqueClientCount, unsupportedControlTypes, useWebsocketHost } from '@renderer/composables/useWebsocketHost'
 import { api } from '@renderer/lib/tauri-bridge'
 import { computed, onBeforeUnmount, onMounted } from 'vue'
@@ -12,6 +13,8 @@ import { useRouter } from 'vue-router'
 // its details live (no popovers - one tap, VR-friendly), as in the redesign. The exception is
 // Add-ons, which groups every add-on that's on into one chip with a popover (opened by a tap).
 const { status, open, close } = useWebsocketHost()
+
+announceSameInstanceProblem()
 const { connected: oscConnected } = useOscConnection()
 const router = useRouter()
 

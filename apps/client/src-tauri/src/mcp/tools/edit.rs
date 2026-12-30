@@ -502,7 +502,8 @@ impl Session {
             locked_controls: request.locked_controls.into_iter().filter_map(|(control, locked)| Some((control, locked.as_bool()?))).collect(),
             limits: request.limits.into_iter().collect(),
             group_overrides,
-            created_by: Some(self.created_by())
+            created_by: Some(self.created_by()),
+            same_instance: false
         };
         crate::setup::edit_worn(&self.app, |file| {
             match file.profiles.iter_mut().find(|existing| existing.id == profile.id) {

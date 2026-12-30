@@ -49,7 +49,8 @@ impl Check {
 }
 
 pub fn required(app: &AppHandle) -> bool {
-    super::server(app).inner.lock().unwrap().policy.as_ref().is_some_and(|policy| policy.same_instance)
+    let everywhere = super::server(app).inner.lock().unwrap().policy.as_ref().is_some_and(|policy| policy.same_instance);
+    everywhere || crate::setup::same_instance(app)
 }
 
 pub fn check(app: &AppHandle) -> Option<Check> {

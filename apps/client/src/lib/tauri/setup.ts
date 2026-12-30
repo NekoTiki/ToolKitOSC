@@ -16,6 +16,7 @@ export type LockedControlGroup = {
   groupOverrides?: Record<string, GroupOverrides>
   // Set while it's an AI assistant's draft. Saving it yourself makes it yours.
   createdBy?: CreatedBy
+  sameInstance?: boolean
 }
 
 // The worn avatar's controls, each with the active profile's locks, limits and group rules and

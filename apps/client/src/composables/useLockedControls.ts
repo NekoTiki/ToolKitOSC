@@ -9,6 +9,8 @@ export type { GroupOverrides, LockedControlGroup } from '@renderer/lib/tauri-bri
 // The worn avatar's profiles, its default and the one that's on, as Rust keeps them (see
 // useSetup.ts). The last pick for an avatar since the app started wins, "No profile" included;
 // until then it's the avatar's default.
+export const SAME_INSTANCE_PROFILE = 'same-instance'
+
 const lockedControlGroups = computed<LockedControlGroup[]>({
   get: () => setup.value.profiles,
   set: (profiles) => (setup.value = { ...setup.value, profiles })
@@ -48,7 +50,7 @@ export const profileCounts = (
 // `groups` names the viewer groups, so the summary can say "Friends +2" for a group with rules on
 // two controls. Rules for deleted groups aren't mentioned.
 export const profileSummary = (
-  profile: Pick<LockedControlGroup, 'lockedControls' | 'limits' | 'groupOverrides'>,
+  profile: Pick<LockedControlGroup, 'id' | 'lockedControls' | 'limits' | 'groupOverrides' | 'sameInstance'>,
   controlIds: Set<string>,
   groups: { id: string; name: string }[] = []
 ): string => {
@@ -56,7 +58,7 @@ export const profileSummary = (
   const counts = groupOverrideCounts(profile, controlIds)
   const forGroups = groups.filter((group) => counts[group.id]).map((group) => `${group.name} +${counts[group.id]}`)
 
-  return [`${locked} locked`, limited ? `${limited} limited` : '', ...forGroups].filter(Boolean).join(' · ')
+  return [profile.id === SAME_INSTANCE_PROFILE ? 'Built in' : '', `${locked} locked`, limited ? `${limited} limited` : '', profile.sameInstance && profile.id !== SAME_INSTANCE_PROFILE ? 'Same instance' : '', ...forGroups].filter(Boolean).join(' · ')
 }
 
 export function useLockedControls(): {
@@ -75,6 +77,7 @@ export function useLockedControls(): {
     lockedControlsGroup: Omit<LockedControlGroup, 'id'>
   ) => void
   removeLockedControlGroup: (groupId: LockedControlGroup['id']) => void
+  setLockedControlGroups: (groups: LockedControlGroup[]) => void
 } {
   const getLockedControlGroup = (groupId: string): LockedControlGroup | undefined => {
     return lockedControlGroups.value.find((g) => g.id === groupId)
@@ -116,6 +119,8 @@ export function useLockedControls(): {
     )
   }
 
+  const setLockedControlGroups = (groups: LockedControlGroup[]): void => save(groups, defaultLockedControlsGroup.value)
+
   const setDefaultLockedControlGroup = (groupId: LockedControlGroup['id'] | null): void => {
     save(lockedControlGroups.value, groupId)
   }
@@ -132,6 +137,7 @@ export function useLockedControls(): {
     getLockedControlGroup,
     addLockedControlGroup,
     updateLockedControlGroup,
-    removeLockedControlGroup
+    removeLockedControlGroup,
+    setLockedControlGroups
   }
 }

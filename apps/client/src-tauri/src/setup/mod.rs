@@ -42,7 +42,34 @@ pub struct Profile {
     pub group_overrides: BTreeMap<String, BTreeMap<String, Value>>,
     /// Set while it's an assistant's draft.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub created_by: Option<crate::types::CreatedBy>
+    pub created_by: Option<crate::types::CreatedBy>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub same_instance: bool
+}
+
+pub const SAME_INSTANCE: &str = "same-instance";
+
+fn same_instance_profile() -> Profile {
+    Profile {
+        id: SAME_INSTANCE.to_owned(),
+        name: "Same instance only".to_owned(),
+        locked_controls: BTreeMap::new(),
+        limits: BTreeMap::new(),
+        group_overrides: BTreeMap::new(),
+        created_by: None,
+        same_instance: true
+    }
+}
+
+fn built_in_first(mut profiles: Vec<Profile>) -> Vec<Profile> {
+    let stored = profiles.iter().position(|profile| profile.id == SAME_INSTANCE).map(|at| profiles.remove(at));
+    profiles.retain(|profile| profile.id != SAME_INSTANCE);
+    profiles.insert(0, Profile { same_instance: true, ..stored.unwrap_or_else(same_instance_profile) });
+    profiles
+}
+
+fn has_profile(profiles: &[Profile], id: &str) -> bool {
+    id == SAME_INSTANCE || profiles.iter().any(|profile| profile.id == id)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -145,7 +172,7 @@ fn load_worn(app: &AppHandle, inner: &mut Inner) {
 }
 
 fn active_profile(inner: &Inner) -> Option<String> {
-    let exists = |id: &Option<String>| id.as_ref().filter(|id| inner.file.profiles.iter().any(|profile| &profile.id == *id)).cloned();
+    let exists = |id: &Option<String>| id.as_ref().filter(|id| has_profile(&inner.file.profiles, id)).cloned();
     match inner.avatar_id.as_ref().and_then(|avatar| inner.picked.get(avatar)) {
         Some(None) => None,
         Some(picked @ Some(_)) => exists(picked).or_else(|| exists(&inner.file.default_profile)),
@@ -198,8 +225,9 @@ pub fn save_groups(app: &AppHandle, avatar_id: &str, mut groups: Vec<Value>) -> 
 }
 
 pub fn save_profiles(app: &AppHandle, avatar_id: &str, profiles: Vec<Profile>, default_profile: Option<String>) -> Result<(), String> {
+    let profiles = built_in_first(profiles);
     change(app, avatar_id, |inner| {
-        let exists = |id: &String| profiles.iter().any(|profile| &profile.id == id);
+        let exists = |id: &String| has_profile(&profiles, id);
         // Deleting the profile that's on leaves none on, not the default.
         if let Some(picked) = inner.picked.get_mut(avatar_id) {
             if picked.as_ref().is_some_and(|id| !exists(id)) {
@@ -219,7 +247,7 @@ pub fn switch_profile(app: &AppHandle, profile_id: Option<String>) -> Result<(),
         let mut inner = setup(app).inner.lock().unwrap();
         load_worn(app, &mut inner);
         let avatar = inner.avatar_id.clone().ok_or("No avatar yet")?;
-        if profile_id.as_ref().is_some_and(|id| !inner.file.profiles.iter().any(|profile| &profile.id == id)) {
+        if profile_id.as_ref().is_some_and(|id| !has_profile(&inner.file.profiles, id)) {
             return Err("No such profile".to_owned());
         }
         inner.picked.insert(avatar, profile_id);
@@ -377,11 +405,12 @@ pub fn refresh(app: &AppHandle) {
             presets: OnceCell::new(),
             patterns: OnceCell::new()
         };
-        let profile = file.profiles.iter().find(|profile| Some(&profile.id) == active.as_ref());
+        let profiles = if avatar_id.is_some() { built_in_first(file.profiles.clone()) } else { file.profiles.clone() };
+        let profile = profiles.iter().find(|profile| Some(&profile.id) == active.as_ref());
         let snapshot = Snapshot {
             groups: resolve::resolve(&file.groups, profile, &live),
             avatar_id,
-            profiles: file.profiles.clone(),
+            profiles,
             default_profile: file.default_profile.clone(),
             active_profile: active
         };
@@ -395,6 +424,7 @@ pub fn refresh(app: &AppHandle) {
 
     let _ = app.emit("setup-controls", &snapshot);
     sync(app, false);
+    crate::server::same_instance::sync(app, false);
     crate::automations::set_profile(app, snapshot.active_profile.clone());
     crate::overlay::setup_changed(app);
     crate::voice_commands::controls_changed(app);
@@ -406,6 +436,12 @@ pub fn refresh(app: &AppHandle) {
 /// out what you need and work on it after.
 pub fn with_groups<T>(app: &AppHandle, f: impl FnOnce(&[Value]) -> T) -> T {
     f(&setup(app).inner.lock().unwrap().snapshot.groups)
+}
+
+pub fn same_instance(app: &AppHandle) -> bool {
+    let inner = setup(app).inner.lock().unwrap();
+    let snapshot = &inner.snapshot;
+    snapshot.profiles.iter().any(|profile| profile.same_instance && Some(&profile.id) == snapshot.active_profile.as_ref())
 }
 
 pub fn avatar_id(app: &AppHandle) -> Option<String> {
@@ -453,7 +489,7 @@ mod tests {
     }
 
     fn inner(picked: Option<Option<&str>>, default: Option<&str>) -> Inner {
-        let profile = |id: &str| Profile { id: id.into(), name: id.into(), locked_controls: BTreeMap::new(), limits: BTreeMap::new(), group_overrides: BTreeMap::new(), created_by: None };
+        let profile = |id: &str| Profile { id: id.into(), name: id.into(), locked_controls: BTreeMap::new(), limits: BTreeMap::new(), group_overrides: BTreeMap::new(), created_by: None, same_instance: false };
         let mut inner = Inner {
             avatar_id: Some("avtr_a".into()),
             file: ControlsFile { groups: vec![], profiles: vec![profile("p"), profile("d")], default_profile: default.map(Into::into) },
@@ -475,5 +511,30 @@ mod tests {
         // A picked profile that was deleted falls back to the default.
         assert_eq!(active_profile(&inner(Some(Some("gone")), Some("d"))), Some("d".into()));
         assert_eq!(active_profile(&inner(None, Some("gone"))), None);
+        assert_eq!(active_profile(&inner(Some(Some(SAME_INSTANCE)), None)), Some(SAME_INSTANCE.into()));
+        assert_eq!(active_profile(&inner(None, Some(SAME_INSTANCE))), Some(SAME_INSTANCE.into()));
+    }
+
+    #[test]
+    fn the_built_in_profile_is_first_and_keeps_its_rule_and_edits() {
+        let own = inner(None, None).file.profiles;
+        let ids = |profiles: &[Profile]| profiles.iter().map(|profile| profile.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&built_in_first(own.clone())), [SAME_INSTANCE, "p", "d"]);
+
+        let edited = Profile { name: "Friends here".into(), locked_controls: BTreeMap::from([("c".into(), true)]), same_instance: false, ..same_instance_profile() };
+        let saved = built_in_first(own.into_iter().chain([edited.clone()]).collect());
+        assert_eq!(ids(&saved), [SAME_INSTANCE, "p", "d"]);
+        assert_eq!(saved[0], Profile { same_instance: true, ..edited });
+        assert_eq!(built_in_first(saved.clone()), saved);
+    }
+
+    #[test]
+    fn a_profile_keeps_its_instance_rule() {
+        let profile: Profile = serde_json::from_str(r#"{"id":"p","name":"Public","sameInstance":true}"#).unwrap();
+        assert!(profile.same_instance);
+        assert_eq!(serde_json::to_value(&profile).unwrap()["sameInstance"], true);
+        let older: Profile = serde_json::from_str(r#"{"id":"p","name":"Public"}"#).unwrap();
+        assert!(!older.same_instance);
+        assert!(serde_json::to_value(&older).unwrap().get("sameInstance").is_none());
     }
 }
