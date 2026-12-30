@@ -3,6 +3,7 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import type { ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
 import AddPanel from '@renderer/components/controls/AddPanel.vue'
 import CommandLine from '@renderer/components/controls/CommandLine.vue'
+import ControlsBanner from '@renderer/components/controls/ControlsBanner.vue'
 import EditPanel from '@renderer/components/controls/EditPanel.vue'
 import GroupListItem from '@renderer/components/controls/GroupListItem.vue'
 import GroupPanel from '@renderer/components/controls/GroupPanel.vue'
@@ -61,7 +62,7 @@ const {
 } = useControls()
 const { connected: oscConnected } = useOscConnection()
 const { avatarDetails } = useAvatarDetails()
-const { lockedControlGroups, currentLockedControlsGroup, defaultLockedControlsGroup } = useLockedControls()
+const { lockedControlGroups, currentLockedControlsGroup, defaultLockedControlsGroup, profileBannerDismissed } = useLockedControls()
 const { density, editMode } = useControlsView()
 const { openModal: confirm } = useAreYouSureModal()
 const { presets, originalState, applyPreset } = usePresets()
@@ -866,27 +867,16 @@ const mode = computed<'use' | 'edit'>({
 
     <template v-if="ready">
       <IntifaceBanner />
-      <div
-        v-if="activeProfile"
-        class="mb-3 flex items-center gap-3 rounded-field border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm"
-      >
-        <UIcon
-          name="i-lucide-lock"
-          class="size-5 shrink-0 text-warning"
-        />
-        <div class="min-w-0 flex-1">
-          Profile "{{ activeProfile.name }}" is on{{ activeProfile.id === defaultLockedControlsGroup ? ' (default for this avatar)' : '' }}
-          <small class="block text-muted">Controls it locks or limits show a badge; viewers are held to it until you turn it off.</small>
-        </div>
-        <UButton
-          size="md"
-          color="neutral"
-          variant="subtle"
-          @click="currentLockedControlsGroup = null"
-        >
-          Turn off
-        </UButton>
-      </div>
+      <ControlsBanner
+        v-if="activeProfile && !profileBannerDismissed"
+        icon="i-lucide-lock"
+        :title="`Profile &quot;${activeProfile.name}&quot; is on${activeProfile.id === defaultLockedControlsGroup ? ' (default for this avatar)' : ''}`"
+        description="Controls it locks or limits show a badge; viewers are held to it until you turn it off."
+        action="Turn off"
+        action-icon="i-lucide-lock-open"
+        @action="currentLockedControlsGroup = null"
+        @close="profileBannerDismissed = true"
+      />
 
       <template v-if="selectedId === PRESETS && !search">
         <UContextMenu

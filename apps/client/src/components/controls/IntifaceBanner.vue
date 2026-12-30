@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ControlsBanner from '@renderer/components/controls/ControlsBanner.vue'
 import { useControls } from '@renderer/composables/useControls'
 import { useIntiface } from '@renderer/composables/useIntiface'
 import { computed } from 'vue'
@@ -10,17 +11,15 @@ const hasToyControls = computed(() => controls.value.some((group) => group.contr
 </script>
 
 <template>
-  <UAlert
+  <ControlsBanner
     v-if="launchBanner && hasToyControls"
-    color="warning"
-    variant="subtle"
     icon="mdi:vibrate"
-    orientation="horizontal"
-    class="mb-3.5"
     :title="launchBanner === 'starting' ? 'Starting Intiface Central…' : 'Intiface Central isn\'t running'"
     description="Your toy controls work once it's open."
-    :actions="[{ label: 'Launch it', icon: 'i-lucide-rocket', size: 'md', color: 'warning', variant: 'solid', class: 'min-h-11', loading: launchBanner === 'starting', onClick: () => void launch() }]"
-    :close="{ color: 'neutral', variant: 'ghost', class: 'size-11 justify-center' }"
-    @update:open="dismissLaunchBanner"
+    action="Launch it"
+    action-icon="i-lucide-rocket"
+    :loading="launchBanner === 'starting'"
+    @action="launch"
+    @close="dismissLaunchBanner"
   />
 </template>

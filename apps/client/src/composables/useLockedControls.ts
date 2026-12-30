@@ -2,7 +2,7 @@ import { setup } from '@renderer/composables/useSetup'
 import type { LockedControlGroup } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { getUUID } from '@renderer/utils/uuid'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 export type { GroupOverrides, LockedControlGroup } from '@renderer/lib/tauri-bridge'
 
@@ -23,6 +23,10 @@ const currentLockedControlsGroup = computed<LockedControlGroup['id'] | null>({
     api.setupSwitchProfile(id).catch((error) => console.error('Could not switch the profile:', error))
   }
 })
+const profileBannerDismissed = ref(false)
+
+watch(currentLockedControlsGroup, () => (profileBannerDismissed.value = false))
+
 const activeProfile = computed(() => lockedControlGroups.value.find((g) => g.id === currentLockedControlsGroup.value))
 const lockedControls = computed<LockedControlGroup['lockedControls']>(() => activeProfile.value?.lockedControls ?? {})
 const controlLimits = computed<NonNullable<LockedControlGroup['limits']>>(() => activeProfile.value?.limits ?? {})
@@ -78,6 +82,7 @@ export function useLockedControls(): {
   ) => void
   removeLockedControlGroup: (groupId: LockedControlGroup['id']) => void
   setLockedControlGroups: (groups: LockedControlGroup[]) => void
+  profileBannerDismissed: typeof profileBannerDismissed
 } {
   const getLockedControlGroup = (groupId: string): LockedControlGroup | undefined => {
     return lockedControlGroups.value.find((g) => g.id === groupId)
@@ -138,6 +143,7 @@ export function useLockedControls(): {
     addLockedControlGroup,
     updateLockedControlGroup,
     removeLockedControlGroup,
-    setLockedControlGroups
+    setLockedControlGroups,
+    profileBannerDismissed
   }
 }
