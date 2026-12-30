@@ -19,6 +19,7 @@ import { useViewerGroups } from '@renderer/composables/useViewerGroups'
 import { isLimitable } from '@renderer/utils/limitFields'
 import type { ControlLimits, ControlType, ViewerGroupRule } from '@toolkitosc/shared-ui'
 import { CONTROL_TYPE_LABELS, isOpenShockControl, normalizeLimits, SHOCK_MODES } from '@toolkitosc/shared-ui'
+import { useMediaQuery } from '@vueuse/core'
 import _ from 'lodash'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
@@ -244,6 +245,42 @@ const setLimits = (control: ControlType, limits: ControlLimits | undefined): voi
     })
   } else if (normalized) draft.value.limits[control.id] = normalized
   else delete draft.value.limits[control.id]
+}
+
+const roomy = useMediaQuery('(min-width: 1024px) and (min-height: 800px)')
+const query = ref('')
+const search = computed(() => query.value.trim().toLowerCase())
+const opened = ref(new Set<string>())
+
+const shownGroups = computed(() => {
+  if (!search.value) return controls.value
+
+  return controls.value
+    .map((group) => (group.name.toLowerCase().includes(search.value) ? group : { ...group, controls: group.controls.filter((control) => control.name.toLowerCase().includes(search.value)) }))
+    .filter((group) => group.controls.length)
+})
+
+const isOpen = (groupId: string): boolean => !!search.value || opened.value.has(groupId)
+const allOpen = computed(() => controls.value.every((group) => opened.value.has(group.id)))
+
+const toggleGroup = (groupId: string): void => {
+  const next = new Set(opened.value)
+
+  if (!next.delete(groupId)) next.add(groupId)
+  opened.value = next
+}
+
+const toggleAllGroups = (): void => {
+  opened.value = allOpen.value ? new Set() : new Set(controls.value.map((group) => group.id))
+}
+
+const groupMeta = (controlsList: ControlType[]): string => {
+  const limited = controlsList.filter(isLimited).length
+  const changed = editingGroup.value ? controlsList.filter(isOverridden).length : 0
+
+  return [`${allowedCount(controlsList)} of ${controlsList.length} allowed`, limited ? `${limited} limited` : '', changed ? `${changed} changed for ${editingGroup.value?.name}` : '']
+    .filter(Boolean)
+    .join(' · ')
 }
 
 // Which controls have their Limits panel open. Not part of the draft.
@@ -684,126 +721,170 @@ onBeforeRouteLeave(async (to) => {
       />
 
       <!-- Name and Editing for stay put while the control groups scroll under them. basis-full puts them on their own row under the title and actions. -->
-      <div
-        class="grid w-full basis-full grid-cols-1 items-start gap-3.5 lg:grid-cols-2"
+      <Teleport
+        defer
+        to="#profile-cards"
+        :disabled="roomy"
       >
-        <FormSection>
-          <UFormField
-            label="Name"
-            required
-            :error="nameError"
-          >
-            <UInput
-              ref="nameInput"
-              v-model="draft.name"
-              placeholder="Stream safe, Public world…"
-              class="w-full"
-              @update:model-value="nameError = undefined"
-            />
-          </UFormField>
-          <USwitch
-            v-model="draft.sameInstance"
-            label="Only people in my VRChat instance"
-            :disabled="builtIn"
-            :description="builtIn ? 'Always on for this profile. You and your viewers each need a verified VRChat account, and VRChat must run on this PC.' : sameInstanceEverywhere ? 'Already on for every profile in Settings > Sharing & access.' : 'While this profile is on, viewers need a verified VRChat account and to be in the same instance as you.'"
-          />
-          <SameInstanceStatus
-            v-if="draft.sameInstance"
-            :on="isActive"
-          />
-          <div
-            v-if="isActive"
-            class="flex items-center gap-3 rounded-field border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm"
-          >
-            <UIcon
-              name="i-lucide-lock"
-              class="size-5 shrink-0 text-warning"
-            />
-            <span>This profile is on for viewers. You can still use everything.</span>
-          </div>
-        </FormSection>
-
-        <FormSection
-          title="Editing for"
-          :description="
-            editingGroup
-              ? `What ${editingGroup.name} gets instead. Controls you don't change stay the same as for everyone.`
-              : viewerGroups.length
-                ? 'Rules for every viewer. Pick a group to change some controls just for it.'
-                : 'Rules for every viewer.'
-          "
+        <div
+          class="grid w-full basis-full grid-cols-1 items-start gap-3.5 lg:grid-cols-2"
         >
-          <template
-            v-if="editingGroup && copyItems.length"
-            #actions
+          <FormSection>
+            <UFormField
+              label="Name"
+              required
+              :error="nameError"
+            >
+              <UInput
+                ref="nameInput"
+                v-model="draft.name"
+                placeholder="Stream safe, Public world…"
+                class="w-full"
+                @update:model-value="nameError = undefined"
+              />
+            </UFormField>
+            <USwitch
+              v-model="draft.sameInstance"
+              label="Only people in my VRChat instance"
+              :disabled="builtIn"
+              :description="builtIn ? 'Always on for this profile. You and your viewers each need a verified VRChat account, and VRChat must run on this PC.' : sameInstanceEverywhere ? 'Already on for every profile in Settings > Sharing & access.' : 'While this profile is on, viewers need a verified VRChat account and to be in the same instance as you.'"
+            />
+            <SameInstanceStatus
+              v-if="draft.sameInstance"
+              :on="isActive"
+            />
+            <div
+              v-if="isActive"
+              class="flex items-center gap-3 rounded-field border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm"
+            >
+              <UIcon
+                name="i-lucide-lock"
+                class="size-5 shrink-0 text-warning"
+              />
+              <span>This profile is on for viewers. You can still use everything.</span>
+            </div>
+          </FormSection>
+
+          <FormSection
+            title="Editing for"
+            :description="
+              editingGroup
+                ? `What ${editingGroup.name} gets instead. Controls you don't change stay the same as for everyone.`
+                : viewerGroups.length
+                  ? 'Rules for every viewer. Pick a group to change some controls just for it.'
+                  : 'Rules for every viewer.'
+            "
           >
-            <UDropdownMenu
-              :items="copyItems"
-              :content="{ align: 'end' }"
+            <template
+              v-if="editingGroup && copyItems.length"
+              #actions
+            >
+              <UDropdownMenu
+                :items="copyItems"
+                :content="{ align: 'end' }"
+              >
+                <UButton
+                  icon="i-lucide-copy"
+                  color="neutral"
+                  variant="subtle"
+                >
+                  Copy from profile…
+                </UButton>
+              </UDropdownMenu>
+            </template>
+
+            <div
+              v-if="viewerGroups.length"
+              class="flex flex-wrap gap-2"
+              role="radiogroup"
+              aria-label="Editing for"
             >
               <UButton
-                icon="i-lucide-copy"
-                color="neutral"
-                variant="subtle"
+                role="radio"
+                :aria-checked="editingFor === null"
+                icon="i-lucide-users"
+                size="lg"
+                :color="editingFor === null ? 'primary' : 'neutral'"
+                :variant="editingFor === null ? 'soft' : 'subtle'"
+                class="rounded-full"
+                @click="editingFor = null"
               >
-                Copy from profile…
+                Everyone
               </UButton>
-            </UDropdownMenu>
-          </template>
+              <UButton
+                v-for="group in viewerGroups"
+                :key="group.id"
+                role="radio"
+                :aria-checked="editingFor === group.id"
+                size="lg"
+                :color="editingFor === group.id ? 'primary' : 'neutral'"
+                :variant="editingFor === group.id ? 'soft' : 'subtle'"
+                class="rounded-full"
+                @click="editingFor = group.id"
+              >
+                <span
+                  class="size-2.5 rounded-full"
+                  :style="{ backgroundColor: group.color }"
+                />
+                {{ group.name }}
+                <span
+                  v-if="draftGroupCounts[group.id]"
+                  class="font-mono text-xs opacity-70"
+                >+{{ draftGroupCounts[group.id] }}</span>
+              </UButton>
+            </div>
+            <p
+              v-else
+              class="text-sm text-muted"
+            >
+              Want friends or mods to get more than everyone else?
+              <RouterLink
+                to="/viewers/groups"
+                class="text-primary underline underline-offset-3"
+              >
+                Make a viewer group
+              </RouterLink>, then pick it here.
+            </p>
+          </FormSection>
+        </div>
+      </Teleport>
 
-          <div
-            v-if="viewerGroups.length"
-            class="flex flex-wrap gap-2"
-            role="radiogroup"
-            aria-label="Editing for"
+      <div
+        v-if="controlTotal"
+        class="flex w-full basis-full items-center gap-2.5"
+      >
+        <UInput
+          v-model="query"
+          icon="i-lucide-search"
+          placeholder="Search controls"
+          aria-label="Search controls"
+          size="lg"
+          class="min-w-0 flex-1"
+        >
+          <template
+            v-if="query"
+            #trailing
           >
             <UButton
-              role="radio"
-              :aria-checked="editingFor === null"
-              icon="i-lucide-users"
-              size="lg"
-              :color="editingFor === null ? 'primary' : 'neutral'"
-              :variant="editingFor === null ? 'soft' : 'subtle'"
-              class="rounded-full"
-              @click="editingFor = null"
-            >
-              Everyone
-            </UButton>
-            <UButton
-              v-for="group in viewerGroups"
-              :key="group.id"
-              role="radio"
-              :aria-checked="editingFor === group.id"
-              size="lg"
-              :color="editingFor === group.id ? 'primary' : 'neutral'"
-              :variant="editingFor === group.id ? 'soft' : 'subtle'"
-              class="rounded-full"
-              @click="editingFor = group.id"
-            >
-              <span
-                class="size-2.5 rounded-full"
-                :style="{ backgroundColor: group.color }"
-              />
-              {{ group.name }}
-              <span
-                v-if="draftGroupCounts[group.id]"
-                class="font-mono text-xs opacity-70"
-              >+{{ draftGroupCounts[group.id] }}</span>
-            </UButton>
-          </div>
-          <p
-            v-else
-            class="text-sm text-muted"
-          >
-            Want friends or mods to get more than everyone else?
-            <RouterLink
-              to="/viewers/groups"
-              class="text-primary underline underline-offset-3"
-            >
-              Make a viewer group
-            </RouterLink>, then pick it here.
-          </p>
-        </FormSection>
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              aria-label="Clear search"
+              @click="query = ''"
+            />
+          </template>
+        </UInput>
+        <UButton
+          v-if="!search"
+          :icon="allOpen ? 'i-lucide-chevrons-down-up' : 'i-lucide-chevrons-up-down'"
+          color="neutral"
+          variant="subtle"
+          size="lg"
+          @click="toggleAllGroups"
+        >
+          {{ allOpen ? 'Collapse all' : 'Expand all' }}
+        </UButton>
       </div>
     </template>
 
@@ -818,22 +899,46 @@ onBeforeRouteLeave(async (to) => {
       v-else-if="draft"
       class="@container grid grid-cols-1 gap-3.5"
     >
-      <FormSection
-        v-for="group in controls"
+      <div
+        id="profile-cards"
+        :class="{ hidden: roomy }"
+      />
+      <section
+        v-for="group in shownGroups"
         :key="group.id"
-        :title="group.name"
-        :description="`${allowedCount(group.controls)} of ${group.controls.length} allowed`"
+        class="grid min-w-0 grid-cols-1 content-start rounded-panel glass"
       >
-        <template #actions>
+        <div class="flex items-center gap-3.5 pr-4.5">
+          <button
+            type="button"
+            class="flex min-h-18 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-panel px-4.5 py-3 text-left disabled:cursor-default"
+            :aria-expanded="isOpen(group.id)"
+            :disabled="!!search"
+            @click="toggleGroup(group.id)"
+          >
+            <UIcon
+              v-if="!search"
+              name="i-lucide-chevron-right"
+              class="size-5 shrink-0 text-muted transition-transform"
+              :class="{ 'rotate-90': isOpen(group.id) }"
+            />
+            <span class="grid min-w-0 gap-0.5">
+              <b class="truncate text-[17px] font-semibold text-highlighted">{{ group.name }}</b>
+              <small class="truncate text-[13px] text-muted">{{ groupMeta(group.controls) }}</small>
+            </span>
+          </button>
           <USwitch
-            label="Allow all"
+            :label="search ? 'Allow these' : 'Allow all'"
             :model-value="allowedCount(group.controls) === group.controls.length"
             :disabled="!group.controls.length"
             @update:model-value="setGroupAllowed(group.controls, $event)"
           />
-        </template>
+        </div>
 
-        <div class="grid divide-y divide-(--ui-border)">
+        <div
+          v-if="isOpen(group.id)"
+          class="grid divide-y divide-(--ui-border) px-4.5 pb-3"
+        >
           <div
             v-for="control in group.controls"
             :key="control.id"
@@ -902,7 +1007,14 @@ onBeforeRouteLeave(async (to) => {
             No controls in this group.
           </p>
         </div>
-      </FormSection>
+      </section>
+
+      <EmptyState
+        v-if="search && !shownGroups.length"
+        icon="i-lucide-search"
+        :title="`Nothing matches &quot;${query.trim()}&quot;`"
+        description="Try another word, or clear the search to see every group."
+      />
     </div>
 
     <EmptyState
