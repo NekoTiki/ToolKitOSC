@@ -36,6 +36,12 @@ pub async fn openshock_refresh(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn openshock_history(app: AppHandle) -> Result<Vec<super::log::Entry>, String> {
+    crate::addons::require(&app, "openshock")?;
+    super::history(&app).await
+}
+
+#[tauri::command]
 pub async fn openshock_pause(app: AppHandle, shocker_id: String, paused: bool) -> Result<(), String> {
     crate::addons::require(&app, "openshock")?;
     super::pause(&app, shocker_id, paused).await

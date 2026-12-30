@@ -44,7 +44,7 @@ const { isOn, offAddonForAutomationKind, offAddonForControlType } = useAddons()
 const { args } = useOscMessages()
 const { boards } = useBoards()
 
-type Choice = 'avatar' | 'gesture' | 'you' | 'viewer' | 'switch' | 'leash' | 'voice' | 'toys' | 'board' | 'shock' | 'touch' | 'chain' | 'every' | 'resume' | 'stopped'
+type Choice = 'avatar' | 'gesture' | 'you' | 'viewer' | 'switch' | 'leash' | 'voice' | 'toys' | 'board' | 'shock' | 'outside-shock' | 'touch' | 'chain' | 'every' | 'resume' | 'stopped'
 
 const CHOICES: { value: Choice; kind: AutomationTrigger['kind']; title: string; description: string; icon: string }[] = [
   { value: 'avatar', kind: 'avatar-parameter', title: 'Something on your avatar', description: 'A boop, a headpat, a grab, a toggle in your menu.', icon: 'i-lucide-person-standing' },
@@ -57,6 +57,7 @@ const CHOICES: { value: Choice; kind: AutomationTrigger['kind']; title: string; 
   { value: 'toys', kind: 'toy-event', title: 'Your toys', description: 'A toy connects, disconnects or runs low.', icon: 'i-lucide-vibrate' },
   { value: 'board', kind: 'board-event', title: 'An ESP32 board', description: 'It goes offline or comes back.', icon: 'i-lucide-cpu' },
   { value: 'shock', kind: 'shock-sent', title: 'A shock goes out', description: 'When OpenShock actually sends it.', icon: 'i-lucide-zap' },
+  { value: 'outside-shock', kind: 'shock-received', title: 'A shock from another app', description: "From OpenShock's website, a share link or another app, not from ToolKitOSC.", icon: 'i-lucide-zap' },
   { value: 'touch', kind: 'touch', title: 'Avatar touch', description: 'Touch starts or stops driving your toys or gear.', icon: 'i-lucide-hand' },
   { value: 'chain', kind: 'after-automation', title: 'Another automation', description: 'Runs right after another one starts or ends.', icon: 'i-lucide-link' },
   { value: 'every', kind: 'every', title: 'Every so often', description: 'A reminder every few minutes while the app is open.', icon: 'i-lucide-timer' },
@@ -76,6 +77,7 @@ const choice = computed((): Choice => {
   if (w.kind === 'toy-event') return 'toys'
   if (w.kind === 'board-event') return 'board'
   if (w.kind === 'shock-sent') return 'shock'
+  if (w.kind === 'shock-received') return 'outside-shock'
   if (w.kind === 'touch') return 'touch'
   if (w.kind === 'after-automation') return 'chain'
   return w.event.type === 'resumed' ? 'resume' : w.event.type === 'stopped' ? 'stopped' : 'viewer'
@@ -108,6 +110,8 @@ const choose = (value: Choice): void => {
                     ? { kind: 'board-event', event: 'offline', boardId: null }
                     : value === 'shock'
                       ? { kind: 'shock-sent' }
+                    : value === 'outside-shock'
+                      ? { kind: 'shock-received' }
                       : value === 'touch'
                         ? { kind: 'touch', event: 'starts' }
                         : value === 'chain'

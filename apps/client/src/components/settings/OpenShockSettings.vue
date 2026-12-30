@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import OpenShockKeyDetails from '@renderer/components/settings/OpenShockKeyDetails.vue'
+import OpenShockLog from '@renderer/components/settings/OpenShockLog.vue'
 import OpenShockShockers from '@renderer/components/settings/OpenShockShockers.vue'
 import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
@@ -155,12 +156,16 @@ onMounted(() => {
           :warning="state.keyWarning"
         />
       </FormSection>
+      <OpenShockShockers
+        v-if="state && status === 'valid'"
+        :state="state"
+      />
     </template>
     <template
-      v-if="state && status === 'valid'"
+      v-if="status === 'valid'"
       #right
     >
-      <OpenShockShockers :state="state" />
+      <OpenShockLog :live="state?.live ?? false" />
     </template>
   </SettingsColumns>
 </template>

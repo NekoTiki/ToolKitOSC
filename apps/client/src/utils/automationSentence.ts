@@ -111,6 +111,8 @@ export const sentenceWhen = (when: AutomationTrigger, context?: DescribeContext)
     }
     case 'shock-sent':
       return rich`a ${strong('shock')} goes out`
+    case 'shock-received':
+      return rich`another app sends a ${strong('shock')}`
     case 'touch':
       return rich`avatar touch ${strong(when.event === 'starts' ? 'starts' : 'stops')}`
     case 'after-automation':

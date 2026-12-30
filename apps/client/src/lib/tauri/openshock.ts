@@ -1,5 +1,6 @@
 // OpenShock - src-tauri/src/openshock/. The token never comes back from Rust.
 import { invoke } from '@tauri-apps/api/core'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import { listen } from '@tauri-apps/api/event'
 import type { OpenShockControlValue } from '@toolkitosc/shared-ui'
 
@@ -59,6 +60,19 @@ export interface OpenShockFire {
   viewerName: string | null
 }
 
+export interface OpenShockLogEntry {
+  shockerId: string
+  shocker: string
+  at: string
+  mode: 'Stop' | 'Shock' | 'Vibrate' | 'Sound'
+  intensity: number
+  duration: number
+  live: boolean
+  by: string
+  ours: boolean
+  via: string | null
+}
+
 export const openshockApi = {
   onShockValue: (callback: (value: { controlId: string; value: OpenShockControlValue }) => void): void => {
     void listen<{ controlId: string; value: OpenShockControlValue }>('shock-value', (event) => callback(event.payload))
@@ -71,6 +85,9 @@ export const openshockApi = {
   openShockSetToken: (token: string): Promise<void> => invoke('openshock_set_token', { token }),
   openShockRecheck: (): Promise<void> => invoke('openshock_recheck'),
   openShockRefresh: (): Promise<void> => invoke('openshock_refresh'),
+  openShockHistory: (): Promise<OpenShockLogEntry[]> => invoke('openshock_history'),
+  onOpenShockLog: (callback: (entries: OpenShockLogEntry[]) => void): Promise<UnlistenFn> =>
+    listen<OpenShockLogEntry[]>('openshock-log', (event) => callback(event.payload)),
   openShockPause: (shockerId: string, paused: boolean): Promise<void> => invoke('openshock_pause', { shockerId, paused }),
   openShockShockers: (): Promise<OpenShockHub[]> => invoke('openshock_shockers'),
   // Rejects when OpenShock isn't available. A failure while sending arrives as onOpenShockError.

@@ -199,7 +199,7 @@ const setTriggerKind = (kind: AutomationTrigger['kind']): void => {
               ? { kind, event: 'battery-low' }
               : kind === 'board-event'
                 ? { kind, event: 'offline', boardId: null }
-                : kind === 'shock-sent'
+                : kind === 'shock-sent' || kind === 'shock-received'
                   ? { kind }
                   : kind === 'touch'
                     ? { kind, event: 'starts' }
@@ -227,6 +227,7 @@ const TRIGGER_KINDS: Record<AutomationTrigger['kind'], { label: string; descript
   'toy-event': { label: 'Toys', description: 'A toy connects, disconnects or runs low.', icon: 'i-lucide-vibrate' },
   'board-event': { label: 'ESP32 board', description: 'A board goes offline or comes back.', icon: 'i-lucide-cpu' },
   'shock-sent': { label: 'Shock sent', description: "When OpenShock actually sends a shock, not when it's held back.", icon: 'i-lucide-zap' },
+  'shock-received': { label: 'Shock from another app', description: "From OpenShock's website, a share link or another app, not from ToolKitOSC.", icon: 'i-lucide-zap' },
   touch: { label: 'Avatar touch', description: 'Touch starts or stops driving your toys or gear.', icon: 'i-lucide-hand' },
   'after-automation': { label: 'Another automation', description: 'Another automation runs or is done. Up to 3 in a row start each other.', icon: 'i-lucide-link' }
 }

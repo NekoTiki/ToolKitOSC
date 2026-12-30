@@ -83,6 +83,11 @@ pub async fn key(client: &Client, token: &str) -> Result<Key, Failure> {
     Ok(checked(response).await?.json().await?)
 }
 
+pub async fn logs(client: &Client, token: &str) -> Result<super::log::Page, Failure> {
+    let response = client.get(format!("{API}/1/shockers/logs?pageSize=50")).header("OpenShockToken", token).send().await?;
+    Ok(checked(response).await?.json().await?)
+}
+
 pub async fn pause(client: &Client, token: &str, shocker_id: &str, paused: bool) -> Result<(), Failure> {
     let response = client
         .post(format!("{API}/1/shockers/{shocker_id}/pause"))

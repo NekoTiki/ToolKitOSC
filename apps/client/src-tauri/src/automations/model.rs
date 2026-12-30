@@ -86,6 +86,7 @@ pub enum Trigger {
     /// A shock actually goes out (the OpenShock add-on): not when a cooldown or a failed check drops
     /// it.
     ShockSent,
+    ShockReceived,
     /// Avatar touch starts or stops driving your toys or gear (the avatar haptics add-on).
     Touch { event: TouchEvent },
     /// An effect goes on your voice, comes off or changes (the voice effects add-on): whoever
@@ -855,7 +856,7 @@ pub fn validate(automation: &Automation) -> Result<(), String> {
             }
         }
         // A shock step would set itself off again.
-        Trigger::ShockSent => {
+        Trigger::ShockSent | Trigger::ShockReceived => {
             if automation.then.iter().any(|step| matches!(&step.action, Action::Control { control_type, .. } if crate::openshock::is_shocker(control_type))) {
                 return Err("When a shock goes out, it can't send another one.".into());
             }
