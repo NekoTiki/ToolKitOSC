@@ -178,9 +178,6 @@ export interface ViewerGroupInfo {
   color: string
 }
 
-// The control types a profile can set limits on.
-export const LIMITABLE_CONTROL_TYPES = ['boolean-enum', 'enum', 'slider', 'intiface-toy', 'intiface-pattern'] as const satisfies ControlTypes[]
-
 export interface BooleanControl extends BaseControl {
   type: 'boolean'
   reverse?: boolean
