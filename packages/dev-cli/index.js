@@ -57,6 +57,7 @@ const header = blessed.box({
 // 'lr' places the panes side by side (focus switches with ←/→), 'ud' stacks
 // them (focus switches with ↑/↓). Toggled at runtime with the 's' key.
 let splitMode = 'lr'
+let fullscreen = false
 
 // blessed's own keys/vi scroll bindings can't be reconfigured after the widget
 // is built, and bundle the plain up/down arrows together with j/k, g/G, etc.
@@ -122,13 +123,33 @@ function setBoxLayout(box, { top, left, width, height }) {
 }
 
 function layoutBoxes() {
-  if (splitMode === 'lr') {
+  const scrolls = Object.values(boxes).map((box) => box.childBase / box._clines.length)
+  for (const key of Object.keys(boxes)) {
+    if (fullscreen && key !== focused) boxes[key].hide()
+    else boxes[key].show()
+  }
+  if (fullscreen) {
+    setBoxLayout(boxes[focused], { top: 1, left: 0, width: '100%', height: '100%-4' })
+  } else if (splitMode === 'lr') {
     setBoxLayout(boxes.server, { top: 1, left: 0, width: '50%', height: '100%-4' })
     setBoxLayout(boxes.client, { top: 1, left: '50%', width: '50%', height: '100%-4' })
   } else {
     setBoxLayout(boxes.server, { top: 1, left: 0, width: '100%', height: '50%-2' })
     setBoxLayout(boxes.client, { top: '50%-1', left: 0, width: '100%', height: '50%-2' })
   }
+  screen.render()
+  Object.values(boxes).forEach((box, i) => {
+    const visible = box.height - box.iheight
+    const bottom = Math.max(0, box._clines.length - visible)
+    if (box._userScrolled) {
+      box.childBase = Math.min(bottom, Math.round(scrolls[i] * box._clines.length))
+      box.childOffset = Math.min(box.childOffset, visible - 1)
+    } else {
+      box.childBase = bottom
+      box.childOffset = visible - 1
+    }
+    box.emit('scroll')
+  })
   screen.render()
 }
 
@@ -172,11 +193,14 @@ function renderFooter() {
   const focusArrows = splitMode === 'lr' ? '←→' : '↑↓'
   const scrollKeys = splitMode === 'lr' ? '↑↓ / PgUp PgDn' : 'PgUp PgDn / j k'
   const splitLabel = splitMode === 'lr' ? 'left/right' : 'up/down'
+  const viewKeys = fullscreen
+    ? '{bold}[f/Esc]{/bold} exit fullscreen'
+    : `{bold}[f]{/bold} fullscreen   {bold}[s]{/bold} split: ${splitLabel}`
 
   footer.setContent(
     ` {bold}[1]{/bold} restart server   {bold}[2]{/bold} restart client   {bold}[a]{/bold} restart all   ` +
       `{bold}[${focusArrows}]{/bold} switch focus   {bold}[${scrollKeys}]{/bold} scroll   ` +
-      `{bold}[s]{/bold} split: ${splitLabel}   {bold}[q]{/bold} quit\n` +
+      `${viewKeys}   {bold}[q]{/bold} quit\n` +
       ` ${statusLine}`
   )
   screen.render()
@@ -277,7 +301,7 @@ function focus(key) {
   for (const k of Object.keys(boxes)) {
     boxes[k].style.border.fg = k === key ? 'cyan' : 'grey'
   }
-  screen.render()
+  layoutBoxes()
 }
 
 let quitting = false
@@ -310,7 +334,14 @@ function bindFocusKeys() {
   screen.key(FOCUS_KEYS[splitMode], switchFocus)
 }
 
+function setFullscreen(value) {
+  fullscreen = value
+  layoutBoxes()
+  renderFooter()
+}
+
 function toggleSplit() {
+  if (fullscreen) return
   screen.unkey(FOCUS_KEYS[splitMode], switchFocus)
   splitMode = splitMode === 'lr' ? 'ud' : 'lr'
   bindFocusKeys()
@@ -318,7 +349,10 @@ function toggleSplit() {
   renderFooter()
 }
 
+screen.on('resize', layoutBoxes)
 screen.key(['s'], () => toggleSplit())
+screen.key(['f'], () => setFullscreen(!fullscreen))
+screen.key(['escape'], () => setFullscreen(false))
 screen.key(['q', 'C-c'], () => quit())
 
 process.on('SIGINT', quit)
