@@ -3,8 +3,9 @@ import CheckChip from '@renderer/components/ui/CheckChip.vue'
 import type { IntifaceDevice } from '@renderer/composables/useIntiface'
 import { THIS_PC, toyKey, useIntiface } from '@renderer/composables/useIntiface'
 import { api } from '@renderer/lib/tauri-bridge'
+import { listToys } from '@renderer/utils/toyList'
 import type { IntifaceToyControl } from '@toolkitosc/shared-ui'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 const props = defineProps<{
   // Connected toys, by toyKey().
@@ -20,39 +21,24 @@ const actuators = defineModel<IntifaceToyControl['actuators']>('actuators', { re
 // With several Intiface servers, each toy says which one it's on.
 const { toyServerName } = useIntiface()
 
-// Connected toys, then the ones that are off: every toy Intiface has listed before, and the toys
-// this control already picked (it may predate the remembered list). By name within each.
-const deviceList = computed(() => {
-  const offline = new Map<string, IntifaceDevice>()
-  for (const device of props.knownDevices) {
-    const key = toyKey(device.server, device.index)
-    if (!props.devices.has(key)) offline.set(key, { ...device })
-  }
-  for (const actuator of actuators.value) {
-    const key = toyKey(actuator.server, actuator.deviceIndex)
-    if (props.devices.has(key)) continue
-    const device = offline.get(key) ?? {
-      server: actuator.server ?? THIS_PC,
-      index: actuator.deviceIndex,
-      name: actuator.deviceName,
-      actuators: [],
-      batterySensorIndex: null,
-      battery: null
-    }
-    if (!device.actuators.some((a) => a.index === actuator.actuatorIndex)) {
-      device.actuators = [
-        ...device.actuators,
-        { index: actuator.actuatorIndex, description: actuator.actuatorDescription, actuatorType: actuator.actuatorType }
-      ].sort((a, b) => a.index - b.index)
-    }
-    offline.set(key, device)
-  }
-  const byName = (a: IntifaceDevice, b: IntifaceDevice): number => a.name.localeCompare(b.name) || a.server.localeCompare(b.server) || a.index - b.index
-  return [
-    ...Array.from(props.devices.values()).sort(byName).map((device) => ({ device, online: true })),
-    ...Array.from(offline.values()).sort(byName).map((device) => ({ device, online: false }))
-  ]
-})
+const picked = ref<IntifaceToyControl['actuators']>([])
+const offlineOpen = ref(false)
+
+watch(
+  actuators,
+  (now) => {
+    const added = now.filter((motor) => !picked.value.some((p) => toyKey(p.server, p.deviceIndex) === toyKey(motor.server, motor.deviceIndex) && p.actuatorIndex === motor.actuatorIndex))
+
+    if (added.length) picked.value = [...picked.value, ...added]
+  },
+  { immediate: true }
+)
+
+const toys = computed(() => listToys([...props.devices.values()], props.knownDevices, picked.value))
+const sections = computed(() => [
+  { id: 'shown', toys: toys.value.shown },
+  { id: 'offline', toys: toys.value.offline }
+].filter((section) => section.toys.length))
 
 // Whether this ref is that motor. A ref saved before there were several servers is on this PC.
 const isMotor = (ref: { server?: string; deviceIndex: number; actuatorIndex: number }, device: IntifaceDevice, actuatorIndex: number): boolean =>
@@ -130,60 +116,86 @@ const toggle = (
     :description="description ?? 'Pick the motors this control drives. A toy with several lists each one; the button beside it runs it for a second so you can tell which is which.'"
   >
     <div
-      v-if="deviceList.length === 0"
+      v-if="!sections.length"
       class="text-sm text-muted"
     >
       No toys yet. Make sure Intiface Central is running on one of your servers and a toy is paired.
     </div>
     <div
       v-else
-      class="flex flex-wrap items-start gap-x-6 gap-y-4"
+      class="grid gap-4"
     >
       <div
-        v-for="{ device, online } in deviceList"
-        :key="toyKey(device.server, device.index)"
-        class="grid gap-2"
+        v-for="section in sections"
+        :key="section.id"
+        :class="{ 'rounded-field bg-(--aurora-well) px-3.5 py-1.5': section.id === 'offline' }"
       >
-        <div class="flex items-center gap-2">
-          <p class="text-sm font-medium text-highlighted">
-            {{ device.name }}
-            <span
-              v-if="toyServerName(device.server)"
-              class="font-normal text-muted"
-            >· {{ toyServerName(device.server) }}</span>
-          </p>
-          <UBadge
-            v-if="!online"
-            color="neutral"
-            variant="subtle"
-            size="sm"
-            label="Offline"
+        <button
+          v-if="section.id === 'offline'"
+          type="button"
+          class="flex min-h-11 w-full cursor-pointer items-center gap-3 text-left"
+          :aria-expanded="offlineOpen"
+          @click="offlineOpen = !offlineOpen"
+        >
+          <span class="min-w-0 flex-1 text-sm font-medium text-highlighted">Offline toys <span class="font-normal text-muted">{{ section.toys.length }}</span></span>
+          <UIcon
+            name="i-lucide-chevron-down"
+            class="size-4.5 shrink-0 text-muted transition-transform"
+            :class="{ 'rotate-180': offlineOpen }"
           />
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <CheckChip
-            v-for="actuator in device.actuators"
-            :id="`intiface-actuator-${motorKey(device, actuator.index)}`"
-            :key="actuator.index"
-            :label="actuatorLabel(device, actuator)"
-            :model-value="isSelected(device, actuator.index)"
-            @update:model-value="toggle(device, actuator, $event)"
+        </button>
+        <div
+          v-if="section.id === 'shown' || offlineOpen"
+          class="flex flex-wrap items-start gap-x-6 gap-y-4"
+          :class="{ 'pb-3.5': section.id === 'offline' }"
+        >
+          <div
+            v-for="{ device, online } in section.toys"
+            :key="toyKey(device.server, device.index)"
+            class="grid gap-2"
           >
-            <template #end>
-              <UButton
-                :disabled="!online"
-                icon="mdi:vibrate"
+            <div class="flex items-center gap-2">
+              <p class="text-sm font-medium text-highlighted">
+                {{ device.name }}
+                <span
+                  v-if="toyServerName(device.server)"
+                  class="font-normal text-muted"
+                >· {{ toyServerName(device.server) }}</span>
+              </p>
+              <UBadge
+                v-if="!online && section.id === 'shown'"
                 color="neutral"
-                variant="ghost"
-                size="lg"
-                class="mr-1.5 rounded-full"
-                :aria-label="`Test ${actuatorLabel(device, actuator)} on ${device.name}`"
-                :title="online ? 'Test: runs it for a second' : 'Connect the toy to test it'"
-                :loading="testing === motorKey(device, actuator.index)"
-                @click="test(device, actuator)"
+                variant="subtle"
+                size="sm"
+                label="Offline"
               />
-            </template>
-          </CheckChip>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <CheckChip
+                v-for="actuator in device.actuators"
+                :id="`intiface-actuator-${motorKey(device, actuator.index)}`"
+                :key="actuator.index"
+                :label="actuatorLabel(device, actuator)"
+                :model-value="isSelected(device, actuator.index)"
+                @update:model-value="toggle(device, actuator, $event)"
+              >
+                <template #end>
+                  <UButton
+                    :disabled="!online"
+                    icon="mdi:vibrate"
+                    color="neutral"
+                    variant="ghost"
+                    size="lg"
+                    class="mr-1.5 rounded-full"
+                    :aria-label="`Test ${actuatorLabel(device, actuator)} on ${device.name}`"
+                    :title="online ? 'Test: runs it for a second' : 'Connect the toy to test it'"
+                    :loading="testing === motorKey(device, actuator.index)"
+                    @click="test(device, actuator)"
+                  />
+                </template>
+              </CheckChip>
+            </div>
+          </div>
         </div>
       </div>
     </div>
