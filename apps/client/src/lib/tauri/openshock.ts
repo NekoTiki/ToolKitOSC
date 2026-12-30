@@ -73,6 +73,20 @@ export interface OpenShockLogEntry {
   via: string | null
 }
 
+export interface OpenShockTotals {
+  type: 'Stop' | 'Shock' | 'Vibrate' | 'Sound'
+  live: boolean
+  count: number
+  durationMs: number
+  averageIntensity: number
+  maxIntensity: number
+}
+
+export interface OpenShockStats {
+  totals: OpenShockTotals[]
+  shockers: { shockerId: string | null; shockerName: string | null; stats: OpenShockTotals[] }[]
+}
+
 export const openshockApi = {
   onShockValue: (callback: (value: { controlId: string; value: OpenShockControlValue }) => void): void => {
     void listen<{ controlId: string; value: OpenShockControlValue }>('shock-value', (event) => callback(event.payload))
@@ -88,6 +102,7 @@ export const openshockApi = {
   openShockHistory: (): Promise<OpenShockLogEntry[]> => invoke('openshock_history'),
   onOpenShockLog: (callback: (entries: OpenShockLogEntry[]) => void): Promise<UnlistenFn> =>
     listen<OpenShockLogEntry[]>('openshock-log', (event) => callback(event.payload)),
+  openShockStats: (tz: string, from: string | null): Promise<OpenShockStats> => invoke('openshock_stats', { tz, from }),
   openShockPause: (shockerId: string, paused: boolean): Promise<void> => invoke('openshock_pause', { shockerId, paused }),
   openShockShockers: (): Promise<OpenShockHub[]> => invoke('openshock_shockers'),
   // Rejects when OpenShock isn't available. A failure while sending arrives as onOpenShockError.
