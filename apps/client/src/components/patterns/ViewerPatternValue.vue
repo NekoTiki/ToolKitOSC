@@ -24,7 +24,7 @@ import { toDefinition, useIntifacePatterns } from '@renderer/composables/useInti
 import { PATTERN_SAMPLE_MS } from '@renderer/composables/useSavedPatterns'
 import { useStopEverything } from '@renderer/composables/useStopEverything'
 import type { Command } from '@renderer/db/commands.db'
-import { INTIFACE_PATTERN_OFF_ID, useIntifacePatternControl } from '@toolkitosc/shared-ui'
+import { formatDuration, INTIFACE_PATTERN_OFF_ID, useIntifacePatternControl } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -43,13 +43,11 @@ const { paused } = useStopEverything()
 
 const pattern = computed(() => toDefinition({ id: PREVIEW_ID, name: 'Viewer pattern', samples: props.command.samples }))
 
-const fmt = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`)
-
 const details = computed(() => {
   const { samples, createdAt, endedAt } = props.command
-  const parts = [`${((samples.length * PATTERN_SAMPLE_MS) / 1000).toFixed(1)} s per loop`, `up to ${Math.max(...samples)}%`]
+  const parts = [`${formatDuration(samples.length * PATTERN_SAMPLE_MS)} per loop`, `up to ${Math.max(...samples)}%`]
 
-  if (endedAt) parts.push(`ran ${fmt(endedAt - createdAt)}`)
+  if (endedAt) parts.push(`ran ${formatDuration(endedAt - createdAt, 0)}`)
 
   return parts.join(' · ')
 })

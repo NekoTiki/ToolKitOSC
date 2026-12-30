@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 
 import type { OpenShockHoldControl, OpenShockHoldControlCommand } from '../types/controls'
+import { formatDuration } from '../utils/duration'
 import { SHOCK_MODES } from '../utils/shockModes'
 import ControlBase from './ControlBase.vue'
 
@@ -33,7 +34,7 @@ const end = (): void => {
 const tick = (): void => {
   if (Date.now() - started >= props.control.maxHoldMs) {
     end()
-    status.value = `Stopped after ${Math.round(props.control.maxHoldMs / 1000)} s`
+    status.value = `Stopped after ${formatDuration(props.control.maxHoldMs)}`
 
     return
   }

@@ -17,7 +17,7 @@ describe('shockerNotes', () => {
   })
 
   it('names limits that will lower a control', () => {
-    expect(notes({ limits: { intensity: 60, duration: 2000 } })).toEqual(['Leg is limited to 60% and 2.0 s on OpenShock. Anything above is lowered.'])
+    expect(notes({ limits: { intensity: 60, duration: 2000 } })).toEqual(['Leg is limited to 60% and 2s on OpenShock. Anything above is lowered.'])
     expect(notes({ limits: { intensity: 60, duration: null } }, { mode: 'Sound' })).toEqual([])
   })
 

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { formatDuration } from '@toolkitosc/shared-ui'
+
 import type { ControlStatsResult, StatsResult } from '~/types/adminStats'
 
 // KPI tiles plus the usage charts, shared by the Overview (every host) and a user's page
@@ -39,7 +41,7 @@ const providerList = computed(() =>
     color: (providerBar.value[i] ?? providerBar.value.at(-1)!).color,
     value: row.value,
     rate: `${Math.round((row.success / row.value) * 100)}%`,
-    time: row.avgDurationMs === null ? '—' : `${(row.avgDurationMs / 1000).toFixed(1)}s`
+    time: row.avgDurationMs === null ? '—' : formatDuration(row.avgDurationMs, 1)
   }))
 )
 

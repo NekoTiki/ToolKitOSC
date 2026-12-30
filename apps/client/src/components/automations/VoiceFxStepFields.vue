@@ -25,8 +25,8 @@ const effect = computed({
 
 const LENGTHS = [
   { value: '0', label: 'Until turned off' },
-  { value: '10', label: '10 s' },
-  { value: '30', label: '30 s' },
+  { value: '10', label: '10s' },
+  { value: '30', label: '30s' },
   { value: '60', label: '1 min' },
   { value: '300', label: '5 min' }
 ]

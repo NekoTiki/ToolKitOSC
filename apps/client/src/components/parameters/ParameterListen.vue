@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useParameterListener } from '@renderer/composables/useParameterListener'
 import { parameterFamily, parameterName } from '@renderer/utils/automations'
+import { formatDuration } from '@toolkitosc/shared-ui'
 import { useNow } from '@vueuse/core'
 import { computed, onBeforeUnmount } from 'vue'
 
@@ -32,7 +33,7 @@ const pick = (address: string): void => {
         variant="subtle"
         @click="listening ? stop() : start()"
       >
-        {{ listening ? `Stop listening (${secondsLeft} s)` : 'Listen' }}
+        {{ listening ? `Stop listening (${formatDuration(secondsLeft * 1000)})` : 'Listen' }}
       </UButton>
       <span class="min-w-0 flex-1 text-sm text-muted">
         {{

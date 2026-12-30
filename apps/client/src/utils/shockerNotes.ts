@@ -1,5 +1,6 @@
 import type { OpenShockHub, OpenShockShocker } from '@renderer/lib/tauri-bridge'
 import type { OpenShockControl } from '@toolkitosc/shared-ui'
+import { formatDuration } from '@toolkitosc/shared-ui'
 
 type Wanted = Pick<OpenShockControl, 'mode' | 'warn' | 'shockers'> & { intensity: number; duration: number; live?: boolean }
 
@@ -20,7 +21,7 @@ const note = (wanted: Wanted, { name, isPaused, permissions, limits }: OpenShock
 
   const over = [
     wanted.mode !== 'Sound' && limits.intensity !== null && wanted.intensity > limits.intensity ? `${limits.intensity}%` : '',
-    limits.duration !== null && wanted.duration > limits.duration ? `${(limits.duration / 1000).toFixed(1)} s` : ''
+    limits.duration !== null && wanted.duration > limits.duration ? formatDuration(limits.duration) : ''
   ].filter(Boolean)
 
   if (over.length) notes.push(`${name} is limited to ${over.join(' and ')} on OpenShock. Anything above is lowered.`)

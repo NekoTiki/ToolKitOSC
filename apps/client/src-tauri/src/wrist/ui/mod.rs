@@ -1350,9 +1350,9 @@ mod tests {
         assert!(press(&ctx, &mut panel, "Radio").is_empty(), "only picked");
         let sent = |pick: Option<usize>, time: Option<f64>| vec![ToApp::Control { group_id: "g".into(), control_id: "voice".into(), level: pick.map(|_| 0.5), pick, time }];
         assert_eq!(press(&ctx, &mut panel, "Turn on"), sent(Some(1), None));
-        assert_eq!(press(&ctx, &mut panel, "30 s"), sent(Some(1), Some(30_000.0)));
+        assert_eq!(press(&ctx, &mut panel, "30s"), sent(Some(1), Some(30_000.0)));
         panel.state.pinned.tiles[0].kind = voice(false, 8);
-        assert!(press(&ctx, &mut panel, "30 s").is_empty(), "cooling down");
+        assert!(press(&ctx, &mut panel, "30s").is_empty(), "cooling down");
         panel.state.pinned.tiles[0].kind = voice(true, 0);
         press(&ctx, &mut panel, "Muffled");
         assert_eq!(press(&ctx, &mut panel, "Turn off"), sent(None, None));

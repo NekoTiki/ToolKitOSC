@@ -71,7 +71,7 @@ fn order(control: &Value, act: Act, devices: &Devices, playing: &str) -> Option<
             };
             let (intensity, duration) = (within("intensity", devices.shock_power), within("duration", devices.shock_ms));
             let at = if control.get("mode").and_then(Value::as_str) == Some("Sound") { String::new() } else { format!(" at {intensity}%") };
-            return Some((json!({ "type": kind, "intensity": intensity, "duration": duration }), format!("{name}{at} for {} s", duration / 1000.0)));
+            return Some((json!({ "type": kind, "intensity": intensity, "duration": duration }), format!("{name}{at} for {}", crate::duration::text(duration as u64))));
         }
         _ if act == Act::Fire => return Some((json!({ "type": kind }), name.to_owned())),
         _ => return None
@@ -107,7 +107,7 @@ pub fn run(app: &AppHandle, target: &Target, act: Act, ends_cleanly: bool, confi
 
     let wait = crate::openshock::cooldown_left(app, &target.control_id);
     if wait > 0 {
-        return Answer::Refused(format!("Not done: {name} is cooling down, {wait} s left"));
+        return Answer::Refused(format!("Not done: {name} is cooling down, {} left", crate::duration::seconds(wait)));
     }
     if devices.ask && !confirmed {
         return Answer::Ask(format!("Say \"yes\" to fire {what}"));
@@ -168,9 +168,9 @@ mod tests {
         let control = |kind: &str, min: u32, max: u32| json!({ "type": kind, "name": "Leg", "intensity": { "min": min, "max": max }, "duration": { "min": 300, "max": 3000 } });
         let fire = |control: &Value, shock_power, shock_ms| order(control, Act::Fire, &Devices { shock_power, shock_ms, ..Default::default() }, "off").unwrap();
         let (command, what) = fire(&control("open-shock-choice", 0, 50), 10.0, 500.0);
-        assert_eq!((command, what.as_str()), (json!({ "type": "open-shock-choice", "intensity": 10.0, "duration": 500.0 }), "Leg at 10% for 0.5 s"));
-        assert_eq!(fire(&control("open-shock-choice", 0, 50), 100.0, 9000.0).1, "Leg at 50% for 3 s");
-        assert_eq!(fire(&control("open-shock-choice", 20, 50), 10.0, 100.0).1, "Leg at 20% for 0.3 s");
+        assert_eq!((command, what.as_str()), (json!({ "type": "open-shock-choice", "intensity": 10.0, "duration": 500.0 }), "Leg at 10% for 0.5s"));
+        assert_eq!(fire(&control("open-shock-choice", 0, 50), 100.0, 9000.0).1, "Leg at 50% for 3s");
+        assert_eq!(fire(&control("open-shock-choice", 20, 50), 10.0, 100.0).1, "Leg at 20% for 0.3s");
         assert_eq!(fire(&control("open-shock-fixed", 25, 25), 10.0, 500.0), (json!({ "type": "open-shock-fixed" }), "Leg".into()));
         assert_eq!(order(&control("open-shock-choice", 0, 50), Act::Level(100), &Devices::default(), "off"), None);
     }

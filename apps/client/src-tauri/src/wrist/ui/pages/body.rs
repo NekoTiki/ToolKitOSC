@@ -166,7 +166,7 @@ impl Body {
                 cx.actions.push(send(&part.cells[cell], None));
             }
             if over {
-                self.note = format!("Stopped after {} s, press again", longest / 1000);
+                self.note = format!("Stopped after {}, press again", crate::duration::text(longest));
             }
             return cx.forget_press();
         };

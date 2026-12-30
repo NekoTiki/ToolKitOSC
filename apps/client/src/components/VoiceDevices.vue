@@ -4,6 +4,7 @@ import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useAddons } from '@renderer/composables/useAddons'
 import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import type { VoiceCommandsControl, VoiceCommandsDevices } from '@renderer/lib/tauri-bridge'
+import { formatDuration } from '@toolkitosc/shared-ui'
 import { computed, ref, watch } from 'vue'
 
 const emit = defineEmits<{ change: [devices: VoiceCommandsDevices]; list: [] }>()
@@ -145,7 +146,7 @@ const lines = computed(() => {
             </div>
             <span class="flex items-baseline justify-between gap-3 text-sm font-medium text-highlighted">
               Viewer Shocker length
-              <b class="text-base tabular-nums">{{ (length / 1000).toFixed(1) }} s</b>
+              <b class="text-base tabular-nums">{{ formatDuration(length) }}</b>
             </span>
             <div class="flex min-h-11 items-center">
               <USlider

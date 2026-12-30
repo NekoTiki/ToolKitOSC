@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { useOpenShockControl } from '../composables/useOpenShockControl'
 import type { OpenShockControl } from '../types/controls'
+import { formatDuration } from '../utils/duration'
 import { SHOCK_MODES } from '../utils/shockModes'
 import ControlBase from './ControlBase.vue'
 
@@ -223,7 +224,7 @@ const fire = (): void => {
       />
       <!-- Just the seconds while cooling down: "COOLDOWN 3.0s" wrapped on the smallest tiles, and
       the hourglass plus the draining bar already say what it is. -->
-      {{ rolling ? 'ROLLING…' : coolingDown ? `${coolDown.toFixed(1)}s` : look.fire }}
+      {{ rolling ? 'ROLLING…' : coolingDown ? formatDuration(coolDown * 1000, 1) : look.fire }}
       <span
         v-if="rolling"
         class="absolute bottom-0 left-0 h-1 bg-error"

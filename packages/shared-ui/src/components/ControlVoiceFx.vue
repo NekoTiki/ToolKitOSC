@@ -5,6 +5,7 @@ import { useVoiceFxControl } from '../composables/useVoiceFxControl'
 import type { ControlLimits, VoiceFxControl, VoiceFxControlCommand, VoiceFxEffect } from '../types/controls'
 import { VOICE_FX_EFFECTS, voiceFxEffect } from '../types/controls'
 import { limitRange } from '../utils/controlLimits'
+import { formatCountdown, formatDuration } from '../utils/duration'
 import ControlBase from './ControlBase.vue'
 import Fader from './Fader.vue'
 
@@ -110,7 +111,7 @@ const BUTTON =
     <template #badge>
       <span
         class="grid size-5 shrink-0 place-items-center rounded-full bg-primary/15 text-primary"
-        :title="control.kind === 'timed' ? `${effect.label} for ${control.seconds} s` : effect.label"
+        :title="control.kind === 'timed' ? `${effect.label} for ${formatDuration(control.seconds * 1000)}` : effect.label"
       >
         <UIcon
           :name="control.kind === 'timed' ? 'i-lucide-timer' : effect.icon"
@@ -227,9 +228,9 @@ const BUTTON =
           class="size-4 shrink-0"
         />
         <span class="tabular-nums">
-          <template v-if="playsFor > 0">{{ Math.ceil(playsFor / 1000) }}s</template>
-          <template v-else-if="coolsFor > 0">{{ Math.ceil(coolsFor / 1000) }}s</template>
-          <template v-else>{{ pick ? '' : 'START · ' }}{{ control.seconds }}s</template>
+          <template v-if="playsFor > 0">{{ formatCountdown(playsFor) }}</template>
+          <template v-else-if="coolsFor > 0">{{ formatCountdown(coolsFor) }}</template>
+          <template v-else>{{ pick ? '' : 'START · ' }}{{ formatDuration(control.seconds * 1000) }}</template>
         </span>
         <span
           v-if="busy"

@@ -51,7 +51,7 @@ const FOLLOWS: { value: OverlayHud['follow']; label: string }[] = [
 ]
 
 const EVENTS: { key: Exclude<keyof OverlayNotify, 'to'>; label: string; description: string }[] = [
-  { key: 'shocks', label: 'Shocks and OWO', description: '"Sam fired Shocker · 40 % · 1.0 s". Never merged with anything else.' },
+  { key: 'shocks', label: 'Shocks and OWO', description: '"Sam fired Shocker · 40 % · 1s". Never merged with anything else.' },
   { key: 'toys', label: 'Toys', description: '"Sam set Lush to 80 %"' },
   { key: 'controls', label: 'Other controls', description: '"Alex turned on Ears"' },
   { key: 'viewers', label: 'Viewers joining', description: '"Mika joined · 4 watching"' },

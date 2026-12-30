@@ -222,8 +222,8 @@ pub fn describe(control: Option<&serde_json::Value>, kind: &str, name: &str, val
             let intensity = value.and_then(|v| v.get("intensity")).and_then(serde_json::Value::as_f64);
             let duration = value.and_then(|v| v.get("duration")).and_then(serde_json::Value::as_f64);
             let detail = match (intensity, duration) {
-                (_, Some(d)) if mode == Some("Sound") => format!("{:.1} s", d / 1000.0),
-                (Some(i), Some(d)) => format!("{} % · {:.1} s", i.round(), d / 1000.0),
+                (_, Some(d)) if mode == Some("Sound") => crate::duration::text(d as u64),
+                (Some(i), Some(d)) => format!("{} % · {}", i.round(), crate::duration::text(d as u64)),
                 _ => String::new()
             };
             (format!("fired {name}{}", match mode {
@@ -306,7 +306,7 @@ mod tests {
         assert_eq!(describe(None, "intiface-toy", "Lush", Some(&json!(0.8))).0, "set Lush to 80 %");
         assert_eq!(
             describe(Some(&control), "open-shock-shocker", "Shocker", Some(&json!({ "intensity": 40, "duration": 1000 }))),
-            ("fired Shocker".into(), "40 % · 1.0 s".into())
+            ("fired Shocker".into(), "40 % · 1s".into())
         );
     }
 }

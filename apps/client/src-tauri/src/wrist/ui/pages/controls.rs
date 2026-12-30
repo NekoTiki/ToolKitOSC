@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use crate::duration;
 use std::time::Duration;
 
 use egui::{Align, Align2, Color32, Layout, Rect, Sense, Stroke, Ui, UiBuilder, Vec2};
@@ -300,7 +301,7 @@ impl Grid {
         let TileKind::Shock { mode, power, time, wait } = &tile.kind else {
             return;
         };
-        let seconds = |ms: f64| format!("{:.1} s", ms / 1000.0);
+        let seconds = |ms: f64| duration::text(ms.round() as u64);
         let back = widgets::back_header(ui, cx, &tile.name, match mode { ShockMode::Shock => "Shock", ShockMode::Vibrate => "Vibration", ShockMode::Beep => "Beep" });
         let choice = self.choices.entry(tile.control_id.clone()).or_insert(Choice { power: power[0], time: time[0], pick: 0 });
         choice.power = choice.power.clamp(power[0], power[1]);
@@ -337,7 +338,7 @@ impl Grid {
         };
         let timed = *on && *left > 0;
         let status = match (on, timed) {
-            (true, true) => format!("{left} s left"),
+            (true, true) => format!("{} left", duration::seconds(*left)),
             (true, false) => "On".to_owned(),
             (false, _) => "Off".to_owned()
         };
@@ -370,8 +371,8 @@ impl Grid {
             cx.actions.push(send((!on).then_some(choice.pick), None));
         }
         let ready = !on && *left == 0;
-        let hint = if !on && *left > 0 { format!("Ready in {left} s") } else { "Then it stops".to_owned() };
-        if widgets::action(ui, cx, rect.with_min_x(split + GAP), &format!("{seconds} s"), &hint, timed, ready) {
+        let hint = if !on && *left > 0 { format!("Ready in {}", duration::seconds(*left)) } else { "Then it stops".to_owned() };
+        if widgets::action(ui, cx, rect.with_min_x(split + GAP), &duration::seconds(*seconds), &hint, timed, ready) {
             cx.actions.push(send(Some(choice.pick), Some(*seconds as f64 * 1000.0)));
         }
         if back {
@@ -504,7 +505,7 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             open = cx.clicked(rect);
         }
         TileKind::Muscles { power, wait, .. } => {
-            detail(&if *wait > 0 { format!("Ready in {wait} s") } else { format!("Up to {:.0} %", power * 100.0) });
+            detail(&if *wait > 0 { format!("Ready in {}", duration::seconds(*wait)) } else { format!("Up to {:.0} %", power * 100.0) });
             widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
             open = cx.clicked(rect);
         }
@@ -533,8 +534,8 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             detail(&match (timed, on, left) {
                 (false, true, _) => format!("{effect} · On"),
                 (false, false, _) => format!("{effect} · Off"),
-                (true, true, _) => format!("{effect} · {left} s left"),
-                (true, false, 1..) => format!("Ready in {left} s"),
+                (true, true, _) => format!("{effect} · {} left", duration::seconds(*left)),
+                (true, false, 1..) => format!("Ready in {}", duration::seconds(*left)),
                 (true, false, 0) => format!("{effect} · Press to start")
             });
             if !timed {
@@ -548,14 +549,14 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
             let effect = effects.get(*pick).map_or("", String::as_str);
             detail(&match (on, left) {
                 (true, 0) => format!("{effect} · On"),
-                (true, _) => format!("{effect} · {left} s left"),
+                (true, _) => format!("{effect} · {} left", duration::seconds(*left)),
                 _ => "Pick an effect".to_owned()
             });
             widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
             open = cx.clicked(rect);
         }
         TileKind::Shock { mode, power, time, wait } => {
-            detail(&if *wait > 0 { format!("Ready in {wait} s") } else if *mode == ShockMode::Beep { format!("Beep up to {:.1} s", time[1] / 1000.0) } else { format!("Up to {:.0} % · {:.1} s", power[1], time[1] / 1000.0) });
+            detail(&if *wait > 0 { format!("Ready in {}", duration::seconds(*wait)) } else if *mode == ShockMode::Beep { format!("Beep up to {}", duration::text(time[1] as u64)) } else { format!("Up to {:.0} % · {}", power[1], duration::text(time[1] as u64)) });
             widgets::icon(ui, corner, icon::NEXT, 18.0, theme.fg);
             open = cx.clicked(rect);
         }
@@ -601,7 +602,7 @@ fn show_tile(ui: &Ui, cx: &mut Cx, rect: Rect, tile: &Tile) -> bool {
                 ui.painter().with_clip_rect(filled).rect_filled(rect, TILE_ROUND, shade.gamma_multiply(0.55));
             }
             if *wait > 0 {
-                detail(&format!("Ready in {wait} s"));
+                detail(&format!("Ready in {}", duration::seconds(*wait)));
             } else {
                 detail(if progress > 0.0 { "Keep holding" } else if *mode == ShockMode::Beep { "Hold to beep" } else { "Hold to fire" });
             }

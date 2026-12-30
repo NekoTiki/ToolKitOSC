@@ -18,6 +18,7 @@ import { useBhaptics } from '@renderer/composables/useBhaptics'
 import { isTouched } from '@renderer/composables/useIntiface'
 import { useOwo } from '@renderer/composables/useOwo'
 import type { HapticsBhapticsTarget, HapticsSource } from '@renderer/lib/tauri-bridge'
+import { formatDuration } from '@toolkitosc/shared-ui'
 import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -225,7 +226,7 @@ const setAvatarEnabled = (enabled: boolean): void =>
         >
           <span class="grid min-w-0 flex-1">
             <b class="text-[14.5px] font-semibold text-highlighted">Touch priority</b>
-            <small class="text-xs text-muted">Above {{ pct(settings.priority.threshold) }} · grace {{ (settings.priority.graceMs / 1000).toFixed(1) }} s</small>
+            <small class="text-xs text-muted">Above {{ pct(settings.priority.threshold) }} · grace {{ formatDuration(settings.priority.graceMs) }}</small>
           </span>
           <UIcon
             name="i-lucide-chevron-right"
@@ -400,7 +401,7 @@ const setAvatarEnabled = (enabled: boolean): void =>
         <div class="grid gap-2">
           <div class="flex items-center justify-between gap-3 text-sm">
             <span class="text-muted">Viewers wait after the touch ends for</span>
-            <b class="font-semibold text-highlighted tabular-nums">{{ (settings.priority.graceMs / 1000).toFixed(1) }} s</b>
+            <b class="font-semibold text-highlighted tabular-nums">{{ formatDuration(settings.priority.graceMs) }}</b>
           </div>
           <USlider
             :model-value="settings.priority.graceMs"

@@ -1,5 +1,6 @@
 export * from './commandValue'
 export * from './controlLimits'
+export * from './duration'
 export * from './guestName'
 export * from './optionNames'
 export * from './shockModes'

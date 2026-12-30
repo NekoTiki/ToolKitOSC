@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IntifacePatternControl } from '@toolkitosc/shared-ui'
-import { DEFAULT_VIEWER_PATTERN_OPTIONS, limitRange, PatternRecorderBase, useIntifacePatternControl, VIEWER_PATTERN_ID } from '@toolkitosc/shared-ui'
+import { DEFAULT_VIEWER_PATTERN_OPTIONS, formatCountdown, formatDuration, limitRange, PatternRecorderBase, useIntifacePatternControl, VIEWER_PATTERN_ID } from '@toolkitosc/shared-ui'
 
 // "Make a pattern" on the share page: a viewer records a pattern for a Toy Pattern control with the
 // slider, the toy follows them live, and letting go plays it in a loop for everyone. It isn't saved.
@@ -50,7 +50,7 @@ const onStart = (): void => {
 }
 
 const onFinish = (kept: boolean): void => {
-  if (!kept) note.value = 'Too short. Hold the slider for at least 1 s.'
+  if (!kept) note.value = 'Too short. Hold the slider for at least 1s.'
   else emit('send', samples.value)
 }
 
@@ -68,19 +68,17 @@ const endsIn = computed(() => {
 
   if (!playing.value || !endsAt) return null
 
-  const seconds = Math.max(0, Math.round((endsAt - now.value.getTime()) / 1000))
-
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  return formatCountdown(endsAt - now.value.getTime())
 })
 
-const fmt = (ms: number): string => `${(ms / 1000).toFixed(1)} s`
+const fmt = (ms: number): string => formatDuration(ms, 1)
 
 const state = computed(() => recorder.value?.state ?? 'idle')
 
 const stopsAfterText = computed(() => {
   const ms = options.value.stopsAfterMs
 
-  return ms ? `for up to ${ms / 60_000} min` : 'until someone stops it'
+  return ms ? `for up to ${formatDuration(ms)}` : 'until someone stops it'
 })
 
 const status = computed(() => {

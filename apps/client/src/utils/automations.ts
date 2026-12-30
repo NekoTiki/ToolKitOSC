@@ -22,7 +22,7 @@ import type {
   VoiceFxTrigger
 } from '@renderer/lib/tauri-bridge'
 import type { ControlType, ControlTypes } from '@toolkitosc/shared-ui'
-import { BHAPTICS_EFFECTS, BHAPTICS_LAYOUT, OWO_SENSATIONS, voiceFxEffect } from '@toolkitosc/shared-ui'
+import { BHAPTICS_EFFECTS, BHAPTICS_LAYOUT, formatDuration, OWO_SENSATIONS, voiceFxEffect } from '@toolkitosc/shared-ui'
 
 // What each kind of "when" and "do" means, for the editor and the list. The backend checks the
 // same rules (src-tauri/src/automations/model.rs `validate`); this only keeps the editor from
@@ -180,22 +180,13 @@ export const defaultToyRun = (type: ToyRunType): ToyRun => {
   }
 }
 
-// model.rs format_duration: 0.5s, 2s, 1m 30s.
-const chatboxDuration = (ms: number): string => {
-  if (ms >= 60_000) {
-    const seconds = Math.round(ms / 1000)
-    return seconds % 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds / 60}m`
-  }
-  return `${Math.round(ms / 100) / 10}s`
-}
-
 // What an output step with "Send to chatbox" posts (model.rs chatbox_text): when it starts, then
 // when a toggle, hold or Off switches it off.
 export const outputChatboxMessages = (output: OutputAction, label: string): string[] => {
   switch (output.type) {
     case 'pulse':
       return [
-        `${label} activated for ${chatboxDuration(output.onMs)}${output.count > 1 ? `, ${output.count} times` : ''}`
+        `${label} activated for ${formatDuration(output.onMs)}${output.count > 1 ? `, ${output.count} times` : ''}`
       ]
     case 'hold':
     case 'toggle':
@@ -804,9 +795,6 @@ export const formatMs = (ms: number): string => `${Math.round(ms)} ms`
 const formatValue = (value: number, valueType: ParameterValueType): string =>
   valueType === 'Bool' ? (value ? 'on' : 'off') : String(value)
 
-// Seconds when it's a round number of them, like "held for 2 s".
-const formatSeconds = (ms: number): string => (ms % 1000 === 0 ? `${ms / 1000} s` : formatMs(ms))
-
 export type AppEventType = AppEvent['type']
 
 export const APP_EVENTS: Record<AppEventType, { label: string; description: string }> = {
@@ -856,7 +844,7 @@ export const describeVoiceFxStep = (step: VoiceFxAction): string => {
 
   const effect = step.effect ? voiceFxEffect(step.effect).label : 'the default voice effect'
 
-  return `${step.run === 'toggle' ? 'toggle' : 'turn on'} ${effect} at ${Math.round(step.level * 100)}%${step.seconds ? ` for ${step.seconds} s` : ''}`
+  return `${step.run === 'toggle' ? 'toggle' : 'turn on'} ${effect} at ${Math.round(step.level * 100)}%${step.seconds ? ` for ${formatDuration(step.seconds * 1000)}` : ''}`
 }
 
 const describeEvent = (event: AppEvent, context?: DescribeContext): string => {
@@ -892,7 +880,7 @@ export const describeWhen = (when: AutomationTrigger, context?: DescribeContext)
           : c.type === 'stops-changing'
             ? ` for ${formatMs(c.ms)}`
             : ''
-  const held = when.heldMs ? ` for ${formatSeconds(when.heldMs)}` : ''
+  const held = when.heldMs ? ` for ${formatDuration(when.heldMs)}` : ''
   return `${parameterName(when.parameter)} ${condition.label.toLowerCase()}${value}${held}`
 }
 

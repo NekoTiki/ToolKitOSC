@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ParameterCondition } from '@renderer/lib/tauri-bridge'
 import { MAX_HELD_MS, MAX_TAP_WINDOW_MS, MAX_TAPS } from '@renderer/utils/automations'
-import { seconds } from '@renderer/utils/automationSentence'
+import { formatDuration } from '@toolkitosc/shared-ui'
 
 // The values of "is between", "taps" and "stops changing", which aren't a single number.
 const condition = defineModel<ParameterCondition>({ required: true })
@@ -65,7 +65,7 @@ const clamp = (value: number | string, min: number, max: number): number => Math
       aria-label="Within milliseconds"
       @update:model-value="condition.type === 'taps' && (condition.withinMs = clamp($event, 100, MAX_TAP_WINDOW_MS))"
     />
-    ms ({{ seconds(condition.withinMs) }})
+    ms ({{ formatDuration(condition.withinMs) }})
   </div>
 
   <div
@@ -83,6 +83,6 @@ const clamp = (value: number | string, min: number, max: number): number => Math
       aria-label="Quiet milliseconds"
       @update:model-value="condition.type === 'stops-changing' && (condition.ms = clamp($event, 100, MAX_HELD_MS))"
     />
-    ms ({{ seconds(condition.ms) }}) after its last change
+    ms ({{ formatDuration(condition.ms) }}) after its last change
   </div>
 </template>

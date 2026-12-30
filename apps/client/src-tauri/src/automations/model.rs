@@ -774,28 +774,11 @@ pub enum BoardNote {
     Off
 }
 
-/// E.g. `0.5s`, `2s`, `1m 30s`.
-pub fn format_duration(ms: u32) -> String {
-    if ms >= 60_000 {
-        let seconds = (ms + 500) / 1000;
-        return match seconds % 60 {
-            0 => format!("{}m", seconds / 60),
-            rest => format!("{}m {rest}s", seconds / 60)
-        };
-    }
-    let tenths = (ms + 50) / 100;
-    if tenths % 10 == 0 {
-        format!("{}s", tenths / 10)
-    } else {
-        format!("{}.{}s", tenths / 10, tenths % 10)
-    }
-}
-
 /// The chatbox message for an output, named by its label in Settings › ESP32 boards.
 pub fn chatbox_text(label: &str, note: BoardNote) -> String {
     let text = match note {
-        BoardNote::Pulse { on_ms, count: 0 | 1 } => format!("{label} activated for {}", format_duration(on_ms)),
-        BoardNote::Pulse { on_ms, count } => format!("{label} activated for {}, {count} times", format_duration(on_ms)),
+        BoardNote::Pulse { on_ms, count: 0 | 1 } => format!("{label} activated for {}", crate::duration::text(on_ms)),
+        BoardNote::Pulse { on_ms, count } => format!("{label} activated for {}, {count} times", crate::duration::text(on_ms)),
         BoardNote::On => format!("{label} activated"),
         BoardNote::Off => format!("{label} turned off")
     };
@@ -822,17 +805,17 @@ pub fn validate(automation: &Automation) -> Result<(), String> {
                 return Err("Only a state, like \"is on\", can wait to be held.".into());
             }
             if *held_ms > MAX_HELD_MS {
-                return Err(format!("It can wait up to {} s to be held.", MAX_HELD_MS / 1000));
+                return Err(format!("It can wait up to {} to be held.", crate::duration::text(MAX_HELD_MS)));
             }
             if !also.is_empty() && (!condition.is_moment() || also.len() > MAX_ALSO || also.iter().any(|a| a.is_empty() || a == parameter)) {
                 return Err(format!("Up to {MAX_ALSO} more parameters, each different, and only for a moment like \"turns on\"."));
             }
             match condition {
                 Condition::Taps { count, within_ms } if !(2..=MAX_TAPS).contains(count) || !(1..=MAX_TAP_WINDOW_MS).contains(within_ms) => {
-                    return Err(format!("Taps count 2 to {MAX_TAPS} times, within up to {} s.", MAX_TAP_WINDOW_MS / 1000));
+                    return Err(format!("Taps count 2 to {MAX_TAPS} times, within up to {}.", crate::duration::text(MAX_TAP_WINDOW_MS)));
                 }
                 Condition::StopsChanging { ms } if !(100..=MAX_HELD_MS).contains(ms) => {
-                    return Err(format!("It can wait from 0.1 to {} s for it to stop changing.", MAX_HELD_MS / 1000));
+                    return Err(format!("It can wait from 0.1s to {} for it to stop changing.", crate::duration::text(MAX_HELD_MS)));
                 }
                 Condition::IsBetween { min, max } if min >= max => return Err("The low end has to be under the high end.".into()),
                 _ => {}
@@ -1074,7 +1057,7 @@ fn validate_step(step: &Step, runs: Runs, trigger: Option<&str>) -> Result<(), S
             match run {
                 ControlRun::Pulse { value, ms } => {
                     if !(0.0..=1.0).contains(value) || *ms == 0 || *ms > MAX_TOY_PULSE_MS {
-                        return Err(format!("A toy pulse needs an intensity and up to {} s.", MAX_TOY_PULSE_MS / 1000));
+                        return Err(format!("A toy pulse needs an intensity and up to {}.", crate::duration::text(MAX_TOY_PULSE_MS)));
                     }
                 }
                 ControlRun::Follow { min, max } => {
@@ -1088,12 +1071,12 @@ fn validate_step(step: &Step, runs: Runs, trigger: Option<&str>) -> Result<(), S
         Action::Profile { .. } | Action::StopEverything | Action::LeashEnabled { .. } => {}
         Action::VoiceFx { level, seconds, .. } => {
             if !(0.0..=1.0).contains(level) || *seconds > MAX_VOICE_FX_SECONDS {
-                return Err(format!("A voice effect needs a strength and up to {} min.", MAX_VOICE_FX_SECONDS / 60));
+                return Err(format!("A voice effect needs a strength and up to {}.", crate::duration::seconds(MAX_VOICE_FX_SECONDS)));
             }
         }
         Action::BhapticsPulse { position, motors, intensity, ms } => {
             if !(0.0..=1.0).contains(intensity) || *ms == 0 || *ms > MAX_BHAPTICS_PULSE_MS {
-                return Err(format!("A bHaptics pulse needs an intensity and up to {} s.", MAX_BHAPTICS_PULSE_MS / 1000));
+                return Err(format!("A bHaptics pulse needs an intensity and up to {}.", crate::duration::text(MAX_BHAPTICS_PULSE_MS)));
             }
             if motors.iter().any(|motor| *motor >= position.motors()) {
                 return Err("That motor isn't on this device.".into());
@@ -1130,7 +1113,7 @@ fn validate_step(step: &Step, runs: Runs, trigger: Option<&str>) -> Result<(), S
                 ToyRun::Ramp { from, to, ms } => level(from) && level(to) && (1..=MAX_TOY_PULSE_MS).contains(ms)
             };
             if !ok {
-                return Err(format!("Toy levels go from 0 to 100 %, and a pulse or ramp lasts up to {} s.", MAX_TOY_PULSE_MS / 1000));
+                return Err(format!("Toy levels go from 0 to 100 %, and a pulse or ramp lasts up to {}.", crate::duration::text(MAX_TOY_PULSE_MS)));
             }
         }
         Action::ToyPattern { pattern_id, ms, while_held, .. } => {
@@ -1426,11 +1409,6 @@ mod tests {
 
     #[test]
     fn output_chatbox_text() {
-        assert_eq!(format_duration(500), "0.5s");
-        assert_eq!(format_duration(2000), "2s");
-        assert_eq!(format_duration(1500), "1.5s");
-        assert_eq!(format_duration(60_000), "1m");
-        assert_eq!(format_duration(90_000), "1m 30s");
         assert_eq!(chatbox_text("Buzzer", BoardNote::Pulse { on_ms: 2000, count: 1 }), "Buzzer activated for 2s");
         assert_eq!(chatbox_text("Buzzer", BoardNote::Pulse { on_ms: 500, count: 3 }), "Buzzer activated for 0.5s, 3 times");
         assert_eq!(chatbox_text("Lamp", BoardNote::On), "Lamp activated");

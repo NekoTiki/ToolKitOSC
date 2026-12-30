@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { formatDuration } from '@toolkitosc/shared-ui'
+
 import type { Attempt, LiveAttempt } from '~/types/aiAttempts'
 
 // Fully self-contained: fetching, pagination, the failure/provider filters, the live WS connection
@@ -310,7 +312,7 @@ function toggleError(id: number): void {
               />{{ attempt.profileLabel }}
             </small>
           </div>
-          <span class="font-mono text-xs text-muted tabular-nums max-sm:col-start-2">{{ elapsedSeconds(attempt.startedAt).toFixed(1) }}s</span>
+          <span class="font-mono text-xs text-muted tabular-nums max-sm:col-start-2">{{ formatDuration(elapsedSeconds(attempt.startedAt) * 1000, 1) }}</span>
         </div>
 
         <div
@@ -355,7 +357,7 @@ function toggleError(id: number): void {
           </div>
           <div class="grid justify-items-end gap-1 font-mono text-xs whitespace-nowrap text-muted max-sm:col-start-2 max-sm:flex max-sm:items-center max-sm:justify-between">
             <span>
-              <template v-if="attempt.durationMs !== null">{{ (attempt.durationMs / 1000).toFixed(1) }}s · </template><NuxtTime
+              <template v-if="attempt.durationMs !== null">{{ formatDuration(attempt.durationMs, 1) }} · </template><NuxtTime
                 :datetime="attempt.createdAt"
                 relative
               />

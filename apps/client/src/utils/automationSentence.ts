@@ -12,7 +12,7 @@ import type { DescribeContext } from '@renderer/utils/automations'
 import { CONDITIONS, describeVoiceFxStep, describeVoiceFxWhen, formatClock, formatMinutes, parameterName, toysLabel, triggerCondition, WEEKDAYS } from '@renderer/utils/automations'
 import { builtinGuardText, builtinWhenText } from '@renderer/utils/builtinParameters'
 import type { ControlType } from '@toolkitosc/shared-ui'
-import { BHAPTICS_EFFECTS, BHAPTICS_LAYOUT, isOpenShockControl, optionLabel, OWO_SENSATIONS } from '@toolkitosc/shared-ui'
+import { BHAPTICS_EFFECTS, BHAPTICS_LAYOUT, formatDuration, isOpenShockControl, optionLabel, OWO_SENSATIONS } from '@toolkitosc/shared-ui'
 
 // An automation as one plain sentence ("When Boop turns on, buzz Lush at 60% for 2 s, any time,
 // every time."), for the list and the Easy editor. Names and values are `strong`, so the page can
@@ -48,10 +48,6 @@ const rich = (strings: TemplateStringsArray, ...values: (string | Rich[number])[
   })
 
 const pct = (value: number): string => `${Math.round(value * 100)}%`
-
-// 2 s, 1.75 s, 1 min.
-export const seconds = (ms: number): string =>
-  ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} min` : `${Math.round(ms / 10) / 100} s`
 
 const parameterLabel = (address: string, context?: DescribeContext): string =>
   context?.controlForParameter?.(address)?.name ?? parameterName(address)
@@ -123,7 +119,7 @@ export const sentenceWhen = (when: AutomationTrigger, context?: DescribeContext)
       const builtin = builtinWhenText(when)
       if (builtin) {
         const text = rich`${builtin.before}${strong(builtin.name)}`
-        if (when.heldMs) text.push(...rich` for at least ${strong(seconds(when.heldMs))}`)
+        if (when.heldMs) text.push(...rich` for at least ${strong(formatDuration(when.heldMs))}`)
         return text
       }
       const name = strong(parameterLabel(when.parameter, context))
@@ -155,12 +151,12 @@ export const sentenceWhen = (when: AutomationTrigger, context?: DescribeContext)
           case 'is-between':
             return subject(rich` is between ${strong(pct(condition.min))} and ${strong(pct(condition.max))}`)
           case 'taps':
-            return subject(rich` is tapped ${strong(`${condition.count} times`)} within ${strong(seconds(condition.withinMs))}`)
+            return subject(rich` is tapped ${strong(`${condition.count} times`)} within ${strong(formatDuration(condition.withinMs))}`)
           case 'stops-changing':
-            return subject(rich` stops changing for ${strong(seconds(condition.ms))}`)
+            return subject(rich` stops changing for ${strong(formatDuration(condition.ms))}`)
         }
       })()
-      if (when.heldMs) text.push(...rich` for at least ${strong(seconds(when.heldMs))}`)
+      if (when.heldMs) text.push(...rich` for at least ${strong(formatDuration(when.heldMs))}`)
       if (when.anyAvatar) text.push(...rich` on any avatar`)
       return text
     }
@@ -192,7 +188,7 @@ const controlStep = (step: ControlAction, context?: DescribeContext): Rich => {
   const { run } = step
   switch (run.type) {
     case 'pulse':
-      return rich`buzz ${name} at ${strong(pct(run.value))} for ${strong(seconds(run.ms))}`
+      return rich`buzz ${name} at ${strong(pct(run.value))} for ${strong(formatDuration(run.ms))}`
     case 'toggle':
       return rich`flip ${name}`
     case 'press':
@@ -223,7 +219,7 @@ const controlStep = (step: ControlAction, context?: DescribeContext): Rich => {
 const boardOutput = (output: OutputAction, name: Rich[number]): Rich => {
   switch (output.type) {
     case 'pulse':
-      return [...rich`switch on ${name} for ${strong(seconds(output.onMs))}`, ...(output.count > 1 ? rich`, ${strong(`${output.count} times`)}` : [])]
+      return [...rich`switch on ${name} for ${strong(formatDuration(output.onMs))}`, ...(output.count > 1 ? rich`, ${strong(`${output.count} times`)}` : [])]
     case 'toggle':
       return rich`flip ${name}`
     case 'off':
@@ -273,7 +269,7 @@ export const sentenceStep = (step: AutomationStep, context?: DescribeContext): R
     case 'voice-fx':
       return [{ text: describeVoiceFxStep(step) }]
     case 'bhaptics-pulse':
-      return rich`buzz your bHaptics ${strong(BHAPTICS_LAYOUT[step.position].label.toLowerCase())} at ${strong(pct(step.intensity))} for ${strong(seconds(step.ms))}`
+      return rich`buzz your bHaptics ${strong(BHAPTICS_LAYOUT[step.position].label.toLowerCase())} at ${strong(pct(step.intensity))} for ${strong(formatDuration(step.ms))}`
     case 'bhaptics-effect':
       return rich`play ${strong(BHAPTICS_EFFECTS.find((e) => e.id === step.effect)?.label ?? 'an effect')} on your bHaptics gear`
     case 'owo-sensation':
@@ -283,18 +279,18 @@ export const sentenceStep = (step: AutomationStep, context?: DescribeContext): R
       const { run } = step
       switch (run.type) {
         case 'pulse':
-          return rich`buzz ${toys} at ${strong(pct(run.level))} for ${strong(seconds(run.ms))}`
+          return rich`buzz ${toys} at ${strong(pct(run.level))} for ${strong(formatDuration(run.ms))}`
         case 'hold':
           return rich`buzz ${toys} at ${strong(pct(run.level))} for as long as it lasts`
         case 'follow':
           return [...rich`buzz ${toys} with it`, ...range(run.min, run.max)]
         case 'ramp':
-          return rich`fade ${toys} from ${strong(pct(run.from))} to ${strong(pct(run.to))} over ${strong(seconds(run.ms))}`
+          return rich`fade ${toys} from ${strong(pct(run.from))} to ${strong(pct(run.to))} over ${strong(formatDuration(run.ms))}`
       }
     }
     case 'toy-pattern': {
       const text = rich`play ${strong(context?.patternName?.(step.patternId) ?? step.patternId)} on ${strong(toysLabel(step.toys))}`
-      return [...text, ...(step.whileHeld ? rich` for as long as it lasts` : rich` for ${strong(seconds(step.ms))}`)]
+      return [...text, ...(step.whileHeld ? rich` for as long as it lasts` : rich` for ${strong(formatDuration(step.ms))}`)]
     }
     case 'stop-toys':
       return [strong('stop your toys')]
@@ -375,11 +371,11 @@ const sentenceGuard = (guard: AutomationGuard, context?: DescribeContext): Rich 
 export const sentenceOnly = (guards: AutomationGuard[], context?: DescribeContext, any = false): Rich | null =>
   guards.length ? [{ text: 'only when ' }, ...guards.flatMap((guard, i) => [...(i ? [{ text: any ? ' or ' : ' and ' }] : []), ...sentenceGuard(guard, context)])] : null
 
-export const sentenceOften = (cooldownMs: number): Rich => (cooldownMs ? rich`at most every ${strong(seconds(cooldownMs))}` : [strong('every time')])
+export const sentenceOften = (cooldownMs: number): Rich => (cooldownMs ? rich`at most every ${strong(formatDuration(cooldownMs))}` : [strong('every time')])
 
 // When a step starts, after "then".
 const stepAfter = (step: AutomationStep): string => {
-  const wait = step.delayMs ? ` ${seconds(step.delayMs)}` : ''
+  const wait = step.delayMs ? ` ${formatDuration(step.delayMs)}` : ''
   return step.afterPrevious ? ` once that's done${wait ? ` and${wait} more` : ''}` : wait ? ` after${wait}` : ''
 }
 
@@ -410,14 +406,14 @@ export const easyExtras = (automation: Automation): string[] => {
   if (when.kind === 'avatar-parameter') {
     if (when.anyAvatar) extras.push('Runs on any avatar with this parameter')
     if (when.also?.length) extras.push(`Also starts from ${when.also.length} more parameter${when.also.length > 1 ? 's' : ''}`)
-    if (!EASY_HELD.includes(when.heldMs)) extras.push(`Has to last ${seconds(when.heldMs)} first`)
+    if (!EASY_HELD.includes(when.heldMs)) extras.push(`Has to last ${formatDuration(when.heldMs)} first`)
   }
   automation.then.forEach((step, i) => {
     const n = i + 1
-    if (!EASY_DELAYS.includes(step.delayMs)) extras.push(`Step ${n} waits ${seconds(step.delayMs)}`)
+    if (!EASY_DELAYS.includes(step.delayMs)) extras.push(`Step ${n} waits ${formatDuration(step.delayMs)}`)
     if (step.afterPrevious) extras.push(`Step ${n} waits for the step before to be done`)
     if (step.kind === 'control') {
-      if (step.run.type === 'pulse' && !EASY_PULSES.includes(step.run.ms)) extras.push(`Step ${n} lasts ${seconds(step.run.ms)}`)
+      if (step.run.type === 'pulse' && !EASY_PULSES.includes(step.run.ms)) extras.push(`Step ${n} lasts ${formatDuration(step.run.ms)}`)
       if (step.run.type === 'follow' && (step.run.min !== 0 || step.run.max !== 1)) extras.push(`Step ${n} follows within a range`)
     }
     if (step.kind === 'avatar-parameter' && step.set.type === 'follow' && (step.set.min !== 0 || step.set.max !== 1)) {
@@ -426,10 +422,10 @@ export const easyExtras = (automation: Automation): string[] => {
     if (step.kind === 'board-output') {
       const { output } = step
       if (output.type === 'pulse' && output.count > 1) extras.push(`Step ${n} repeats ${output.count} times`)
-      if (output.type === 'pulse' && !EASY_PULSES.includes(output.onMs)) extras.push(`Step ${n} lasts ${seconds(output.onMs)}`)
+      if (output.type === 'pulse' && !EASY_PULSES.includes(output.onMs)) extras.push(`Step ${n} lasts ${formatDuration(output.onMs)}`)
       if (output.type === 'follow' && (output.min !== 0 || output.max !== 1)) extras.push(`Step ${n} dims within a range`)
     }
   })
-  if (!EASY_COOLDOWNS.includes(automation.cooldownMs)) extras.push(`Waits ${seconds(automation.cooldownMs)} between runs`)
+  if (!EASY_COOLDOWNS.includes(automation.cooldownMs)) extras.push(`Waits ${formatDuration(automation.cooldownMs)} between runs`)
   return extras
 }

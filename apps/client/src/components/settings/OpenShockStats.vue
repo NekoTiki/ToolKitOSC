@@ -5,7 +5,7 @@ import type { OpenShockStats } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import type { Mode, ModeTotal, Period } from '@renderer/utils/openShockStats'
 import { byMode, countOf, firstDay } from '@renderer/utils/openShockStats'
-import { SHOCK_MODES } from '@toolkitosc/shared-ui'
+import { formatDuration, SHOCK_MODES } from '@toolkitosc/shared-ui'
 import { useLocalStorage } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 
@@ -61,11 +61,10 @@ const shockers = computed(() =>
 )
 
 const named = ({ mode, count }: ModeTotal): string => `${count.toLocaleString()} ${SHOCK_MODES[mode].noun}${count === 1 ? '' : 's'}`
-const lasted = (seconds: number): string => (seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`)
 const details = (item: ModeTotal): string => {
   const strength = item.mode === 'Sound' ? '' : ` · average ${Math.round(item.average)}% · strongest ${item.strongest}%`
 
-  return `${lasted(item.seconds)} in total${strength}`
+  return `${formatDuration(item.seconds * 1000, 0)} in total${strength}`
 }
 </script>
 

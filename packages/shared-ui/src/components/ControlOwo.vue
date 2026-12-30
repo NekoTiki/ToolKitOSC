@@ -5,6 +5,7 @@ import { useOwoControl } from '../composables/useOwoControl'
 import type { ControlLimits, OwoControl, OwoControlCommand, OwoMuscle } from '../types/controls'
 import { OWO_MIN_COOLDOWN_MS, OWO_MUSCLES, OWO_SENSATIONS } from '../types/controls'
 import { limitRange } from '../utils/controlLimits'
+import { formatCountdown } from '../utils/duration'
 import ControlBase from './ControlBase.vue'
 
 // The OWO Skin: one side of the torso as its muscle groups. Pick a sensation, then tap a muscle and
@@ -171,7 +172,7 @@ const play = (muscle: OwoMuscle): void => {
       <small
         class="min-h-[1.4em] truncate text-xs text-muted tabular-nums"
         aria-live="polite"
-      >{{ waiting ? `${status} · wait ${Math.ceil((waitUntil - now) / 1000)} s` : status || 'Tap a muscle to play it' }}</small>
+      >{{ waiting ? `${status} · wait ${formatCountdown(waitUntil - now)}` : status || 'Tap a muscle to play it' }}</small>
     </div>
   </ControlBase>
 </template>

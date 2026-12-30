@@ -8,7 +8,7 @@ import { useControls } from '@renderer/composables/useControls'
 import { useVoiceFx } from '@renderer/composables/useVoiceFx'
 import type { VoiceFxDevices, VoiceFxHold } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
-import { VOICE_FX_EFFECTS, voiceFxEffect } from '@toolkitosc/shared-ui'
+import { formatCountdown, VOICE_FX_EFFECTS, voiceFxEffect } from '@toolkitosc/shared-ui'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 // Voice effects: your microphone goes through the app before VRChat hears it. Three tabs: what's
@@ -55,7 +55,7 @@ const who = (hold: VoiceFxHold): { name: string; via: string } => {
   }
 }
 
-const left = (hold: VoiceFxHold): string => (hold.endsAt ? `${Math.max(0, Math.ceil((hold.endsAt - now.value) / 1000))} s left` : 'Until it lets go')
+const left = (hold: VoiceFxHold): string => (hold.endsAt ? `${formatCountdown(hold.endsAt - now.value)} left` : 'Until it lets go')
 
 const failed = (title: string) => (error: unknown) => toast.add({ title, description: String(error), color: 'error', icon: 'i-lucide-circle-x' })
 
@@ -165,8 +165,8 @@ const GUIDES: Record<Guide, { title: string; icon: string; description: string; 
 
 const RELEASES = [
   { value: '0' as const, label: 'Right away' },
-  { value: '1000' as const, label: 'After 1 s' },
-  { value: '3000' as const, label: 'After 3 s' }
+  { value: '1000' as const, label: 'After 1s' },
+  { value: '3000' as const, label: 'After 3s' }
 ]
 const release = computed({
   get: () => (settings.value?.mouth.releaseMs === 0 ? '0' : (settings.value?.mouth.releaseMs ?? 1000) >= 3000 ? '3000' : '1000'),

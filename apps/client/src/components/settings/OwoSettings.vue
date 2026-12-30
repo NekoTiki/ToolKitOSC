@@ -7,6 +7,7 @@ import FormSection from '@renderer/components/ui/FormSection.vue'
 import { OWO_MUSCLES, useOwo } from '@renderer/composables/useOwo'
 import type { OwoMuscle, OwoTesterEntry } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
+import { formatDuration } from '@toolkitosc/shared-ui'
 import { computed, onUnmounted, ref, watch } from 'vue'
 
 // Settings > OWO: the link to the OWO app, a check of the worn avatar and each muscle live, with
@@ -149,7 +150,7 @@ const testMuscles = async (): Promise<void> => {
         class="grid grid-cols-[4.5rem_4rem_minmax(0,1fr)] gap-2"
         :class="entry.stop ? 'text-warning' : undefined"
       >
-        <span class="tabular-nums">{{ (entry.atMs / 1000).toFixed(2) }} s</span>
+        <span class="tabular-nums">{{ formatDuration(entry.atMs, 2) }}</span>
         <span
           class="tabular-nums"
           :class="gap(index)?.late ? 'text-error' : undefined"

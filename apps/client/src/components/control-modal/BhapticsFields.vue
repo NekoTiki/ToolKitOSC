@@ -2,7 +2,7 @@
 import CheckChip from '@renderer/components/ui/CheckChip.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import type { BhapticsControl, BhapticsPosition } from '@toolkitosc/shared-ui'
-import { BHAPTICS_EFFECTS } from '@toolkitosc/shared-ui'
+import { BHAPTICS_EFFECTS,formatDuration } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 
 // The bHaptics control's options: which part of the body the tile shows, how fine its grid is, and
@@ -142,7 +142,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
           @update:model-value="fromSlider($event, (value) => (maxIntensity = value))"
         />
       </UFormField>
-      <UFormField :label="`Tap length: ${(pulseMs / 1000).toFixed(1)} s`">
+      <UFormField :label="`Tap length: ${formatDuration(pulseMs)}`">
         <USlider
           :model-value="pulseMs"
           :min="100"
@@ -152,7 +152,7 @@ const fromSlider = (value: number | number[] | undefined, apply: (value: number)
         />
       </UFormField>
       <UFormField
-        :label="`Longest hold: ${maxHoldMs / 1000} s`"
+        :label="`Longest hold: ${formatDuration(maxHoldMs)}`"
         description="A drag is cut off after this and needs a new press."
       >
         <USlider
