@@ -113,10 +113,9 @@ async function signIn(): Promise<void> {
   if (!verified.ok) throw loginFailed(`VRChat answered ${verified.status} to the two-factor code`)
 }
 
-export async function readVrchatProfile(vrchatId: string): Promise<{ displayName: string; bio: string } | null> {
+async function read<T>(path: string): Promise<T | null> {
   if (!canVerifyVrchat()) throw unavailable('This server can’t verify VRChat accounts')
 
-  const path = `/profile/${encodeURIComponent(vrchatId)}`
   let response = await call(path)
 
   if (response.status === 401) {
@@ -128,7 +127,15 @@ export async function readVrchatProfile(vrchatId: string): Promise<{ displayName
   if (response.status === 404) return null
   if (!response.ok) throw unavailable(`VRChat answered ${response.status}. Try again in a few minutes.`)
 
-  const { displayName, bio } = (await response.json()) as { displayName: string; bio?: string | null }
+  return (await response.json()) as T
+}
+
+export async function readVrchatProfile(vrchatId: string): Promise<{ displayName: string; bio: string } | null> {
+  const profile = await read<{ displayName: string; bio?: string | null }>(`/profile/${encodeURIComponent(vrchatId)}`)
+
+  if (!profile) return null
+
+  const { displayName, bio } = profile
 
   if (bio === undefined) {
     sendAlert('vrchat-bio', 'VRChat no longer sends the bio, so nobody can verify their VRChat account.')
@@ -136,6 +143,12 @@ export async function readVrchatProfile(vrchatId: string): Promise<{ displayName
   }
 
   return { displayName, bio: bio ?? '' }
+}
+
+export async function readVrchatStatus(vrchatId: string): Promise<string> {
+  const user = await read<{ statusDescription?: string | null }>(`/users/${encodeURIComponent(vrchatId)}`)
+
+  return user?.statusDescription ?? ''
 }
 
 export async function findVrchatName(vrchatId: string): Promise<string | null> {

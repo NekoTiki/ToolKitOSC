@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { bioHasCode, nameFromProfilePage, newVerifyCode, parseVrchatId, totp } from '../server/utils/vrchatCode'
+import { hasVerifyCode, nameFromProfilePage, newVerifyCode, parseVrchatId, totp } from '../server/utils/vrchatCode'
 
 const ID = 'usr_01234567-89ab-cdef-0123-456789abcdef'
 
@@ -16,13 +16,13 @@ describe('parseVrchatId', () => {
   })
 })
 
-describe('the bio code', () => {
-  it('is found anywhere in the bio, in any case', () => {
+describe('the verify code', () => {
+  it('is found anywhere in the text, in any case', () => {
     const code = newVerifyCode()
 
     expect(code).toMatch(/^TKOSC[A-Z0-9]{8}$/)
-    expect(bioHasCode(`hello\n${code.toLowerCase()} bye`, code)).toBe(true)
-    expect(bioHasCode('hello', code)).toBe(false)
+    expect(hasVerifyCode(`hello\n${code.toLowerCase()} bye`, code)).toBe(true)
+    expect(hasVerifyCode('hello', code)).toBe(false)
   })
 })
 

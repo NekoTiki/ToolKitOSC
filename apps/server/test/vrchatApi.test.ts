@@ -66,6 +66,13 @@ describe('readVrchatProfile', () => {
     expect(sendAlert).toHaveBeenCalledOnce()
   })
 
+  it('reads the status text', async () => {
+    fetchMock.mockResolvedValueOnce(answer(200, { statusDescription: 'TKOSC' })).mockResolvedValueOnce(answer(200, {}))
+    expect(await api.readVrchatStatus('usr_1')).toBe('TKOSC')
+    expect(await api.readVrchatStatus('usr_1')).toBe('')
+    expect(fetchMock.mock.calls[0]![0]).toMatch(/\/users\/usr_1$/)
+  })
+
   it('stops asking after a refused sign-in', async () => {
     fetchMock.mockImplementation(async () => answer(401, {}))
     await expect(api.readVrchatProfile('usr_1')).rejects.toMatchObject({ statusCode: 503 })

@@ -132,8 +132,8 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh))
         </p>
         <template v-else-if="account.code">
           <p class="text-[13px] text-muted">
-            Add this code anywhere in your VRChat bio, save your profile, then press <b class="font-semibold text-default">Verify</b>.
-            It works until {{ expires }}, and you can remove it from your bio afterwards.
+            Put this code in your VRChat status or bio, save, then press <b class="font-semibold text-default">Verify</b>.
+            It works until {{ expires }}, and you can remove it afterwards.
           </p>
           <div class="flex min-h-13.5 flex-wrap items-center gap-2 rounded-field well py-1.5 pr-1.5 pl-3.5">
             <span class="min-w-40 flex-1 font-mono text-base text-highlighted select-all">{{ account.code }}</span>
@@ -159,7 +159,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh))
           class="flex flex-wrap items-center justify-between gap-3"
         >
           <p class="text-[13px] text-muted">
-            Prove this account is yours with a code in your VRChat bio.
+            Prove this account is yours with a code in your VRChat status or bio.
           </p>
           <UButton
             icon="i-lucide-badge-check"

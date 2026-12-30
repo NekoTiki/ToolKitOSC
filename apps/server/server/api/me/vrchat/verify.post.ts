@@ -14,8 +14,8 @@ export default defineEventHandler(async (event) => {
 
   if (!profile) throw createError({ statusCode: 404, statusMessage: 'This VRChat account no longer exists' })
 
-  if (!bioHasCode(profile.bio, account.code)) {
-    throw createError({ statusCode: 422, statusMessage: 'The code isn’t in your bio yet. Save your profile, then try again.' })
+  if (!hasVerifyCode(profile.bio, account.code) && !hasVerifyCode(await readVrchatStatus(account.vrchatId), account.code)) {
+    throw createError({ statusCode: 422, statusMessage: 'The code isn’t in your status or bio yet. Save it in VRChat, then try again.' })
   }
 
   await markVrchatVerified(discordId, account.vrchatId, account.code, profile.displayName)

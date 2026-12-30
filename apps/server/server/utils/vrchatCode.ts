@@ -14,8 +14,8 @@ export function newVerifyCode(): string {
   return `TKOSC${Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')}`
 }
 
-export function bioHasCode(bio: string, code: string): boolean {
-  return bio.toUpperCase().includes(code)
+export function hasVerifyCode(text: string, code: string): boolean {
+  return text.toUpperCase().includes(code)
 }
 
 export function nameFromProfilePage(html: string): string | null {
