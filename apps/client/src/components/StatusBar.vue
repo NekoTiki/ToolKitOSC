@@ -21,12 +21,12 @@ const serverTone = computed<StatusTone>(() =>
 
 const go = (to: string): void => void router.push(to)
 
-// A shock Rust couldn't deliver (see src-tauri/src/openshock). StatusBar is always mounted, so the
-// listener is registered once.
-api.onOpenShockError((message) => notify({ title: 'OpenShock', description: message, icon: 'i-lucide-zap', color: 'error', to: '/settings/openshock' }))
+// A shock Rust couldn't deliver (see src-tauri/src/openshock).
+const errorListener = api.onOpenShockError((message) => notify({ title: 'OpenShock', description: message, icon: 'i-lucide-zap', color: 'error', to: '/settings/openshock' }))
 
 onMounted(open)
 onBeforeUnmount(close)
+onBeforeUnmount(() => void errorListener.then((unlisten) => unlisten()))
 </script>
 
 <template>

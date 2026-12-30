@@ -82,9 +82,7 @@ export const serverApi = {
   // The rules viewer commands are checked against, in Rust.
   serverSetPolicy: (policy: ServerPolicy): Promise<void> => invoke('server_set_policy', { policy }),
   // A viewer's command Rust checked and ran (or accepted without a control to run), to log.
-  onCommandExecuted: (callback: (executed: CommandExecuted) => void): void => {
-    void listen<CommandExecuted>('command-executed', (event) => callback(event.payload))
-  },
+  onCommandExecuted: (callback: (executed: CommandExecuted) => void): Promise<() => void> => listen<CommandExecuted>('command-executed', (event) => callback(event.payload)),
   // Signs in with the token Rust keeps for that server. Asking again for the link that's already up
   // keeps it and replays its status, auth-success and client-list, which is how a reloaded webview
   // catches up.
