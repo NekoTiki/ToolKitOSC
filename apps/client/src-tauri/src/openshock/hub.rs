@@ -1,6 +1,6 @@
 //! OpenShock's live user hub (`/1/hubs/user`), a SignalR hub spoken by hand over its JSON protocol:
 //! a `{"protocol":"json","version":1}` handshake, then records that each end with 0x1E. It tells us
-//! which shocker hubs are online, when the list changes, and takes controls over the open socket.
+//! which shocker hubs are online and when the list changes, and is the second way out for a `Stop`.
 //! The hub only offers WebSockets, so there's no negotiate step.
 //!
 //! With an API token the server ignores `EmergencyStop`, `Reboot` and `CaptivePortal` (they need a
@@ -15,8 +15,9 @@ use tokio::sync::mpsc;
 use tokio::time::{interval_at, sleep, timeout, Instant, MissedTickBehavior};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{Error, Message};
 
+use super::rest::Failure;
 use super::{Control, USER_AGENT};
 use crate::net::Socket;
 
@@ -68,8 +69,7 @@ async fn run(app: AppHandle, id: u64, token: String, mut commands: mpsc::Unbound
                 _ = &mut retry => break,
                 command = commands.recv() => match command {
                     Some(HubCommand::Shutdown) | None => return,
-                    // Callers only send here while connected. One that raced the drop goes by REST.
-                    Some(HubCommand::Control(controls, name)) => super::send_by_rest(&app, controls, name)
+                    Some(HubCommand::Control(..)) => {}
                 }
             }
         }
@@ -77,16 +77,17 @@ async fn run(app: AppHandle, id: u64, token: String, mut commands: mpsc::Unbound
     }
 }
 
-async fn connect(token: &str) -> Result<Socket, String> {
-    let mut request = URL.into_client_request().map_err(|e| e.to_string())?;
+async fn connect(token: &str) -> Result<Socket, Failure> {
+    let mut request = URL.into_client_request().map_err(|e| Failure::Other(e.to_string()))?;
     let headers = request.headers_mut();
-    headers.insert("OpenShockToken", HeaderValue::from_str(token).map_err(|e| e.to_string())?);
+    headers.insert("OpenShockToken", HeaderValue::from_str(token).map_err(|e| Failure::Other(e.to_string()))?);
     headers.insert("User-Agent", HeaderValue::from_static(USER_AGENT));
 
     match timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(request)).await {
         Ok(Ok((socket, _))) => Ok(socket),
-        Ok(Err(err)) => Err(err.to_string()),
-        Err(_) => Err("timed out".into())
+        Ok(Err(Error::Http(response))) if matches!(response.status().as_u16(), 401 | 403) => Err(Failure::Key(format!("answered {}", response.status()))),
+        Ok(Err(err)) => Err(Failure::Other(err.to_string())),
+        Err(_) => Err(Failure::Other("timed out".into()))
     }
 }
 
@@ -101,6 +102,9 @@ async fn session(
         Ok(socket) => socket,
         Err(err) => {
             tracing::debug!("OpenShock hub unreachable: {err}");
+            if matches!(err, Failure::Key(_)) {
+                super::recheck(app);
+            }
             return Some(false);
         }
     };
@@ -161,7 +165,6 @@ async fn session(
             command = commands.recv() => match command {
                 Some(HubCommand::Control(controls, name)) => {
                     if send(&mut socket, &invocation(&controls, name.as_deref())).await.is_err() {
-                        super::send_by_rest(app, controls, name);
                         return Some(true);
                     }
                 }
@@ -204,7 +207,10 @@ fn on_record(app: &AppHandle, id: u64, record: &Value) {
 
     match record.get("target").and_then(Value::as_str) {
         // Right after connecting, before the first DeviceStatus, which lists the hubs online now.
-        Some("Welcome") => super::hubs_online(app, id, Vec::new(), true),
+        Some("Welcome") => {
+            super::hubs_online(app, id, Vec::new(), true);
+            super::refresh_hubs(app);
+        }
         Some("DeviceStatus") => {
             let states = arguments
                 .and_then(|args| args.first())

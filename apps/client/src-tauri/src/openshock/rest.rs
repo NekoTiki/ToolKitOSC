@@ -1,7 +1,7 @@
-//! OpenShock's REST API: the shocker list (which also checks the token), and sending controls when
-//! the live hub isn't connected.
-use reqwest::Client;
+//! OpenShock's REST API: the shocker list (which also checks the token), and sending controls.
+use reqwest::{Client, Response, StatusCode};
 use serde::Deserialize;
+use serde_json::json;
 
 use super::{Control, Hub, API};
 
@@ -11,34 +11,104 @@ struct Envelope<T> {
     data: T
 }
 
-pub async fn shockers(client: &Client, token: &str) -> Result<Vec<Hub>, String> {
-    let response = client
-        .get(format!("{API}/1/shockers/own"))
-        .header("OpenShockToken", token)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if !response.status().is_success() {
-        return Err(format!("OpenShock answered {}", response.status()));
-    }
-
-    response.json::<Envelope<Vec<Hub>>>().await.map(|envelope| envelope.data).map_err(|e| e.to_string())
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    Key(String),
+    Shocker { id: String, reason: &'static str },
+    Other(String)
 }
 
-pub async fn control(client: &Client, token: &str, controls: &[Control]) -> Result<(), String> {
-    let body: Vec<_> = controls.iter().map(Control::rest_json).collect();
-    let response = client
-        .post(format!("{API}/1/shockers/control"))
-        .header("OpenShockToken", token)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Key(message) | Self::Other(message) => f.write_str(message),
+            Self::Shocker { id, reason } => write!(f, "Shocker {id} {reason}")
+        }
+    }
+}
 
-    if response.status().is_success() {
-        Ok(())
+impl From<reqwest::Error> for Failure {
+    fn from(err: reqwest::Error) -> Self {
+        Self::Other(err.to_string())
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Problem {
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    shocker_id: Option<String>
+}
+
+fn failure(status: StatusCode, problem: Problem) -> Failure {
+    let reason = match problem.kind.as_str() {
+        "Shocker.Control.Paused" => Some("is paused on OpenShock"),
+        "Shocker.Control.NoPermission" => Some("doesn't allow this on OpenShock"),
+        "Shocker.Control.NotFound" => Some("isn't on your OpenShock account anymore"),
+        _ => None
+    };
+    if let (Some(id), Some(reason)) = (problem.shocker_id, reason) {
+        return Failure::Shocker { id, reason };
+    }
+    let message = match problem.title {
+        Some(title) => format!("OpenShock answered {}: {title}", status.as_u16()),
+        None => format!("OpenShock answered {status}")
+    };
+    if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+        Failure::Key(message)
     } else {
-        Err(format!("OpenShock answered {}", response.status()))
+        Failure::Other(message)
+    }
+}
+
+async fn checked(response: Response) -> Result<Response, Failure> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    Err(failure(status, response.json().await.unwrap_or_default()))
+}
+
+pub async fn shockers(client: &Client, token: &str) -> Result<Vec<Hub>, Failure> {
+    let response = client.get(format!("{API}/1/shockers/own")).header("OpenShockToken", token).send().await?;
+    Ok(checked(response).await?.json::<Envelope<Vec<Hub>>>().await?.data)
+}
+
+pub async fn control(client: &Client, token: &str, controls: &[Control], name: &str) -> Result<(), Failure> {
+    let shocks: Vec<_> = controls.iter().map(Control::rest_json).collect();
+    let response = client
+        .post(format!("{API}/2/shockers/control"))
+        .header("OpenShockToken", token)
+        .json(&json!({ "shocks": shocks, "customName": name }))
+        .send()
+        .await?;
+    checked(response).await.map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn problem(value: serde_json::Value) -> Problem {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_refusal_names_its_shocker() {
+        let paused = problem(json!({ "type": "Shocker.Control.Paused", "title": "Shocker is paused", "status": 412, "shockerId": "s1" }));
+        assert_eq!(failure(StatusCode::PRECONDITION_FAILED, paused), Failure::Shocker { id: "s1".into(), reason: "is paused on OpenShock" });
+        let forbidden = problem(json!({ "type": "Shocker.Control.NoPermission", "shockerId": "s1" }));
+        assert!(matches!(failure(StatusCode::FORBIDDEN, forbidden), Failure::Shocker { .. }));
+    }
+
+    #[test]
+    fn only_a_refused_key_blames_the_key() {
+        assert!(matches!(failure(StatusCode::UNAUTHORIZED, Problem::default()), Failure::Key(_)));
+        assert!(matches!(failure(StatusCode::BAD_GATEWAY, Problem::default()), Failure::Other(_)));
+        assert!(matches!(failure(StatusCode::TOO_MANY_REQUESTS, Problem::default()), Failure::Other(_)));
     }
 }

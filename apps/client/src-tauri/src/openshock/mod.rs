@@ -26,14 +26,18 @@ use tokio::sync::mpsc;
 use crate::secrets;
 use crate::state::AppState;
 use hub::HubCommand;
+use rest::Failure;
 
 pub const API: &str = "https://api.openshock.app";
 /// OpenShock refuses requests without one.
 pub const USER_AGENT: &str = concat!("ToolKitOSC/", env!("CARGO_PKG_VERSION"));
+const LOG_NAME: &str = "ToolKitOSC";
 const TOKEN_KEY: &str = "openshock-token";
 const FILE: &str = "openshock.json";
 /// How long a Stop everything `Stop` lasts.
 const STOP_DURATION_MS: u16 = 300;
+const MIN_RETRY: Duration = Duration::from_secs(5);
+const MAX_RETRY: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -41,7 +45,8 @@ pub enum Status {
     Unconfigured,
     Checking,
     Valid,
-    Invalid
+    Invalid,
+    Unreachable
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -301,15 +306,29 @@ pub fn token_valid(app: &AppHandle) -> bool {
     openshock(app).inner.lock().unwrap().status == Status::Valid
 }
 
-/// Whether every hub these shockers are paired to is offline. Only known while the live hub is
-/// connected; until then nothing counts as offline.
-pub fn hubs_offline(app: &AppHandle, shocker_ids: &[String]) -> bool {
-    let inner = openshock(app).inner.lock().unwrap();
-    if !inner.live {
-        return false;
+fn paused(hubs: &[Hub], shocker_id: &str) -> bool {
+    hubs.iter().flat_map(|hub| &hub.shockers).any(|shocker| shocker.id == shocker_id && shocker.is_paused)
+}
+
+fn blocked_reason(hubs: &[Hub], online: &HashSet<String>, shocker_ids: &[String]) -> Option<&'static str> {
+    let mut reason = None;
+    for hub in hubs {
+        for shocker in hub.shockers.iter().filter(|shocker| shocker_ids.contains(&shocker.id)) {
+            if !online.contains(&hub.id) {
+                reason = Some("Hub offline");
+            } else if shocker.is_paused {
+                reason = reason.or(Some("Shocker paused"));
+            } else {
+                return None;
+            }
+        }
     }
-    let hubs: Vec<&Hub> = inner.hubs.iter().filter(|hub| hub.shockers.iter().any(|shocker| shocker_ids.contains(&shocker.id))).collect();
-    !hubs.is_empty() && hubs.iter().all(|hub| !inner.online.contains(&hub.id))
+    reason
+}
+
+pub fn blocked(app: &AppHandle, shocker_ids: &[String]) -> Option<&'static str> {
+    let inner = openshock(app).inner.lock().unwrap();
+    if inner.live { blocked_reason(&inner.hubs, &inner.online, shocker_ids) } else { None }
 }
 
 fn emit_state(app: &AppHandle) {
@@ -365,36 +384,47 @@ pub fn recheck(app: &AppHandle) {
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let result = rest::shockers(&openshock(&app).client, &token).await;
+        let mut retry = MIN_RETRY;
+        loop {
+            let result = rest::shockers(&openshock(&app).client, &token).await;
 
-        let start_hub = {
-            let mut inner = openshock(&app).inner.lock().unwrap();
-            if inner.check_id != id {
+            let status = {
+                let mut inner = openshock(&app).inner.lock().unwrap();
+                if inner.check_id != id {
+                    return;
+                }
+                inner.status = match result {
+                    Ok(hubs) => {
+                        inner.hubs = hubs;
+                        Status::Valid
+                    }
+                    Err(err) => {
+                        tracing::warn!("OpenShock token check failed: {err}");
+                        if matches!(err, Failure::Key(_)) { Status::Invalid } else { Status::Unreachable }
+                    }
+                };
+                if inner.status == Status::Valid && inner.hub.is_none() {
+                    inner.next_hub_id += 1;
+                    let hub_id = inner.next_hub_id;
+                    inner.hub = Some((hub_id, hub::spawn(app.clone(), hub_id, token.clone())));
+                }
+                inner.status
+            };
+
+            if status == Status::Invalid {
+                stop_hub(&app);
+            }
+            emit_state(&app);
+            if status != Status::Unreachable {
                 return;
             }
-            match result {
-                Ok(hubs) => {
-                    inner.status = Status::Valid;
-                    inner.hubs = hubs;
-                    inner.hub.is_none()
-                }
-                Err(err) => {
-                    tracing::warn!("OpenShock token check failed: {err}");
-                    inner.status = Status::Invalid;
-                    false
-                }
-            }
-        };
 
-        if start_hub {
-            let mut inner = openshock(&app).inner.lock().unwrap();
-            inner.next_hub_id += 1;
-            let hub_id = inner.next_hub_id;
-            inner.hub = Some((hub_id, hub::spawn(app.clone(), hub_id, token)));
-        } else if openshock(&app).inner.lock().unwrap().status == Status::Invalid {
-            stop_hub(&app);
+            tokio::time::sleep(retry).await;
+            retry = (retry * 2).min(MAX_RETRY);
+            if openshock(&app).inner.lock().unwrap().check_id != id {
+                return;
+            }
         }
-        emit_state(&app);
     });
 }
 
@@ -430,7 +460,7 @@ pub fn refresh_hubs(app: &AppHandle) {
 /// Fetches the shocker list for the control editor, and keeps it.
 pub async fn shockers(app: &AppHandle) -> Result<Vec<Hub>, String> {
     let token = openshock(app).inner.lock().unwrap().token.clone().ok_or("No OpenShock token saved")?;
-    let hubs = rest::shockers(&openshock(app).client, &token).await?;
+    let hubs = rest::shockers(&openshock(app).client, &token).await.map_err(|err| err.to_string())?;
     openshock(app).inner.lock().unwrap().hubs = hubs.clone();
     emit_state(app);
     Ok(hubs)
@@ -489,18 +519,17 @@ pub fn fire(app: &AppHandle, fire: Fire) -> Result<(), String> {
         .iter()
         .map(|id| Control { id: id.clone(), kind: fire.mode, intensity: fire.intensity, duration: fire.duration })
         .collect();
-    let name = Some(match &fire.viewer_name {
-        Some(viewer) => format!("ToolKitOSC · {viewer}"),
-        None => "ToolKitOSC".to_owned()
-    });
+    let name = match &fire.viewer_name {
+        Some(viewer) => format!("{LOG_NAME} · {viewer}"),
+        None => LOG_NAME.to_owned()
+    };
 
     let task_app = app.clone();
     let task = tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(fire.delay_ms)).await;
         if available(&task_app) {
             let shock = controls.iter().any(|control| control.kind == ControlType::Shock);
-            send(&task_app, controls, name);
-            if shock {
+            if send(&task_app, controls, &name).await && shock {
                 crate::automations::shock_sent(&task_app);
             }
         }
@@ -548,7 +577,7 @@ pub fn cooldown_left(app: &AppHandle, control_id: &str) -> u64 {
 /// the viewer's choice from `command`, by the control's type), shows them on its tile (the
 /// `shock-value` event, which the share page gets too), and sends the shock, after the reel
 /// animation for a rolled one. Returns what was sent, with the shockers' names, or `None` when
-/// OpenShock isn't available or the control is cooling down.
+/// OpenShock isn't available, the control is cooling down or its shockers are all paused.
 pub fn fire_control(app: &AppHandle, control: &Value, command: &Value, viewer_name: Option<String>) -> Option<Value> {
     if !available(app) {
         return None;
@@ -560,7 +589,16 @@ pub fn fire_control(app: &AppHandle, control: &Value, command: &Value, viewer_na
     }
 
     let mode = serde_json::from_value::<ControlType>(control.get("mode")?.clone()).ok()?;
-    let shockers: Vec<String> = serde_json::from_value(control.get("shockers")?.clone()).ok()?;
+    let mut shockers: Vec<String> = serde_json::from_value(control.get("shockers")?.clone()).ok()?;
+    {
+        let inner = openshock(app).inner.lock().unwrap();
+        if inner.live {
+            shockers.retain(|id| !paused(&inner.hubs, id));
+        }
+    }
+    if shockers.is_empty() {
+        return None;
+    }
     let kind = control.get("type").and_then(Value::as_str).unwrap_or_default();
     let (intensity_range, duration_range) = (control.get("intensity"), control.get("duration"));
     let (intensity, duration) = match kind {
@@ -614,57 +652,102 @@ pub fn fire_control(app: &AppHandle, control: &Value, command: &Value, viewer_na
     Some(json!({ "intensity": intensity, "duration": duration, "shockers": names }))
 }
 
-/// Over the live hub when it's connected, by REST otherwise.
-fn send(app: &AppHandle, controls: Vec<Control>, name: Option<String>) {
-    let hub = {
-        let inner = openshock(app).inner.lock().unwrap();
-        inner.hub.as_ref().filter(|_| inner.live).map(|(_, tx)| tx.clone())
-    };
+#[derive(Debug, PartialEq, Eq)]
+struct Delivery {
+    sent: bool,
+    refused: Vec<(String, &'static str)>
+}
 
-    match hub {
-        Some(tx) => {
-            if let Err(mpsc::error::SendError(HubCommand::Control(controls, name))) = tx.send(HubCommand::Control(controls, name)) {
-                send_by_rest(app, controls, name);
+async fn deliver<F, Fut>(mut controls: Vec<Control>, post: F) -> Result<Delivery, Failure>
+where
+    F: Fn(Vec<Control>) -> Fut,
+    Fut: std::future::Future<Output = Result<(), Failure>>
+{
+    let mut refused = Vec::new();
+    while !controls.is_empty() {
+        match post(controls.clone()).await {
+            Ok(()) => return Ok(Delivery { sent: true, refused }),
+            Err(Failure::Shocker { id, reason }) if controls.iter().any(|control| control.id == id) => {
+                controls.retain(|control| control.id != id);
+                refused.push((id, reason));
             }
+            Err(err) => return Err(err)
         }
-        None => send_by_rest(app, controls, name)
     }
+    Ok(Delivery { sent: false, refused })
 }
 
-fn send_by_rest(app: &AppHandle, controls: Vec<Control>, _name: Option<String>) {
+async fn send(app: &AppHandle, controls: Vec<Control>, name: &str) -> bool {
     let Some(token) = openshock(app).inner.lock().unwrap().token.clone() else {
-        return;
+        return false;
     };
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(err) = rest::control(&openshock(&app).client, &token, &controls).await {
-            emit_error(&app, format!("Couldn't send to OpenShock: {err}"));
+    let client = &openshock(app).client;
+    let token = token.as_str();
+    let delivery = match deliver(controls, |batch| async move { rest::control(client, token, &batch, name).await }).await {
+        Ok(delivery) => delivery,
+        Err(err) => {
+            emit_error(app, format!("Couldn't send to OpenShock: {err}"));
+            return false;
         }
-    });
+    };
+
+    if !delivery.refused.is_empty() {
+        let reasons: Vec<String> = {
+            let inner = openshock(app).inner.lock().unwrap();
+            delivery
+                .refused
+                .iter()
+                .map(|(id, reason)| {
+                    let shocker = inner.hubs.iter().flat_map(|hub| &hub.shockers).find(|shocker| &shocker.id == id);
+                    format!("{} {reason}", shocker.map_or("A shocker", |shocker| shocker.name.as_str()))
+                })
+                .collect()
+        };
+        emit_error(app, format!("Not sent: {}", reasons.join(", ")));
+        refresh_hubs(app);
+    }
+    delivery.sent
 }
 
-/// Stop everything: drops every shock still waiting, then sends `Stop` to every shocker on the
-/// account, by REST so the result is known. The `Stop`s only go out while the token checks out,
-/// whatever the switch says.
 pub async fn stop_all(app: &AppHandle) -> Result<(), String> {
-    let (token, controls) = {
+    let (token, status, hub, stops) = {
         let mut inner = openshock(app).inner.lock().unwrap();
         for task in inner.pending.drain(..) {
             task.abort();
         }
-        let controls: Vec<Control> = inner
+        let stops: Vec<Control> = inner
             .hubs
             .iter()
             .flat_map(|hub| &hub.shockers)
             .map(|shocker| Control { id: shocker.id.clone(), kind: ControlType::Stop, intensity: 0, duration: STOP_DURATION_MS })
             .collect();
-        (inner.token.clone().filter(|_| inner.status == Status::Valid), controls)
+        let hub = inner.hub.as_ref().filter(|_| inner.live).map(|(_, tx)| tx.clone());
+        (inner.token.clone(), inner.status, hub, stops)
     };
 
-    let (Some(token), false) = (token, controls.is_empty()) else {
+    let Some(token) = token.filter(|_| !matches!(status, Status::Unconfigured | Status::Invalid)) else {
         return Ok(());
     };
-    rest::control(&openshock(app).client, &token, &controls).await
+    if stops.is_empty() {
+        return if status == Status::Unreachable { Err("OpenShock can't be reached".into()) } else { Ok(()) };
+    }
+
+    let client = &openshock(app).client;
+    let results = futures_util::future::join_all(stops.iter().map(|stop| rest::control(client, &token, std::slice::from_ref(stop), LOG_NAME))).await;
+    let mut failed = None;
+    for (stop, result) in stops.into_iter().zip(results) {
+        match result {
+            Ok(()) => {}
+            Err(err @ Failure::Shocker { .. }) => tracing::warn!("OpenShock refused a stop: {err}"),
+            Err(err) => {
+                if let Some(hub) = &hub {
+                    let _ = hub.send(HubCommand::Control(vec![stop], Some(LOG_NAME.to_owned())));
+                }
+                failed = Some(err.to_string());
+            }
+        }
+    }
+    failed.map_or(Ok(()), Err)
 }
 
 /// OpenShock as an add-on (see `crate::addons`).
@@ -706,6 +789,7 @@ impl crate::addons::Addon for Addon {
         match inner.status {
             Status::Unconfigured | Status::Checking => S::new(State::Busy, "Checking your API key…"),
             Status::Invalid => S::new(State::Error, "OpenShock refused your API key"),
+            Status::Unreachable => S::new(State::Warn, "Can't reach OpenShock, trying again"),
             Status::Valid if inner.live && !inner.hubs.is_empty() && inner.online.is_empty() => S::new(State::Warn, "Hub offline"),
             Status::Valid if inner.live => S::new(State::Ok, format!("Connected · {count}")),
             Status::Valid => S::new(State::Ok, format!("Ready · {count}"))
@@ -729,6 +813,45 @@ impl crate::addons::Addon for Addon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shocker(id: &str, is_paused: bool) -> Shocker {
+        Shocker { id: id.into(), name: id.into(), is_paused }
+    }
+
+    fn vibrate(id: &str) -> Control {
+        Control { id: id.into(), kind: ControlType::Vibrate, intensity: 10, duration: 300 }
+    }
+
+    #[tokio::test]
+    async fn a_refused_shocker_does_not_hold_back_the_others() {
+        let post = |batch: Vec<Control>| async move {
+            match batch.iter().find(|control| control.id != "ok") {
+                Some(control) => Err(Failure::Shocker { id: control.id.clone(), reason: "is paused" }),
+                None => Ok(())
+            }
+        };
+        let some = deliver(vec![vibrate("a"), vibrate("ok"), vibrate("b")], post).await.unwrap();
+        assert_eq!(some, Delivery { sent: true, refused: vec![("a".into(), "is paused"), ("b".into(), "is paused")] });
+        assert!(!deliver(vec![vibrate("a")], post).await.unwrap().sent);
+
+        let down = |_: Vec<Control>| async { Err(Failure::Other("down".into())) };
+        assert!(deliver(vec![vibrate("ok")], down).await.is_err());
+    }
+
+    #[test]
+    fn shockers_are_blocked_only_when_none_can_fire() {
+        let hubs = [
+            Hub { id: "h1".into(), name: "On".into(), shockers: vec![shocker("free", false), shocker("held", true)] },
+            Hub { id: "h2".into(), name: "Off".into(), shockers: vec![shocker("far", false)] }
+        ];
+        let online = HashSet::from(["h1".to_owned()]);
+        let reason = |ids: &[&str]| blocked_reason(&hubs, &online, &ids.iter().map(|id| id.to_string()).collect::<Vec<_>>());
+        assert_eq!(reason(&["held"]), Some("Shocker paused"));
+        assert_eq!(reason(&["far"]), Some("Hub offline"));
+        assert_eq!(reason(&["held", "far"]), Some("Hub offline"));
+        assert_eq!(reason(&["held", "free"]), None);
+        assert_eq!(reason(&["unknown"]), None);
+    }
 
     #[test]
     fn a_viewer_choice_stays_within_the_range() {
