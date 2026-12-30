@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import { useIntifaceControl } from '../composables/useIntifaceControl'
 import type { ControlLimits } from '../types/controls'
 import { limitRange } from '../utils/controlLimits'
@@ -7,17 +9,25 @@ import ControlSliderBase from './ControlSliderBase.vue'
 // Same radial-dial widget as ControlSlider.vue, but its value comes from the shared Intiface
 // control-value map (kept in sync across host/viewers via 'intiface-value-update') instead of the
 // live OSC parameter cache - there's no avatar parameter backing an Intiface toy.
-defineProps<{
+const props = defineProps<{
   controlId: string
   title: string
   icon?: string
   debounceMs?: number
   limits?: ControlLimits
+  maxIntensity?: number
 }>()
 
 const emit = defineEmits<{ (e: 'update:value', value: number): void }>()
 
 const { controlValue } = useIntifaceControl()
+
+const range = computed(() => {
+  const { min, max } = limitRange(props.limits)
+  const top = Math.min(max, props.maxIntensity ?? 1)
+
+  return { min: Math.min(min, top) * 100, max: top * 100 }
+})
 </script>
 
 <template>
@@ -26,8 +36,8 @@ const { controlValue } = useIntifaceControl()
     :icon="icon"
     :model-value="(controlValue.get(controlId) ?? 0) * 100"
     :debounce-ms="debounceMs"
-    :min="limits && limitRange(limits).min * 100"
-    :max="limits && limitRange(limits).max * 100"
+    :min="range.min"
+    :max="range.max"
     @update:model-value="emit('update:value', $event / 100)"
   />
 </template>

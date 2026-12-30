@@ -2,7 +2,7 @@
 import CappedSlider from '@renderer/components/profiles/CappedSlider.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import type { LimitOptions, LimitSlider } from '@renderer/utils/limitFields'
-import { hasRange, limitOptions, limitSliders, shownLimit, viewerPatternsOf, withLimit } from '@renderer/utils/limitFields'
+import { hasRange, limitOptions, limitSliders, rangeTop, shownLimit, viewerPatternsOf, withLimit } from '@renderer/utils/limitFields'
 import type { ControlLimits, ControlType } from '@toolkitosc/shared-ui'
 import { formatDuration, isOptionDisabled, limitRange } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
@@ -18,16 +18,21 @@ const shownSliders = computed(() => (props.control.type === 'intiface-pattern' &
 
 const change = (part: ControlLimits): void => emit('change', { ...props.limits, ...part })
 
+const top = computed(() => rangeTop(props.control))
+
 const range = computed(() => {
   const { min, max } = limitRange(props.limits)
 
-  return [Math.round(min * 100), Math.round(max * 100)]
+  return [Math.round(Math.min(min, top.value) * 100), Math.round(Math.min(max, top.value) * 100)]
 })
 
 const setRange = (value: number | number[] | undefined): void => {
   if (!Array.isArray(value) || value.length < 2) return
 
-  change({ min: Math.min(value[0]!, value[1]!) / 100, max: Math.max(value[0]!, value[1]!) / 100 })
+  const highest = Math.round(top.value * 100)
+  const max = Math.max(value[0]!, value[1]!)
+
+  change({ min: Math.min(value[0]!, value[1]!, highest) / 100, max: max >= highest ? undefined : max / 100 })
 }
 
 const isCooldown = (slider: LimitSlider): boolean => slider.key === 'minCooldownMs'
@@ -97,11 +102,15 @@ const showSignIn = computed(() => props.control.type === 'owo' || patternsOn.val
         :from="0"
         :to="100"
         :min="0"
-        :max="100"
+        :max="Math.round(top * 100)"
         :step="1"
         :label="`${control.name} range for viewers`"
         @update:model-value="setRange"
       />
+      <small
+        v-if="top < 1"
+        class="text-xs text-muted"
+      >The control allows up to {{ Math.round(top * 100) }}%</small>
     </div>
 
     <div

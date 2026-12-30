@@ -188,6 +188,7 @@ const blocker = computed<{ icon: string; label: string } | null>(() => {
       :title="control.name"
       :icon="control.icon"
       :limits="limits"
+      :max-intensity="control.maxIntensity"
       @update:value="$emit('command', { type: 'intiface-toy', value: $event })"
     />
     <control-intiface-pattern

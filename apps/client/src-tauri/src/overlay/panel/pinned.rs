@@ -318,7 +318,7 @@ fn tile(app: &AppHandle, group_id: &str, control: &Value) -> Option<Tile> {
         kind,
         locked: is_locked(control) || !live,
         blocked: Vec::new(),
-        range: None
+        range: (text(control, "type") == Some("intiface-toy")).then(|| crate::server::limits::toy_max(control)).filter(|max| *max < 1.0).map(|max| [0.0, max])
     })
 }
 

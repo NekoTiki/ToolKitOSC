@@ -5,7 +5,7 @@ use tauri::AppHandle;
 
 use super::View;
 use crate::overlay::panel::pinned::{self, Live, Playing};
-use crate::server::limits::{is_option_disabled, is_unnamed, limit_range, normalize_limits, HOST_PATTERN_ID, OFF_ID, PATTERN_MAX_MS, PATTERN_SAMPLE_MS, VIEWER_PATTERN_ID};
+use crate::server::limits::{is_option_disabled, is_unnamed, limit_range, normalize_limits, toy_range, HOST_PATTERN_ID, OFF_ID, PATTERN_MAX_MS, PATTERN_SAMPLE_MS, VIEWER_PATTERN_ID};
 use crate::setup::viewers::now_ms;
 use crate::voicefx::model::Effect;
 use crate::wrist::protocol::{Pinned, RemotePerson, Tile, ToApp};
@@ -147,7 +147,11 @@ fn tile(room: &Room, group_id: &str, control: &Value, stopped: bool) -> Option<T
         kind,
         locked: stopped || pinned::is_locked(control),
         blocked: blocked(control),
-        range: normalize_limits(limits).map(|limits| limit_range(Some(&limits)).into())
+        range: if text(control, "type") == Some("intiface-toy") {
+            Some(toy_range(control)).filter(|range| *range != (0.0, 1.0)).map(Into::into)
+        } else {
+            normalize_limits(limits).map(|limits| limit_range(Some(&limits)).into())
+        }
     })
 }
 

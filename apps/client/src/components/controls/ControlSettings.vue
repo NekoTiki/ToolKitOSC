@@ -113,6 +113,12 @@ const actuators = computed<IntifaceToyControl['actuators']>({
   get: () => model.value.actuators ?? [],
   set: (value) => (model.value.actuators = value)
 })
+const toyMax = computed(() => Math.round((model.value.maxIntensity ?? 1) * 100))
+
+const setToyMax = (value: number | number[] | undefined): void => {
+  if (typeof value === 'number') model.value.maxIntensity = value < 100 ? value / 100 : undefined
+}
+
 const allowedPatterns = computed<IntifacePatternControl['allowedPatterns']>({
   get: () => model.value.allowedPatterns ?? [],
   set: (value) => (model.value.allowedPatterns = value)
@@ -282,6 +288,20 @@ const voiceFxOptions = computed<VoiceFxOptions>({
       :devices="intiface.devices.value"
       :known-devices="intiface.knownDevices.value"
     />
+    <UFormField
+      v-if="type === 'intiface-toy'"
+      :label="`Highest intensity: ${toyMax}%`"
+      description="For everyone, you included. A profile can go lower for viewers."
+    >
+      <USlider
+        :model-value="toyMax"
+        :min="5"
+        :max="100"
+        :step="1"
+        aria-label="Highest intensity"
+        @update:model-value="setToyMax"
+      />
+    </UFormField>
     <IntifacePatternFields
       v-if="type === 'intiface-pattern'"
       v-model:allowed-patterns="allowedPatterns"

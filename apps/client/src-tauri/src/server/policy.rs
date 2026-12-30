@@ -40,6 +40,12 @@ pub fn clamp_running(app: &AppHandle, previous: Option<&[Value]>, groups: &[Valu
         let Some(id) = control.get("id").and_then(Value::as_str) else {
             continue;
         };
+        if control.get("type").and_then(Value::as_str) == Some("intiface-toy") {
+            let max = super::limits::toy_max(control);
+            if crate::controls::toy_level(id) > max {
+                crate::controls::run(app, control, &json!({ "type": "intiface-toy", "value": max }), None);
+            }
+        }
         let Some(limits) = widest_limits(control) else {
             continue;
         };
