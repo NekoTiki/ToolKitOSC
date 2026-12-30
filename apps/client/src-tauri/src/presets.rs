@@ -70,7 +70,9 @@ pub struct PresetStore {
     #[serde(default)]
     pub presets: Vec<Preset>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub order: Vec<String>
+    pub order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_preset_id: Option<String>
 }
 
 fn store_path(app: &AppHandle, avatar_id: &str) -> Result<PathBuf, String> {
@@ -126,7 +128,15 @@ pub fn save(app: &AppHandle, avatar_id: &str, store: &PresetStore) -> Result<(),
     let (shared, own): (Vec<Preset>, Vec<Preset>) = store.presets.iter().cloned().partition(|preset| !preset.shared_with.is_empty());
     let shared = merge_shared(old_shared, &store.presets, shared, avatar_id);
 
-    write_json(&path, &PresetStore { excluded_addresses: store.excluded_addresses.clone(), presets: own, order: store.presets.iter().map(|preset| preset.id.clone()).collect() })?;
+    write_json(
+        &path,
+        &PresetStore {
+            excluded_addresses: store.excluded_addresses.clone(),
+            presets: own,
+            order: store.presets.iter().map(|preset| preset.id.clone()).collect(),
+            world_preset_id: store.world_preset_id.clone()
+        }
+    )?;
     write_json(&shared_path, &shared)
 }
 
@@ -160,6 +170,22 @@ pub fn save_presets(app: AppHandle, avatar_id: String, store: PresetStore) -> Re
     // A preset control is unavailable without its preset.
     crate::setup::refresh(&app);
     Ok(())
+}
+
+pub async fn world_joined(app: AppHandle) {
+    let Some(avatar_id) = crate::osc::oscquery::wait_for_avatar(&app).await else {
+        tracing::warn!("Joined a world, but VRChat's OSC didn't come back");
+        return;
+    };
+    match load(&app, &avatar_id) {
+        Ok(PresetStore { world_preset_id: Some(preset_id), .. }) => {
+            let writes = crate::controls::preset_writes(&app, &preset_id);
+            tracing::info!("Joined a world: applying a preset of {} parameter(s)", writes.len());
+            crate::controls::write(&app, &writes);
+        }
+        Ok(_) => {}
+        Err(err) => tracing::error!("Couldn't read the presets of {avatar_id}: {err}")
+    }
 }
 
 /// Keeps the avatar's values from its first load this session as an unsaved preset, "Original

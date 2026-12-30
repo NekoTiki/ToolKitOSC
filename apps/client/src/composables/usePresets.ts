@@ -19,6 +19,7 @@ export type FilterableParameter = {
 
 const presets = ref<Preset[]>([])
 const excludedAddresses = ref<string[]>([])
+const worldPresetId = ref<string>()
 // Guards against a slow load_presets response landing after the user has already switched to a
 // different avatar (or switched again before the first one resolved) - only the response for the
 // avatar we're still on is allowed to overwrite `presets`/`excludedAddresses`.
@@ -50,6 +51,7 @@ const loadForAvatar = (id: string): void => {
   void api.loadPresets(id).then((store) => {
     if (loadedAvatarId.value !== id) return
 
+    worldPresetId.value = store.worldPresetId
     presets.value = store.presets
     excludedAddresses.value = store.excludedAddresses
   })
@@ -60,7 +62,8 @@ const persist = (): void => {
 
   void api.savePresets(avatarId.value, {
     excludedAddresses: excludedAddresses.value,
-    presets: presets.value
+    presets: presets.value,
+    worldPresetId: worldPresetId.value
   })
 }
 
@@ -183,6 +186,13 @@ const updatePreset = (
 
 const deletePreset = (id: string): void => {
   presets.value = presets.value.filter((p) => p.id !== id)
+  if (worldPresetId.value === id) worldPresetId.value = undefined
+
+  persist()
+}
+
+const setWorldPreset = (id: string | undefined): void => {
+  worldPresetId.value = id
 
   persist()
 }
@@ -205,6 +215,7 @@ const applyPreset = (id: string): void => {
 
 export function usePresets(): {
   presets: typeof presets
+  worldPresetId: typeof worldPresetId
   originalState: typeof originalState
   filterableParameters: ComputedRef<FilterableParameter[]>
   includedParameters: ComputedRef<FilterableParameter[]>
@@ -222,11 +233,13 @@ export function usePresets(): {
   ) => void
   deletePreset: (id: string) => void
   setPresets: (list: Preset[]) => void
+  setWorldPreset: (id: string | undefined) => void
   applyPresetParameters: (parameters: PresetParameter[]) => void
   applyPreset: (id: string) => void
 } {
   return {
     presets,
+    worldPresetId,
     originalState,
     filterableParameters,
     includedParameters,
@@ -240,6 +253,7 @@ export function usePresets(): {
     updatePreset,
     deletePreset,
     setPresets,
+    setWorldPreset,
     applyPresetParameters,
     applyPreset
   }

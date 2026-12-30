@@ -13,6 +13,7 @@ use crate::wrist::protocol::Location;
 
 const TICK: Duration = Duration::from_secs(2);
 const FRIENDS_EVERY: Duration = Duration::from_secs(60);
+const JUST_LOADED_MS: u64 = 10_000;
 
 static SHOWN: Mutex<Option<Location>> = Mutex::new(None);
 static FRIENDS_STALE: AtomicBool = AtomicBool::new(false);
@@ -30,13 +31,18 @@ pub fn start(app: AppHandle) {
         let mut log = Log::default();
         let mut friends: Option<HashSet<String>> = None;
         let mut friends_at: Option<Instant> = None;
+        let mut avatar_loaded: Option<u64> = None;
         loop {
             let hud = crate::overlay::hud_settings(&app);
             let hud = hud.enabled && hud.location;
             let voice = crate::voice_commands::follows_instance(&app);
-            let joined = (hud || voice) && log.poll();
-            if !hud && !voice {
-                log = Log::default();
+            let joined = log.poll();
+            let loaded = log.room.as_ref().and_then(|room| room.avatar_loaded_at_ms);
+            if loaded != avatar_loaded {
+                avatar_loaded = loaded;
+                if loaded.is_some_and(|at| now_ms().saturating_sub(at) < JUST_LOADED_MS) {
+                    tauri::async_runtime::spawn(crate::presets::world_joined(app.clone()));
+                }
             }
             crate::voice_commands::in_instance(&app, log.room.as_ref().filter(|_| voice).and_then(|room| room.access));
             let location = if hud {
@@ -102,6 +108,7 @@ fn access(line: &str) -> Option<Access> {
 struct Room {
     access: Option<Access>,
     joined_at_ms: u64,
+    avatar_loaded_at_ms: Option<u64>,
     players: HashSet<String>
 }
 
@@ -161,7 +168,7 @@ fn newest_log() -> Option<PathBuf> {
 
 fn read_line(room: &mut Option<Room>, line: &str) -> bool {
     if line.contains("[Behaviour] Joining wrld_") {
-        *room = Some(Room { access: access(line), joined_at_ms: timestamp(line).unwrap_or_else(now_ms), players: HashSet::new() });
+        *room = Some(Room { access: access(line), joined_at_ms: timestamp(line).unwrap_or_else(now_ms), ..Default::default() });
         return true;
     }
     if line.contains("[Behaviour] OnLeftRoom") || line.contains("VRCApplication: HandleApplicationQuit") {
@@ -171,9 +178,15 @@ fn read_line(room: &mut Option<Room>, line: &str) -> bool {
             room.players.extend(user_id(line));
         } else if line.contains("[Behaviour] OnPlayerLeft ") {
             user_id(line).map(|id| room.players.remove(&id));
+        } else if room.avatar_loaded_at_ms.is_none() && is_own_avatar(line) {
+            room.avatar_loaded_at_ms = Some(timestamp(line).unwrap_or_else(now_ms));
         }
     }
     false
+}
+
+fn is_own_avatar(line: &str) -> bool {
+    line.contains("[Behaviour] Initialize ") && line.contains(" Avatar VRCPlayer[Local] ") && !line.trim_end().ends_with(" 1")
 }
 
 fn user_id(line: &str) -> Option<String> {
@@ -218,6 +231,22 @@ mod tests {
         let location = room.location(Some(&friends), room.joined_at_ms + 12 * 60_000 + 5_000);
         assert_eq!(location, Location { minutes: 12, people: 3, friends: Some(1) });
         assert_eq!(room.location(None, room.joined_at_ms).friends, None);
+    }
+
+    #[test]
+    fn your_avatar_has_loaded_once_the_placeholder_is_gone() {
+        let mut room = None;
+        let mut loaded_after = |time: &str, text: &str| {
+            read_line(&mut room, &format!("2026.12.20 {time} Debug      -  [Behaviour] {text}"));
+            room.as_ref().and_then(|room| room.avatar_loaded_at_ms)
+        };
+        let first = timestamp("2026.12.20 22:10:09");
+        assert_eq!(loaded_after("22:09:54", "Joining wrld_a:1~region(eu)"), None);
+        assert_eq!(loaded_after("22:10:04", "Initialize Limb Avatar VRCPlayer[Local] 21 True 1"), None);
+        assert_eq!(loaded_after("22:10:06", "Initialize ThreePoint Avatar VRCPlayer[Remote] 18 False 8"), None);
+        assert_eq!(loaded_after("22:10:09", "Initialize SixPoint Avatar VRCPlayer[Local] 21 True 8"), first);
+        assert_eq!(loaded_after("22:30:00", "Initialize ThreePoint Avatar VRCPlayer[Local] 21 True 8"), first, "changing avatar isn't a new world");
+        assert_eq!(loaded_after("22:40:00", "Joining wrld_b:1~region(eu)"), None);
     }
 
     #[test]
