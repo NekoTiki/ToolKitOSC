@@ -5,10 +5,12 @@ import type { VrchatAccountRequest, VrchatAccountState, VrchatIdentity } from '.
 
 const props = defineProps<{
   request: VrchatAccountRequest
+  openUrl: (url: string) => void
   detected?: VrchatIdentity | null
 }>()
 
 const PATH = '/api/me/vrchat'
+const VRCHAT_HOME = 'https://vrchat.com/home'
 
 const state = ref<VrchatAccountState | null>(null)
 const profile = ref('')
@@ -54,13 +56,20 @@ const refresh = async (): Promise<void> => {
   if (latest && !busy.value && state.value === before) state.value = latest
 }
 
-const copyCode = async (): Promise<void> => {
+const copyCode = async (): Promise<boolean> => {
   try {
     await navigator.clipboard.writeText(account.value!.code!)
     copied.value = true
   } catch {
+    copied.value = false
     error.value = 'Could not copy the code'
   }
+
+  return copied.value
+}
+
+const copyAndOpen = async (): Promise<void> => {
+  if (await copyCode()) props.openUrl(`${VRCHAT_HOME}/user/${account.value!.vrchatId}`)
 }
 
 onMounted(() => {
@@ -140,10 +149,17 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh))
             <UButton
               :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
               color="neutral"
-              variant="subtle"
+              variant="ghost"
+              :aria-label="copied ? 'Code copied' : 'Copy the code'"
               @click="copyCode"
+            />
+            <UButton
+              icon="i-lucide-external-link"
+              color="neutral"
+              variant="subtle"
+              @click="copyAndOpen"
             >
-              {{ copied ? 'Copied' : 'Copy' }}
+              Copy and open VRChat
             </UButton>
             <UButton
               icon="i-lucide-badge-check"
@@ -205,6 +221,14 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh))
             placeholder="https://vrchat.com/home/user/usr_…"
             class="min-w-56 flex-1"
           />
+          <UButton
+            icon="i-lucide-external-link"
+            color="neutral"
+            variant="subtle"
+            @click="openUrl(VRCHAT_HOME)"
+          >
+            Open VRChat
+          </UButton>
           <UButton
             type="submit"
             icon="i-lucide-link"

@@ -27,6 +27,7 @@ const request: VrchatAccountRequest = async (method, path, body) => {
   >
     <VrchatAccountCard
       :request="request"
+      :open-url="api.openUrl"
       :detected="detected"
     />
   </FormSection>

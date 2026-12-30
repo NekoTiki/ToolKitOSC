@@ -21,6 +21,10 @@ const request: VrchatAccountRequest = async (method, path, body) => {
   }
 }
 
+const openUrl = (url: string): void => {
+  window.open(url, '_blank', 'noopener')
+}
+
 const signOut = async (): Promise<void> => {
   await clear()
   await navigateTo('/')
@@ -99,7 +103,10 @@ const deleteData = async (): Promise<void> => {
         <h2 class="text-[17px] font-semibold text-highlighted">
           VRChat account
         </h2>
-        <VrchatAccountCard :request="request" />
+        <VrchatAccountCard
+          :request="request"
+          :open-url="openUrl"
+        />
       </section>
 
       <section class="flex flex-wrap items-center justify-between gap-3 rounded-panel glass p-4.5">
