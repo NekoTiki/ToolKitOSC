@@ -15,6 +15,7 @@ export interface Command {
   samples?: number[]
   endedAt?: number
   createdAt: number
+  peak?: number
 }
 
 export interface CommandOwner {

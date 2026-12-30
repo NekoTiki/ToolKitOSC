@@ -90,7 +90,9 @@ export function useMcpBridge(): void {
       controlId: command.controlId,
       control: command.controlName,
       type: command.type,
-      value: command.value ?? null
+      value: command.value ?? null,
+      peak: command.peak,
+      endedAt: command.endedAt ? new Date(command.endedAt).toISOString() : undefined
     }))
   }
 

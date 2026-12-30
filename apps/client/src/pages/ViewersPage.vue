@@ -20,9 +20,9 @@ import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
 import type { Command, ViewerSource } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
+import { formatActivityValue } from '@renderer/utils/activityValue'
 import { timeAgo } from '@renderer/utils/time'
 import { commandOwner, countViewerCommands } from '@renderer/utils/viewers'
-import { formatCommandValue } from '@toolkitosc/shared-ui'
 import { useNow } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -741,7 +741,7 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
               <span
                 v-else
                 class="max-w-[45%] truncate rounded-full bg-secondary/15 px-2.5 py-0.5 text-xs text-secondary"
-              >{{ formatCommandValue(command.value) }}</span>
+              >{{ formatActivityValue(command) }}</span>
               <span class="shrink-0 font-mono text-xs text-muted">{{ timeAgo(command.createdAt) }}</span>
             </div>
           </div>
