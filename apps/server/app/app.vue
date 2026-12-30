@@ -49,6 +49,11 @@ const items = computed<DropdownMenuItem[][]>(() => [
       icon: 'i-lucide-link',
       to: '/connect'
     },
+    {
+      label: 'Your account',
+      icon: 'i-lucide-user-round',
+      to: '/account'
+    },
     ...(isAdmin.value
       ? [{ label: 'Dashboard', icon: 'i-lucide-layout-dashboard', to: '/dashboard' }]
       : [])

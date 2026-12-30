@@ -1,3 +1,5 @@
+pub mod commands;
+
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -7,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::{Local, NaiveDateTime, TimeZone};
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 use crate::wrist::protocol::Location;
 
@@ -16,10 +18,15 @@ const FRIENDS_EVERY: Duration = Duration::from_secs(60);
 const JUST_LOADED_MS: u64 = 10_000;
 
 static SHOWN: Mutex<Option<Location>> = Mutex::new(None);
+static IDENTITY: Mutex<Option<Identity>> = Mutex::new(None);
 static FRIENDS_STALE: AtomicBool = AtomicBool::new(false);
 
 pub fn current() -> Option<Location> {
     SHOWN.lock().unwrap().clone()
+}
+
+pub fn identity() -> Option<Identity> {
+    IDENTITY.lock().unwrap().clone()
 }
 
 pub fn friends_changed() {
@@ -37,6 +44,12 @@ pub fn start(app: AppHandle) {
             let hud = hud.enabled && hud.location;
             let voice = crate::voice_commands::follows_instance(&app);
             let joined = log.poll();
+            if let Some(found) = log.identity.take() {
+                let changed = IDENTITY.lock().unwrap().replace(found.clone()).as_ref() != Some(&found);
+                if changed {
+                    let _ = app.emit("vrchat-identity", found);
+                }
+            }
             let loaded = log.room.as_ref().and_then(|room| room.avatar_loaded_at_ms);
             if loaded != avatar_loaded {
                 avatar_loaded = loaded;
@@ -71,6 +84,12 @@ pub fn start(app: AppHandle) {
             std::thread::sleep(TICK);
         }
     });
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Identity {
+    pub id: String,
+    pub name: String
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,7 +146,8 @@ struct Log {
     path: Option<PathBuf>,
     offset: u64,
     partial: Vec<u8>,
-    room: Option<Room>
+    room: Option<Room>,
+    identity: Option<Identity>
 }
 
 impl Log {
@@ -151,6 +171,9 @@ impl Log {
         self.partial = bytes.split_off(end);
         let mut joined = false;
         for line in String::from_utf8_lossy(&bytes).lines() {
+            if self.room.is_none() {
+                self.identity = signed_in(line).or(self.identity.take());
+            }
             joined |= read_line(&mut self.room, line);
         }
         joined
@@ -183,6 +206,14 @@ fn read_line(room: &mut Option<Room>, line: &str) -> bool {
         }
     }
     false
+}
+
+fn signed_in(line: &str) -> Option<Identity> {
+    let entry = line.get(19..)?.trim_start().strip_prefix("Debug")?.trim_start().strip_prefix("-")?.trim_start();
+    let (_, player) = entry.strip_prefix("[Authentication - ")?.split_once("] ")?.1.split_once("post login checks for ")?;
+    let id = user_id(player)?;
+    let name = player.trim_end().strip_suffix(&format!(" ({id})"))?.to_string();
+    Some(Identity { id, name })
 }
 
 fn is_own_avatar(line: &str) -> bool {
@@ -231,6 +262,16 @@ mod tests {
         let location = room.location(Some(&friends), room.joined_at_ms + 12 * 60_000 + 5_000);
         assert_eq!(location, Location { minutes: 12, people: 3, friends: Some(1) });
         assert_eq!(room.location(None, room.joined_at_ms).friends, None);
+    }
+
+    #[test]
+    fn signing_in_names_your_account() {
+        let identity = |text: &str| signed_in(&format!("2026.12.30 16:03:36 Debug      -  {text}"));
+        let me = |name: &str| Some(Identity { id: "usr_me".into(), name: name.into() });
+        assert_eq!(identity("[Authentication - ÍÌÏÌ] Preforming post login checks for Me (usr_me)"), me("Me"));
+        assert_eq!(identity("[Authentication - ÍÌÏÌ] Performing post login checks for Sam (Tall) (usr_me)\r"), me("Sam (Tall)"));
+        assert_eq!(identity("[Behaviour] OnPlayerJoined Alex (usr_alex)"), None);
+        assert_eq!(identity("[Behaviour] post login checks for Alex (usr_alex)"), None);
     }
 
     #[test]

@@ -87,6 +87,22 @@ export const shareLinks = sqliteTable(
   ]
 )
 
+export const vrchatAccounts = sqliteTable(
+  'vrchat_accounts',
+  {
+    discordId: text('discord_id')
+      .primaryKey()
+      .references(() => users.discordId),
+    vrchatId: text('vrchat_id').notNull(),
+    displayName: text('display_name').notNull(),
+    linkedAt: integer('linked_at', { mode: 'timestamp' }).notNull(),
+    verifiedAt: integer('verified_at', { mode: 'timestamp' }),
+    code: text('code'),
+    codeExpiresAt: integer('code_expires_at', { mode: 'timestamp' })
+  },
+  (t) => [uniqueIndex('vrchat_accounts_one_verified_owner').on(t.vrchatId).where(sql`${t.verifiedAt} is not null`)]
+)
+
 // Row presence = has AI access - the allowlist for every account, admins included (see
 // utils/isAdmin.ts's separate, unrelated dashboard-management gate).
 export const aiAccess = sqliteTable('ai_access', {
