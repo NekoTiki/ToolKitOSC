@@ -32,6 +32,7 @@ export function useNavigation(): {
     ...section('controls', 'Controls', 'i-lucide-layout-grid', [
       { key: 'controls', label: 'Controls', icon: 'i-lucide-layout-grid', to: '/controls' },
       { key: 'presets', label: 'Presets', icon: 'i-lucide-layers', to: '/presets' },
+      { key: 'profiles', label: 'Profiles', icon: 'i-lucide-lock', to: '/profiles' },
       ...(aiAccess.value.hasAccess
         ? [{ key: 'ai', label: 'AI suggestions', icon: 'i-lucide-sparkles', to: '/ai', busy: aiGenerating.value, alert: aiUnseen.value }]
         : [])
@@ -49,7 +50,6 @@ export function useNavigation(): {
     ]),
     ...section('viewers', 'Viewers', 'i-lucide-users', [
       { key: 'viewers', label: 'Viewers', icon: 'i-lucide-users', to: '/viewers', badge: uniqueClientCount.value },
-      { key: 'profiles', label: 'Profiles', icon: 'i-lucide-lock', to: '/profiles' },
       { key: 'activity', label: 'Activity', icon: 'i-lucide-history', to: '/activity' }
     ]),
     ...section('remotes', 'Remotes', 'i-lucide-gamepad-2', addonPage('remotes', { key: 'remotes', label: 'Remotes', icon: 'i-lucide-gamepad-2', to: '/remotes' })),
