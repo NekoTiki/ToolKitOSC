@@ -249,7 +249,7 @@ struct Inner {
     vibrating: live::Live,
     pending: Vec<JoinHandle<()>>,
     /// When each control may shock again, in Unix ms.
-    cooldowns: HashMap<String, u64>
+    cooldowns: HashMap<String, Cooling>
 }
 
 pub struct OpenShock {
@@ -749,8 +749,14 @@ fn chosen(range: Option<&Value>, choice: Option<&Value>) -> f64 {
     choice.and_then(Value::as_f64).filter(|value| value.is_finite()).map(|value| value.round().clamp(min, max)).unwrap_or_else(|| roll(range))
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Cooling {
+    over: u64,
+    yours: u64
+}
+
 pub fn cooldown_left(app: &AppHandle, control_id: &str) -> u64 {
-    openshock(app).inner.lock().unwrap().cooldowns.get(control_id).map_or(0, |end| end.saturating_sub(now_ms()).div_ceil(1000))
+    openshock(app).inner.lock().unwrap().cooldowns.get(control_id).map_or(0, |cooling| cooling.yours.saturating_sub(now_ms()).div_ceil(1000))
 }
 
 /// Runs a Shocker control: checks its cooldown, picks the intensity and duration (rolled, fixed, or
@@ -764,7 +770,8 @@ pub fn fire_control(app: &AppHandle, control: &Value, command: &Value, viewer_na
     }
     let control_id = control.get("id")?.as_str()?.to_owned();
     let now = now_ms();
-    if openshock(app).inner.lock().unwrap().cooldowns.get(&control_id).is_some_and(|end| *end > now) {
+    let cooldown = control.get("cooldown").and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64;
+    if openshock(app).inner.lock().unwrap().cooldowns.get(&control_id).is_some_and(|cooling| cooling.over + cooldown > now) {
         return None;
     }
 
@@ -794,13 +801,14 @@ pub fn fire_control(app: &AppHandle, control: &Value, command: &Value, viewer_na
     } else {
         control.get("animationDuration").and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64
     };
-    let cooldown = control.get("cooldown").and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64;
     // The cooldown starts once the shock is over: after the reels, then the shock itself.
-    let cooldown_end = now + animation + duration.clamp(0.0, 65535.0) as u64 + cooldown;
+    let over = now + animation + duration.clamp(0.0, 65535.0) as u64;
+    let (yours, viewers) = crate::server::limits::cooldowns(control);
+    let (yours, viewers) = (over + yours as u64, over + viewers as u64);
 
     let names: Vec<String> = {
         let mut inner = openshock(app).inner.lock().unwrap();
-        inner.cooldowns.insert(control_id.clone(), cooldown_end);
+        inner.cooldowns.insert(control_id.clone(), Cooling { over, yours });
         // Names now, not ids: a shocker can be renamed or removed by the time the log is read.
         shockers
             .iter()
@@ -812,7 +820,7 @@ pub fn fire_control(app: &AppHandle, control: &Value, command: &Value, viewer_na
         "shock-value",
         json!({
             "controlId": control_id,
-            "value": { "intensity": intensity, "duration": duration, "cooldownEnd": cooldown_end, "animationDuration": animation }
+            "value": { "intensity": intensity, "duration": duration, "cooldownEnd": yours, "viewerCooldownEnd": viewers, "animationDuration": animation }
         })
     );
 

@@ -18,17 +18,23 @@ fn millis(value: &Value, key: &str, default: u64, min: u64, max: u64) -> Duratio
     Duration::from_millis(ms.map_or(default, |ms| (ms.max(0.0) as u64).clamp(min, max)))
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Cooling {
+    tapped: Instant,
+    yours: Instant
+}
+
 /// Starts `id`'s cooldown unless it's still running. False when it is.
-pub fn cooled(cooldowns: &mut HashMap<String, Instant>, id: &str, cooldown: Duration, now: Instant) -> bool {
-    if cooldowns.get(id).is_some_and(|end| now < *end) {
+pub fn cooled(cooldowns: &mut HashMap<String, Cooling>, id: &str, cooldown: Duration, yours: Duration, now: Instant) -> bool {
+    if cooldowns.get(id).is_some_and(|last| now < last.tapped + cooldown.max(MIN_COOLDOWN)) {
         return false;
     }
-    cooldowns.insert(id.to_owned(), now + cooldown.max(MIN_COOLDOWN));
+    cooldowns.insert(id.to_owned(), Cooling { tapped: now, yours: now + yours.max(MIN_COOLDOWN) });
     true
 }
 
 pub fn cooldown_left(app: &AppHandle, id: &str) -> u64 {
-    super::owo(app).cooldowns.lock().unwrap().get(id).map_or(0, |end| end.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64)
+    super::owo(app).cooldowns.lock().unwrap().get(id).map(|last| last.yours).map_or(0, |end| end.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64)
 }
 
 /// Runs a checked command on an OWO control. True when it was dropped during the cooldown: nothing
@@ -42,7 +48,8 @@ pub fn run(app: &AppHandle, control: &Value, command: &Value) -> bool {
     };
     let muscles: Vec<Muscle> = command.get("muscles").cloned().and_then(|m| serde_json::from_value(m).ok()).unwrap_or_default();
     let cooldown = millis(control, "cooldown", 2000, 0, 600_000);
-    if !cooled(&mut super::owo(app).cooldowns.lock().unwrap(), control_id, cooldown, Instant::now()) {
+    let yours = Duration::from_millis(crate::server::limits::cooldowns(control).0 as u64);
+    if !cooled(&mut super::owo(app).cooldowns.lock().unwrap(), control_id, cooldown, yours, Instant::now()) {
         return true;
     }
     // Viewers' commands come checked, with their level; your own tile's don't, and play at the cap.
@@ -62,17 +69,17 @@ mod tests {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
         let mut cooldowns = HashMap::new();
-        assert!(cooled(&mut cooldowns, "c", Duration::from_secs(3), at(0)));
-        assert!(!cooled(&mut cooldowns, "c", Duration::from_secs(3), at(2999)));
-        assert!(cooled(&mut cooldowns, "other", Duration::from_secs(3), at(10)), "each control has its own");
-        assert!(cooled(&mut cooldowns, "c", Duration::from_secs(3), at(3000)));
+        assert!(cooled(&mut cooldowns, "c", Duration::from_secs(3), Duration::from_secs(3), at(0)));
+        assert!(!cooled(&mut cooldowns, "c", Duration::from_secs(3), Duration::from_secs(3), at(2999)));
+        assert!(cooled(&mut cooldowns, "other", Duration::from_secs(3), Duration::from_secs(3), at(10)), "each control has its own");
+        assert!(cooled(&mut cooldowns, "c", Duration::from_secs(3), Duration::from_secs(3), at(3000)));
     }
 
     #[test]
     fn never_shorter_than_two_seconds() {
         let start = Instant::now();
         let mut cooldowns = HashMap::new();
-        assert!(cooled(&mut cooldowns, "c", Duration::ZERO, start));
-        assert!(!cooled(&mut cooldowns, "c", Duration::ZERO, start + Duration::from_millis(1999)));
+        assert!(cooled(&mut cooldowns, "c", Duration::ZERO, Duration::ZERO, start));
+        assert!(!cooled(&mut cooldowns, "c", Duration::ZERO, Duration::ZERO, start + Duration::from_millis(1999)));
     }
 }

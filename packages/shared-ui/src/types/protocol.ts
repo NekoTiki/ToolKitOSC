@@ -195,6 +195,7 @@ export interface VoiceFxControlState {
   // Host clock, ms since 1970: when a timed one ends, and when it can be used again.
   endsAt?: number | null
   cooldownUntil?: number | null
+  viewerCooldownUntil?: number | null
 }
 
 // What the host's OWO Skin plays right now, for every OWO tile (see useOwoControl.ts). Sent only

@@ -74,7 +74,7 @@ struct Run {
     /// When something was last in the mouth socket.
     mouth_inside: Option<Instant>,
     /// When each timed control can be used again.
-    cooldowns: HashMap<String, Instant>,
+    cooldowns: HashMap<String, Cooling>,
     /// What plays, as automations and the avatar last heard it.
     playing: Option<(Effect, VoiceFxSource)>,
     on_sent: Option<bool>,
@@ -112,6 +112,13 @@ struct Wanted {
     monitor: bool
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Cooling {
+    over: Instant,
+    yours: Instant,
+    viewers: Instant
+}
+
 fn voicefx(app: &AppHandle) -> &VoiceFx {
     &app.state::<AppState>().inner().voicefx
 }
@@ -138,7 +145,8 @@ pub struct ControlView {
     pub level: Option<f64>,
     pub ends_at: Option<u64>,
     /// When a timed control can be used again, in ms since 1970.
-    pub cooldown_until: Option<u64>
+    pub cooldown_until: Option<u64>,
+    pub viewer_cooldown_until: Option<u64>
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -225,7 +233,7 @@ pub fn control_now(app: &AppHandle, id: &str) -> (Option<(Effect, f64)>, u64) {
     let hold = run.holds.newest_first().into_iter().find(|hold| matches!(&hold.source, Source::Control(control) if control == id));
     let until = match hold {
         Some(hold) => hold.until,
-        None => run.cooldowns.get(id).copied()
+        None => run.cooldowns.get(id).map(|cooling| cooling.yours)
     };
     (hold.map(|hold| (hold.effect.unwrap_or(default), hold.level)), until.map_or(0, |until| until.saturating_duration_since(now).as_secs_f64().ceil() as u64))
 }
@@ -261,16 +269,17 @@ pub fn view(app: &AppHandle) -> View {
         if let Source::Control(id) = &hold.source {
             controls.insert(
                 id.clone(),
-                ControlView { on: true, by: hold.by.clone(), effect: Some(hold.effect), level: Some(hold.level), ends_at: hold.ends_at, cooldown_until: None }
+                ControlView { on: true, by: hold.by.clone(), effect: Some(hold.effect), level: Some(hold.level), ends_at: hold.ends_at, cooldown_until: None, viewer_cooldown_until: None }
             );
         }
     }
-    for (id, until) in &run.cooldowns {
-        if *until > now {
+    for (id, cooling) in &run.cooldowns {
+        if cooling.yours.max(cooling.viewers) > now {
             let entry = controls
                 .entry(id.clone())
-                .or_insert(ControlView { on: false, by: None, effect: None, level: None, ends_at: None, cooldown_until: None });
-            entry.cooldown_until = Some(epoch_ms(*until));
+                .or_insert(ControlView { on: false, by: None, effect: None, level: None, ends_at: None, cooldown_until: None, viewer_cooldown_until: None });
+            entry.cooldown_until = Some(cooling.yours).filter(|until| *until > now).map(epoch_ms);
+            entry.viewer_cooldown_until = Some(epoch_ms(cooling.viewers));
         }
     }
 
@@ -527,7 +536,7 @@ fn tick(app: &AppHandle) -> bool {
     let paused = crate::automations::is_paused(app);
     let mut run = v.run.lock().unwrap();
     run.holds.expire(now);
-    run.cooldowns.retain(|_, until| *until > now);
+    run.cooldowns.retain(|_, cooling| cooling.yours.max(cooling.viewers) > now);
     if paused && !run.holds.is_empty() {
         run.avatar.stopped = run.holds.is_held(&Source::Avatar);
         run.mouth_stopped = run.holds.is_held(&Source::Mouth);

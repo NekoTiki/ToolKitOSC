@@ -22,6 +22,8 @@ export const normalizeLimits = (limits: ControlLimits | undefined): ControlLimit
   if (limits.min !== undefined && limits.min > 0) normalized.min = clamp(limits.min, 0, 1)
   if (limits.max !== undefined && limits.max < 1) normalized.max = clamp(limits.max, normalized.min ?? 0, 1)
   if (limits.disabledOptions?.length) normalized.disabledOptions = [...limits.disabledOptions]
+  for (const key of ['maxDurationMs', 'stopsAfterMs', 'minCooldownMs'] as const) if ((limits[key] ?? 0) > 0) normalized[key] = limits[key]
+  for (const key of ['noViewerPatterns', 'signedInOnly'] as const) if (limits[key]) normalized[key] = true
 
   return Object.keys(normalized).length ? normalized : undefined
 }
@@ -33,12 +35,89 @@ export const mostGenerousLimits = (list: (ControlLimits | undefined)[]): Control
 
   const ranges = list.map(limitRange)
   const [first, ...rest] = list.map((limits) => limits?.disabledOptions ?? [])
+  const longest = (key: 'maxDurationMs' | 'stopsAfterMs'): number | undefined =>
+    list.every((limits) => limits?.[key] !== undefined) ? Math.max(...list.map((limits) => limits![key]!)) : undefined
+  const every = (key: 'noViewerPatterns' | 'signedInOnly'): boolean => list.every((limits) => limits?.[key])
 
   return normalizeLimits({
     min: Math.min(...ranges.map((range) => range.min)),
     max: Math.max(...ranges.map((range) => range.max)),
-    disabledOptions: (first ?? []).filter((key) => rest.every((keys) => keys.includes(key)))
+    disabledOptions: (first ?? []).filter((key) => rest.every((keys) => keys.includes(key))),
+    maxDurationMs: longest('maxDurationMs'),
+    stopsAfterMs: longest('stopsAfterMs'),
+    noViewerPatterns: every('noViewerPatterns'),
+    signedInOnly: every('signedInOnly')
   })
+}
+
+const atMost = (value: number | null | undefined, most: number | undefined): number => Math.min(value ?? Infinity, most ?? Infinity)
+
+export function lowerControl<T extends ControlType>(control: T, limits: ControlLimits | undefined): T {
+  const normalized = normalizeLimits(limits)
+
+  if (!normalized) return control
+
+  const { max, maxDurationMs, minCooldownMs = 0, stopsAfterMs, noViewerPatterns, signedInOnly } = normalized
+  const allowed = <K extends string>(keys: K[]): K[] => keys.filter((key) => !isOptionDisabled(normalized, key))
+  const range = (value: { min: number; max: number }, most: number | undefined): { min: number; max: number } => ({ min: atMost(value.min, most), max: atMost(value.max, most) })
+  const lowered: ControlType = control
+
+  switch (lowered.type) {
+    case 'open-shock-shocker':
+    case 'open-shock-fixed':
+    case 'open-shock-choice':
+      return {
+        ...lowered,
+        intensity: range(lowered.intensity, max === undefined ? undefined : Math.round(max * 100)),
+        duration: range(lowered.duration, maxDurationMs),
+        cooldown: Math.max(lowered.cooldown, minCooldownMs)
+      } as T
+    case 'open-shock-hold':
+      return { ...lowered, maxIntensity: atMost(lowered.maxIntensity, max), maxHoldMs: atMost(lowered.maxHoldMs, maxDurationMs) } as T
+    case 'bhaptics':
+      return {
+        ...lowered,
+        maxIntensity: atMost(lowered.maxIntensity, max),
+        maxHoldMs: atMost(lowered.maxHoldMs, maxDurationMs),
+        effects: allowed(lowered.effects ?? [])
+      } as T
+    case 'owo':
+      return {
+        ...lowered,
+        maxIntensity: atMost(lowered.maxIntensity, max),
+        maxDurationMs: atMost(lowered.maxDurationMs, maxDurationMs),
+        cooldown: Math.max(lowered.cooldown, minCooldownMs),
+        muscles: allowed(lowered.muscles),
+        sensations: allowed(lowered.sensations),
+        signedInOnly: lowered.signedInOnly || !!signedInOnly
+      } as T
+    case 'voice-fx':
+      return {
+        ...lowered,
+        level: atMost(lowered.level, max),
+        seconds: atMost(lowered.seconds, maxDurationMs === undefined ? undefined : maxDurationMs / 1000),
+        cooldown: Math.max(lowered.cooldown, minCooldownMs / 1000),
+        effects: allowed(lowered.effects)
+      } as T
+    case 'intiface-pattern': {
+      const options = lowered.viewerPatterns
+
+      if (!options) return control
+
+      return {
+        ...lowered,
+        viewerPatterns: {
+          enabled: options.enabled && !noViewerPatterns,
+          maxIntensity: atMost(options.maxIntensity, max),
+          maxMs: atMost(options.maxMs, maxDurationMs),
+          stopsAfterMs: stopsAfterMs === undefined ? options.stopsAfterMs : atMost(options.stopsAfterMs, stopsAfterMs),
+          signedInOnly: options.signedInOnly || !!signedInOnly
+        }
+      } as T
+    }
+    default:
+      return control
+  }
 }
 
 // One viewer's copy of a control: the active profile's rules for everyone, opened up by the rules
@@ -60,18 +139,24 @@ export function resolveControlForViewer<T extends ControlType>(control: T, group
     })
     .filter((candidate) => !candidate.locked)
 
-  if (!candidates.length) return base as T
+  if (!candidates.length) return lowerControl(base as T, everyone.limits)
 
   const open = everyone.locked ? candidates : [{ id: null, ...everyone }, ...candidates]
-  const limits = mostGenerousLimits(open.map((candidate) => candidate.limits))
+  const limits = normalizeLimits({
+    ...mostGenerousLimits(open.map((candidate) => normalizeLimits({ ...candidate.limits, minCooldownMs: undefined }))),
+    minCooldownMs: everyone.limits?.minCooldownMs
+  })
   const changed = everyone.locked || JSON.stringify(limits) !== JSON.stringify(everyone.limits)
   // The first group whose own rule is part of what this viewer gets.
   const via = changed ? groups.find((group) => candidates.some((candidate) => candidate.id === group.id)) : undefined
 
-  return {
-    ...base,
-    locked: false,
-    limits,
-    ...(via ? { viaGroup: { name: via.name, color: via.color } } : {})
-  } as T
+  return lowerControl(
+    {
+      ...base,
+      locked: false,
+      limits,
+      ...(via ? { viaGroup: { name: via.name, color: via.color } } : {})
+    } as T,
+    limits
+  )
 }

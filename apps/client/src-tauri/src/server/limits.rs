@@ -73,6 +73,16 @@ pub fn normalize_limits(limits: Option<&Value>) -> Option<Value> {
     if let Some(options) = limits.get("disabledOptions").and_then(Value::as_array).filter(|options| !options.is_empty()) {
         normalized.insert("disabledOptions".into(), Value::Array(options.clone()));
     }
+    for key in ["maxDurationMs", "stopsAfterMs", "minCooldownMs"] {
+        if let Some(ms) = number(limits.get(key)).filter(|ms| *ms > 0.0) {
+            normalized.insert(key.into(), json!(ms));
+        }
+    }
+    for key in ["noViewerPatterns", "signedInOnly"] {
+        if limits.get(key).and_then(Value::as_bool) == Some(true) {
+            normalized.insert(key.into(), json!(true));
+        }
+    }
 
     (!normalized.is_empty()).then_some(Value::Object(normalized))
 }
@@ -92,11 +102,129 @@ pub fn most_generous_limits(list: &[Option<Value>]) -> Option<Value> {
     let (first, rest) = options.split_first()?;
     let disabled: Vec<Value> = first.iter().filter(|key| rest.iter().all(|keys| keys.iter().any(|k| same(k, key)))).cloned().collect();
 
+    let longest = |key: &str| {
+        let all: Option<Vec<f64>> = list.iter().map(|limits| number(limits.as_ref()?.get(key))).collect();
+        all.map(|all| all.into_iter().fold(0.0, f64::max))
+    };
+    let every = |key: &str| list.iter().all(|limits| limits.as_ref().and_then(|l| l.get(key)).and_then(Value::as_bool) == Some(true));
+
     normalize_limits(Some(&json!({
         "min": ranges.iter().map(|r| r.0).fold(f64::INFINITY, f64::min),
         "max": ranges.iter().map(|r| r.1).fold(f64::NEG_INFINITY, f64::max),
-        "disabledOptions": disabled
+        "disabledOptions": disabled,
+        "maxDurationMs": longest("maxDurationMs"),
+        "stopsAfterMs": longest("stopsAfterMs"),
+        "noViewerPatterns": every("noViewerPatterns"),
+        "signedInOnly": every("signedInOnly")
     })))
+}
+
+fn with_cooldown(limits: Option<Value>, cooldown: Option<f64>) -> Option<Value> {
+    let mut limits = limits.unwrap_or_else(|| json!({}));
+    let map = limits.as_object_mut()?;
+    match cooldown {
+        Some(ms) => map.insert("minCooldownMs".into(), json!(ms)),
+        None => map.remove("minCooldownMs")
+    };
+    normalize_limits(Some(&limits))
+}
+
+fn at_most(map: &mut Map<String, Value>, key: &str, most: Option<f64>) {
+    if let Some(most) = most {
+        let lowest = number(map.get(key)).map_or(most, |value| value.min(most));
+        map.insert(key.into(), json!(lowest));
+    }
+}
+
+fn range_at_most(map: &mut Map<String, Value>, key: &str, most: Option<f64>) {
+    if let Some(range) = map.get_mut(key).and_then(Value::as_object_mut) {
+        at_most(range, "min", most);
+        at_most(range, "max", most);
+    }
+}
+
+fn without(map: &mut Map<String, Value>, key: &str, limits: &Value) {
+    if let Some(list) = map.get_mut(key).and_then(Value::as_array_mut) {
+        list.retain(|item| !is_option_disabled(Some(limits), item));
+    }
+}
+
+const COOLDOWN_KEPT: &str = "yourCooldown";
+
+fn longer_cooldown(map: &mut Map<String, Value>, least: Option<f64>) {
+    if let Some(least) = least {
+        let yours = number(map.get(COOLDOWN_KEPT)).or_else(|| number(map.get("cooldown"))).unwrap_or(0.0);
+        map.insert(COOLDOWN_KEPT.into(), json!(yours));
+        map.insert("cooldown".into(), json!(yours.max(least)));
+    }
+}
+
+pub fn cooldowns(control: &Value) -> (f64, f64) {
+    let yours = number(control.get(COOLDOWN_KEPT)).or_else(|| number(control.get("cooldown"))).unwrap_or(0.0).max(0.0);
+    let unit = if control.get("type").and_then(Value::as_str) == Some("voice-fx") { 1000.0 } else { 1.0 };
+    let least = number(control.pointer("/limits/minCooldownMs")).unwrap_or(0.0) / unit;
+    (yours, yours.max(least))
+}
+
+fn lower_control(control: &mut Value) {
+    let Some(limits) = normalize_limits(control.get("limits")) else {
+        return;
+    };
+    let kind = control.get("type").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let Some(map) = control.as_object_mut() else {
+        return;
+    };
+    let top = number(limits.get("max"));
+    let longest = number(limits.get("maxDurationMs"));
+    let cooldown = number(limits.get("minCooldownMs"));
+    let signed_in_only = limits.get("signedInOnly").is_some();
+
+    match kind.as_str() {
+        "open-shock-shocker" | "open-shock-fixed" | "open-shock-choice" => {
+            range_at_most(map, "intensity", top.map(|top| (top * 100.0).round()));
+            range_at_most(map, "duration", longest);
+            longer_cooldown(map, cooldown);
+        }
+        crate::openshock::HOLD_TYPE => {
+            at_most(map, "maxIntensity", top);
+            at_most(map, "maxHoldMs", longest);
+        }
+        "bhaptics" => {
+            at_most(map, "maxIntensity", top);
+            at_most(map, "maxHoldMs", longest);
+            without(map, "effects", &limits);
+        }
+        "owo" => {
+            at_most(map, "maxIntensity", top);
+            at_most(map, "maxDurationMs", longest);
+            longer_cooldown(map, cooldown);
+            without(map, "muscles", &limits);
+            without(map, "sensations", &limits);
+            if signed_in_only {
+                map.insert("signedInOnly".into(), json!(true));
+            }
+        }
+        "voice-fx" => {
+            at_most(map, "level", top);
+            at_most(map, "seconds", longest.map(|ms| ms / 1000.0));
+            longer_cooldown(map, cooldown.map(|ms| ms / 1000.0));
+            without(map, "effects", &limits);
+        }
+        "intiface-pattern" => {
+            if let Some(options) = map.get_mut("viewerPatterns").and_then(Value::as_object_mut) {
+                at_most(options, "maxIntensity", top);
+                at_most(options, "maxMs", longest);
+                at_most(options, "stopsAfterMs", number(limits.get("stopsAfterMs")));
+                if limits.get("noViewerPatterns").is_some() {
+                    options.insert("enabled".into(), json!(false));
+                }
+                if signed_in_only {
+                    options.insert("signedInOnly".into(), json!(true));
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// One viewer's copy of a control: the profile's rules for everyone, opened up by the rules of the
@@ -126,22 +254,26 @@ pub fn resolve_control_for_viewer(control: &Value, group_ids: &[String]) -> Valu
         .collect();
 
     if candidates.is_empty() {
+        lower_control(&mut base);
         return base;
     }
 
+    let cooldown = number(everyone_limits.as_ref().and_then(|limits| limits.get("minCooldownMs")));
     let mut open = Vec::with_capacity(candidates.len() + 1);
     if !everyone_locked {
         open.push(everyone_limits);
     }
     open.extend(candidates);
+    let open: Vec<_> = open.into_iter().map(|limits| with_cooldown(limits, None)).collect();
 
     if let Some(map) = base.as_object_mut() {
         map.insert("locked".into(), Value::Bool(false));
-        match most_generous_limits(&open) {
+        match with_cooldown(most_generous_limits(&open), cooldown) {
             Some(limits) => map.insert("limits".into(), limits),
             None => map.remove("limits")
         };
     }
+    lower_control(&mut base);
     base
 }
 
@@ -340,6 +472,18 @@ mod tests {
     }
 
     #[test]
+    fn a_longer_profile_cooldown_is_only_for_viewers() {
+        let control = json!({ "id": "c", "type": "open-shock-fixed", "cooldown": 1000, "limits": { "minCooldownMs": 5000 } });
+        assert_eq!(cooldowns(&control), (1000.0, 5000.0));
+        let resolved = resolve_control_for_viewer(&control, &[]);
+        assert_eq!(resolved["cooldown"], json!(5000.0));
+        assert_eq!(cooldowns(&resolved), (1000.0, 5000.0));
+
+        let voice = json!({ "id": "v", "type": "voice-fx", "cooldown": 30, "limits": { "minCooldownMs": 60000 } });
+        assert_eq!(cooldowns(&voice), (30.0, 60.0));
+    }
+
+    #[test]
     fn shared_vectors() {
         let cases: Vec<Value> =
             serde_json::from_str(include_str!("../../../../../packages/shared-ui/src/utils/controlLimits.vectors.json")).unwrap();
@@ -356,6 +500,10 @@ mod tests {
                     "limits": resolved.get("limits").cloned().unwrap_or(Value::Null)
                 });
                 assert!(equal(&got, expected), "{name}: resolved {got} vs {expected}");
+            }
+            for (key, expected) in case.get("lowered").and_then(Value::as_object).into_iter().flatten() {
+                let got = resolved.get(key).unwrap_or(&Value::Null);
+                assert!(equal(got, expected), "{name}: {key} is {got} vs {expected}");
             }
 
             let got = sanitize_command(&resolved, &case["command"]).unwrap_or(Value::Null);

@@ -157,6 +157,11 @@ export interface ControlLimits {
   // Enum: option `value`s. Toggle Logic: input `id`s. Toy Pattern: pattern `id`s - never 'off',
   // which stays available so a viewer can always stop a toy.
   disabledOptions?: (string | number)[]
+  maxDurationMs?: number
+  minCooldownMs?: number
+  stopsAfterMs?: number
+  noViewerPatterns?: boolean
+  signedInOnly?: boolean
 }
 
 // A viewer group's rule for one control in a profile. A field left out means "same as everyone".
