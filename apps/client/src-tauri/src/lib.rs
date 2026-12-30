@@ -359,8 +359,8 @@ pub fn run() {
                 // (state.minimize_to_tray, kept in sync by app::set_minimize_to_tray) - the
                 // OSC bridge below keeps running either way, so this is the only thing standing
                 // between "closing the window" and "quitting the app".
-                window.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
+                window.on_window_event(move |event| match event {
+                    WindowEvent::CloseRequested { api, .. } => {
                         let state = handle.state::<AppState>();
                         if state.minimize_to_tray.load(Ordering::Relaxed) {
                             api.prevent_close();
@@ -369,6 +369,17 @@ pub fn run() {
                             }
                         }
                     }
+                    WindowEvent::Focused(false) => {
+                        let minimized = handle
+                            .get_webview_window("main")
+                            .is_some_and(|window| window.is_minimized().unwrap_or_default());
+                        if !minimized {
+                            if let Err(err) = app::save_window_state(handle.clone()) {
+                                tracing::warn!("Failed to save the window state: {err}");
+                            }
+                        }
+                    }
+                    _ => {}
                 });
             }
 
