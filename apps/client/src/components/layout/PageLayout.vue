@@ -4,6 +4,8 @@ const scrolled = new WeakMap<object, number>()
 </script>
 
 <script setup lang="ts">
+import PanelResizer from '@renderer/components/layout/PanelResizer.vue'
+import { useLocalStorage } from '@vueuse/core'
 import { getCurrentInstance, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 
 // The frame every page renders into, to the right of AppRail: an optional context column (a
@@ -18,6 +20,10 @@ defineSlots<{
   footer?(): unknown
   panel?(): unknown
 }>()
+
+const PANEL_MIN_REM = 23.25
+const PANEL_RESERVED_REM = 38.5
+const panelWidth = useLocalStorage('panelWidth', PANEL_MIN_REM)
 
 // Pages with a draft per item (Presets, Patterns, Profiles) get a fresh instance per path, so their
 // sidebar list would jump back to the top on every pick. Its scroll is kept per page instead.
@@ -40,8 +46,9 @@ onBeforeUnmount(() => {
     class="relative grid min-h-0 min-w-0"
     :class="[
       $slots.sidebar ? 'grid-cols-[16.5rem_minmax(0,1fr)] max-lg:grid-cols-[13.5rem_minmax(0,1fr)]' : 'grid-cols-1',
-      { 'lg:grid-cols-[16.5rem_minmax(0,1fr)_23.25rem]': $slots.sidebar && $slots.panel }
+      { 'lg:grid-cols-[16.5rem_minmax(0,1fr)_var(--panel-width)]': $slots.sidebar && $slots.panel }
     ]"
+    :style="{ '--panel-width': `clamp(${PANEL_MIN_REM}rem, ${panelWidth}rem, 100% - ${PANEL_RESERVED_REM}rem)` }"
   >
     <aside
       v-if="$slots.sidebar"
@@ -74,5 +81,12 @@ onBeforeUnmount(() => {
     </section>
 
     <slot name="panel" />
+    <PanelResizer
+      v-if="$slots.panel"
+      v-model="panelWidth"
+      :min="PANEL_MIN_REM"
+      :reserved="PANEL_RESERVED_REM"
+      class="right-[calc(var(--panel-width)-0.875rem)] max-lg:hidden"
+    />
   </div>
 </template>
