@@ -8,8 +8,11 @@ import IconSelectMenu from '@renderer/components/IconSelectMenu.vue'
 import VoiceNameFields from '@renderer/components/VoiceNameFields.vue'
 import { useControlEditor } from '@renderer/composables/useControlEditor'
 import { useControls } from '@renderer/composables/useControls'
+import { useLockedControls } from '@renderer/composables/useLockedControls'
+import { useViewerGroups } from '@renderer/composables/useViewerGroups'
 import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import { aiMarkOf, keptControl } from '@renderer/utils/aiMark'
+import { profileRulesFor } from '@renderer/utils/profileRules'
 import { canTry } from '@renderer/utils/tryControl'
 import type { ControlType, EnumControl } from '@toolkitosc/shared-ui'
 import { isOpenShockType, isUnnamed } from '@toolkitosc/shared-ui'
@@ -57,6 +60,10 @@ const keep = (): void => {
 const { controls: spoken } = useVoiceCommands()
 const voice = computed(() => spoken.value.find((entry) => entry.groupId === props.groupId && entry.controlId === controlId))
 const voiceOpen = ref(false)
+
+const { lockedControlGroups } = useLockedControls()
+const { viewerGroups } = useViewerGroups()
+const profileRules = computed(() => profileRulesFor(controlId, lockedControlGroups.value, viewerGroups.value))
 
 const mark = computed(() => aiMarkOf(model.value))
 const groupItems = computed(() => controls.value.map((group) => ({ label: group.name, value: group.id })))
@@ -154,6 +161,34 @@ const count = computed(() => controls.value.find((group) => group.id === props.g
         :control="voice"
       />
     </div>
+
+    <UFormField
+      v-if="profileRules.length"
+      label="In your profiles"
+      description="These change what viewers can do with it."
+    >
+      <div class="grid gap-2">
+        <RouterLink
+          v-for="rule in profileRules"
+          :key="rule.id"
+          :to="rule.link"
+          class="flex min-h-14 items-center gap-3 rounded-field bg-(--aurora-well) px-3.5 py-2"
+        >
+          <UIcon
+            name="i-lucide-lock"
+            class="size-4.5 shrink-0 text-primary"
+          />
+          <span class="grid min-w-0 flex-1">
+            <b class="truncate text-sm font-medium text-highlighted">{{ rule.name }}</b>
+            <small class="truncate text-xs text-muted">{{ rule.summary }}</small>
+          </span>
+          <UIcon
+            name="i-lucide-chevron-right"
+            class="size-4.5 shrink-0 text-muted"
+          />
+        </RouterLink>
+      </div>
+    </UFormField>
 
     <UFormField label="Group">
       <USelect

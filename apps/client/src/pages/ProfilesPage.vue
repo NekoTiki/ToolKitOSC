@@ -379,8 +379,20 @@ const focusName = async (): Promise<void> => {
   nameInput.value?.inputRef?.select()
 }
 
+const showControl = async (controlId: string): Promise<void> => {
+  const group = controls.value.find((entry) => entry.controls.some((control) => control.id === controlId))
+
+  if (!group) return
+
+  opened.value = new Set([group.id])
+  expanded.value = new Set([controlId])
+  await nextTick()
+  document.getElementById(`profile-control-${controlId}`)?.scrollIntoView({ block: 'start' })
+}
+
 onMounted(() => {
   if (route.query.rename) void focusName()
+  if (typeof route.query.control === 'string') void showControl(route.query.control)
 })
 
 const duplicate = (item: LockedControlGroup): void => {
@@ -941,6 +953,7 @@ onBeforeRouteLeave(async (to) => {
         >
           <div
             v-for="control in group.controls"
+            :id="`profile-control-${control.id}`"
             :key="control.id"
             class="grid py-2"
           >
