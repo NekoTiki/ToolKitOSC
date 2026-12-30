@@ -3,11 +3,10 @@ import { useToolRecap } from '@renderer/composables/useToolRecap'
 import { useViewerGroups } from '@renderer/composables/useViewerGroups'
 import { db as callsDb } from '@renderer/db/assistantCalls.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
-import { db as commandsDb } from '@renderer/db/commands.db'
 import type { McpClient, McpRequest } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { searchIcons } from '@renderer/utils/searchIcons'
-import { assistantName, ownsCommand, viewerLookup } from '@renderer/utils/viewers'
+import { assistantName, commandOwner, viewerLookup } from '@renderer/utils/viewers'
 import type { Ref } from 'vue'
 import { ref } from 'vue'
 
@@ -77,15 +76,12 @@ export function useMcpBridge(): void {
     const from = args.minutes ? Date.now() - Number(args.minutes) * 60_000 : 0
     const clients = await clientsDb.clients.toArray()
     const viewerOf = viewerLookup(clients)
-    const wanted = args.viewer ? clients.filter((client) => client.displayName === args.viewer) : null
-
-    const rows = await commandsDb.commands
-      .where('createdAt')
-      .aboveOrEqual(from)
-      .reverse()
-      .filter((command) => (!args.controlId || command.controlId === args.controlId) && (!wanted || wanted.some((client) => ownsCommand(client, command))))
-      .limit(limit)
-      .toArray()
+    const rows = await api.activityList({
+      from,
+      limit,
+      controlId: args.controlId ? String(args.controlId) : undefined,
+      viewers: args.viewer ? clients.filter((client) => client.displayName === args.viewer).map(commandOwner) : undefined
+    })
 
     return rows.map((command) => ({
       at: new Date(command.createdAt).toISOString(),

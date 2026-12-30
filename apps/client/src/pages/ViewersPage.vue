@@ -4,6 +4,7 @@ import AssistantHistory from '@renderer/components/AssistantHistory.vue'
 import ViewerPatternValue, { stopViewerPatternPreview } from '@renderer/components/patterns/ViewerPatternValue.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
+import { useActivityQuery } from '@renderer/composables/useActivity'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useAssistants } from '@renderer/composables/useAssistants'
 import { useBannedClientsDb } from '@renderer/composables/useBannedClientsDb'
@@ -17,11 +18,10 @@ import { MEMBERSHIP_DURATIONS, useViewerGroups } from '@renderer/composables/use
 import { shareWaiting } from '@renderer/composables/useWebsocketHost'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
-import type { Command } from '@renderer/db/commands.db'
-import type { ViewerSource } from '@renderer/lib/tauri-bridge'
+import type { Command, ViewerSource } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { timeAgo } from '@renderer/utils/time'
-import { countViewerCommands, viewerCommands } from '@renderer/utils/viewers'
+import { commandOwner, countViewerCommands } from '@renderer/utils/viewers'
 import { formatCommandValue } from '@toolkitosc/shared-ui'
 import { useNow } from '@vueuse/core'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -138,10 +138,10 @@ const setLetIn = async (discordId: string, name: string, letIn: boolean): Promis
 const commandsFor = (client: Client | null): Promise<{ count: number; recent: Command[] }> => {
   if (!client) return Promise.resolve({ count: 0, recent: [] })
 
-  return Promise.all([countViewerCommands(client), viewerCommands(client, { limit: RECENT_LIMIT })]).then(([count, recent]) => ({ count, recent }))
+  return Promise.all([countViewerCommands(client), api.activityList({ viewers: [commandOwner(client)], limit: RECENT_LIMIT })]).then(([count, recent]) => ({ count, recent }))
 }
 
-const activity = useLiveQuery(selected, commandsFor, { count: 0, recent: [] as Command[] })
+const activity = useActivityQuery(selected, commandsFor, { count: 0, recent: [] as Command[] })
 
 const showIp = ref(false)
 

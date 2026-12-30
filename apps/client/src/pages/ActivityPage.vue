@@ -3,14 +3,14 @@ import ActivityStats from '@renderer/components/activity/ActivityStats.vue'
 import ViewerPatternValue, { stopViewerPatternPreview } from '@renderer/components/patterns/ViewerPatternValue.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
-import { logRetentionDays } from '@renderer/composables/useCommandsDb'
+import { logRetentionDays, useActivityQuery } from '@renderer/composables/useActivity'
 import { useControls } from '@renderer/composables/useControls'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
-import type { Command } from '@renderer/db/commands.db'
-import { db } from '@renderer/db/commands.db'
-import { assistantName, ownsCommand, viewerCommands, viewerLookup } from '@renderer/utils/viewers'
+import type { Command } from '@renderer/lib/tauri-bridge'
+import { api } from '@renderer/lib/tauri-bridge'
+import { assistantName, commandOwner, viewerLookup } from '@renderer/utils/viewers'
 import type { ControlTypes } from '@toolkitosc/shared-ui'
 import { formatCommandValue, isOpenShockCommandValue } from '@toolkitosc/shared-ui'
 import { CONTROL_TYPE_LABELS } from '@toolkitosc/shared-ui'
@@ -73,24 +73,16 @@ const since = (range: Range): number => {
   return 0
 }
 
-// Uses the narrowest index available (control, then viewer), then filters the rest in memory.
-const commands = useLiveQuery(
+const commands = useActivityQuery(
   () => ({ ...query.value, viewer: viewer.value }),
-  ({ range, control, viewer: client, type }) => {
-    const from = since(range)
-
-    if (client && !control) return viewerCommands(client, { from, limit: ROW_LIMIT, filter: (command) => !type || command.type === type })
-
-    const collection = control
-      ? db.commands.where('[controlId+createdAt]').between([control, from], [control, Infinity])
-      : db.commands.where('createdAt').aboveOrEqual(from)
-
-    return collection
-      .reverse()
-      .filter((command) => (!type || command.type === type) && (!client || ownsCommand(client, command)))
-      .limit(ROW_LIMIT)
-      .toArray()
-  },
+  ({ range, control, viewer: client, type }) =>
+    api.activityList({
+      from: since(range),
+      controlId: control ?? undefined,
+      type: type ?? undefined,
+      viewers: client ? [commandOwner(client)] : undefined,
+      limit: ROW_LIMIT
+    }),
   [] as Command[]
 )
 

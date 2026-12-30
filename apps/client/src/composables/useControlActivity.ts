@@ -1,13 +1,13 @@
+import { useActivityQuery } from '@renderer/composables/useActivity'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
-import type { Command } from '@renderer/db/commands.db'
-import { db } from '@renderer/db/commands.db'
+import type { Command } from '@renderer/lib/tauri-bridge'
+import { api } from '@renderer/lib/tauri-bridge'
 import { viewerLookup } from '@renderer/utils/viewers'
 import { from, useObservable } from '@vueuse/rxjs'
-import type { Subscription } from 'dexie'
 import { liveQuery } from 'dexie'
 import type { ComputedRef, Ref } from 'vue'
-import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { computed } from 'vue'
 
 // Live "who used what" data for the Controls page, from the local command log: the last viewer to
 // use each shown control (a small avatar badge on its tile) and the latest command overall (the
@@ -22,36 +22,13 @@ export function useControlActivity(controlIds: Ref<string[]>): ControlActivity {
     initialValue: [] as Client[]
   })
 
-  const latestCommand = useObservable(from(liveQuery(() => db.commands.orderBy('createdAt').last())), {
-    initialValue: undefined
-  })
-
-  // One indexed lookup per shown control for its most recent command. liveQuery re-runs on table
-  // writes but can't see the `controlIds` ref, so the subscription is rebuilt whenever the shown
-  // controls change (another group, a search).
-  const lastCommands = shallowRef<Command[]>([])
-  let subscription: Subscription | undefined
-
-  watch(
-    controlIds,
-    (ids) => {
-      subscription?.unsubscribe()
-      subscription = liveQuery(() =>
-        Promise.all(
-          ids.map((id) =>
-            db.commands
-              .where('[controlId+createdAt]')
-              .between([id, 0], [id, Infinity])
-              .reverse()
-              .first()
-          )
-        ).then((commands) => commands.filter((c): c is Command => !!c))
-      ).subscribe((commands) => (lastCommands.value = commands))
-    },
-    { immediate: true }
+  const latestCommand = useActivityQuery(
+    () => null,
+    () => api.activityList({ limit: 1 }).then(([command]) => command),
+    undefined as Command | undefined
   )
 
-  onScopeDispose(() => subscription?.unsubscribe())
+  const lastCommands = useActivityQuery(controlIds, (ids) => api.activityLastUsed(ids), [] as Command[])
 
   const findClient = computed(() => viewerLookup(clients.value))
 

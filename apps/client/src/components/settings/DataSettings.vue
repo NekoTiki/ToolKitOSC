@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import FormSection from '@renderer/components/ui/FormSection.vue'
+import { LOG_RETENTION_CHOICES, logRetentionDays, purgeOldActivity, useActivityQuery } from '@renderer/composables/useActivity'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useBannedClientsDb } from '@renderer/composables/useBannedClientsDb'
-import { LOG_RETENTION_CHOICES, logRetentionDays, purgeOldCommands } from '@renderer/composables/useCommandsDb'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
 import { db as callsDb } from '@renderer/db/assistantCalls.db'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
-import { db } from '@renderer/db/commands.db'
 import type { Ban, IntegrationAvailability } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { ref } from 'vue'
@@ -20,8 +19,14 @@ const { openModal: confirm } = useAreYouSureModal()
 
 const counts = useLiveQuery(
   () => null,
-  () => Promise.all([db.commands.count(), clientsDb.clients.count(), callsDb.calls.count()]).then(([commands, clients, calls]) => ({ commands, clients, calls })),
-  { commands: 0, clients: 0, calls: 0 }
+  () => Promise.all([clientsDb.clients.count(), callsDb.calls.count()]).then(([clients, calls]) => ({ clients, calls })),
+  { clients: 0, calls: 0 }
+)
+
+const commandCount = useActivityQuery(
+  () => null,
+  () => api.activityCount(),
+  0
 )
 
 const clients = useLiveQuery(
@@ -38,19 +43,19 @@ const banLabel = (ban: Ban): string =>
 const setRetention = (days: number): void => {
   logRetentionDays.value = days
   // Apply a shorter window right away instead of at the next scheduled purge.
-  void purgeOldCommands()
+  void purgeOldActivity()
 }
 
 const clearLog = async (): Promise<void> => {
   const ok = await confirm({
     title: 'Clear activity log?',
-    message: `Deletes all **${counts.value.commands.toLocaleString()}** logged actions and **${counts.value.calls.toLocaleString()}** assistant calls. Viewers and bans are kept.`,
+    message: `Deletes all **${commandCount.value.toLocaleString()}** logged actions and **${counts.value.calls.toLocaleString()}** assistant calls. Viewers and bans are kept.`,
     confirmText: 'Clear log'
   })
 
   if (!ok) return
 
-  await Promise.all([db.commands.clear(), callsDb.calls.clear()])
+  await Promise.all([api.activityClear(), callsDb.calls.clear()])
   toast.add({ title: 'Activity log cleared', icon: 'i-lucide-trash-2' })
 }
 
@@ -112,7 +117,7 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
         Actions logged
       </dt>
       <dd class="tabular-nums">
-        {{ counts.commands.toLocaleString() }}
+        {{ commandCount.toLocaleString() }}
       </dd>
       <dt class="text-muted">
         Assistant calls
@@ -132,7 +137,7 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
       color="error"
       variant="soft"
       class="w-fit"
-      :disabled="!counts.commands && !counts.calls"
+      :disabled="!commandCount && !counts.calls"
       @click="clearLog"
     >
       Clear activity log

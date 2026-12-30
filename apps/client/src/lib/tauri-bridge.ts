@@ -2,6 +2,7 @@
 // lib/tauri/ (one file each, next to its types). This file keeps them together as one `api`
 // object, with the same method names the old Electron preload's `window.api` had, so the
 // composables built on top of it barely had to change when the app moved to Tauri.
+import { activityApi } from './tauri/activity'
 import { addonsApi } from './tauri/addons'
 import { appApi } from './tauri/app'
 import { automationsApi } from './tauri/automations'
@@ -24,6 +25,7 @@ import { voiceCommandsApi } from './tauri/voicecommands'
 import { voicefxApi } from './tauri/voicefx'
 import { wardrobeApi } from './tauri/wardrobe'
 
+export type * from './tauri/activity'
 export type * from './tauri/addons'
 export type * from './tauri/app'
 export type * from './tauri/automations'
@@ -49,6 +51,7 @@ export type * from './tauri/wardrobe'
 
 export const api = {
   ...appApi,
+  ...activityApi,
   ...addonsApi,
   ...oscApi,
   ...controlsApi,

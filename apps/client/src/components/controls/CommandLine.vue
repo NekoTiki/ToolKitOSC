@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Client } from '@renderer/db/clients.db'
-import type { Command } from '@renderer/db/commands.db'
+import type { Command } from '@renderer/lib/tauri-bridge'
 import { formatCommandValue } from '@toolkitosc/shared-ui'
 import { computed } from 'vue'
 

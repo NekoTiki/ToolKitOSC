@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ReadableValue from '@renderer/components/ReadableValue.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
-import { logRetentionDays } from '@renderer/composables/useCommandsDb'
+import { logRetentionDays } from '@renderer/composables/useActivity'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
 import { useToolRecap } from '@renderer/composables/useToolRecap'
 import type { AssistantCall } from '@renderer/db/assistantCalls.db'

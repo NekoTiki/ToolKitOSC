@@ -1,3 +1,4 @@
+mod activity;
 mod addons;
 mod app;
 mod automations;
@@ -170,6 +171,14 @@ pub fn run() {
             osc::commands::force_pull_parameters,
             // Running a control as you
             controls::control_run,
+            activity::activity_list,
+            activity::activity_count,
+            activity::activity_get,
+            activity::activity_last_used,
+            activity::activity_delete_viewer,
+            activity::activity_clear,
+            activity::activity_purge,
+            activity::activity_import,
             setup::commands::setup_controls,
             setup::commands::setup_save_groups,
             setup::commands::setup_save_profiles,

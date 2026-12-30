@@ -1,5 +1,5 @@
 //! Viewer groups (Friends, Mods…), who is in them, and bans, in `viewers.json`. Global, not per
-//! avatar: they're about people. Viewers themselves (names, activity) stay in the webview's
+//! avatar: they're about people. Viewers themselves (names, last seen) stay in the webview's
 //! database. Changes go to the webview as `setup-viewers`.
 use std::collections::BTreeMap;
 use std::path::PathBuf;

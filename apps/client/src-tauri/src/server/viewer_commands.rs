@@ -9,8 +9,8 @@
 //!    never reachable.
 //! 4. Ban, then "who can use your controls", then the rate limit, each with its own reply.
 //! 5. A live recording only moves the toy. Anything else runs, is accepted (shown to every
-//!    viewer as the last action), may start automations, and goes to the webview to be logged and
-//!    announced (`command-executed`).
+//!    viewer as the last action), may start automations, and is logged (see `activity`) and goes to
+//!    the webview to be announced (`command-executed`).
 //!
 //! An AI assistant's command (see `crate::mcp`) goes through `assistant`: the same steps, as a
 //! viewer in the built-in Assistants group, minus what only makes sense for the share page.
@@ -131,7 +131,7 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
         return;
     }
 
-    let Some(accepted) = execute(app, peer_id, &viewer.display_name, viewer_name, control.as_ref(), command.as_ref(), &message, viewer_pattern, &groups) else {
+    let Some(accepted) = execute(app, peer_id, Some(&viewer), &viewer.display_name, viewer_name, control.as_ref(), command.as_ref(), &message, viewer_pattern, &groups) else {
         return;
     };
 
@@ -180,17 +180,18 @@ pub fn assistant(app: &AppHandle, name: &str, message: &Value) -> Result<Value, 
     let kind = text(&command, "type");
     let pattern_id = text(&command, "value");
     let viewer_pattern = kind == Some("intiface-pattern") && matches!(pattern_id, Some(VIEWER_PATTERN_ID | VIEWER_LIVE_ID));
-    execute(app, &assistant_peer_id(name), name, Some(name.to_owned()), Some(&control), Some(&command), message, viewer_pattern, &groups)
+    execute(app, &assistant_peer_id(name), None, name, Some(name.to_owned()), Some(&control), Some(&command), message, viewer_pattern, &groups)
         .ok_or_else(|| "Played live, nothing to report".to_owned())
 }
 
-/// Runs a checked command and tells the rest of the app: the webview logs and announces it
+/// Runs a checked command and logs it and tells the rest of the app: the webview announces it
 /// (`command-executed`), the headset toast names `who`, and automations may start. Returns what
 /// was accepted, or None for a live recording, which only moves the toy.
 #[allow(clippy::too_many_arguments)]
 fn execute(
     app: &AppHandle,
     peer_id: &str,
+    viewer: Option<&viewer::Viewer>,
     who: &str,
     viewer_name: Option<String>,
     control: Option<&Value>,
@@ -224,13 +225,27 @@ fn execute(
         "value": outcome.shock.clone().or_else(|| sent.get("value").cloned())
     });
 
-    // The webview logs it, notes who used the control last and posts to the chatbox.
+    crate::activity::add(
+        app,
+        crate::activity::Command {
+            peer_id: peer_id.to_owned(),
+            discord_id: viewer.and_then(|viewer| viewer.discord_id.clone()),
+            ip: viewer.map(|viewer| viewer.ip.clone()).unwrap_or_default(),
+            group_id: group_id.to_owned(),
+            control_id: control_id.to_owned(),
+            control_name: control_name.to_owned(),
+            kind: text(message, "type").unwrap_or_default().to_owned(),
+            value: accepted.get("value").cloned(),
+            samples: command.filter(|_| viewer_pattern).and_then(|c| c.get("samples")).cloned(),
+            created_at: crate::setup::viewers::now_ms() as i64,
+            ..Default::default()
+        },
+        outcome.pattern_run.filter(|_| viewer_pattern)
+    );
+
+    // The webview notes who used the control last and posts to the chatbox.
     let mut executed = accepted.clone();
     executed["peerId"] = json!(peer_id);
-    if viewer_pattern {
-        executed["samples"] = command.and_then(|c| c.get("samples")).cloned().unwrap_or(Value::Null);
-        executed["patternRun"] = json!(outcome.pattern_run);
-    }
     let _ = app.emit("command-executed", executed);
 
     // Toasts are only for you, so they name the viewer whatever the share page shows.
