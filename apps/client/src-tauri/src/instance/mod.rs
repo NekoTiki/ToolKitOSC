@@ -2,7 +2,8 @@ pub mod commands;
 
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -16,6 +17,8 @@ use crate::wrist::protocol::Location;
 const TICK: Duration = Duration::from_secs(2);
 const FRIENDS_EVERY: Duration = Duration::from_secs(60);
 const JUST_LOADED_MS: u64 = 10_000;
+const LOGS_READ: usize = 8;
+const STILL_OPEN_WAIT: Duration = Duration::from_millis(200);
 
 static SHOWN: Mutex<Option<Location>> = Mutex::new(None);
 static PLAYERS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
@@ -40,7 +43,8 @@ pub fn friends_changed() {
 
 pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
-        let mut log = Log::default();
+        let mut logs = Logs::default();
+        let mut nothing = Log::default();
         let mut friends: Option<HashSet<String>> = None;
         let mut friends_at: Option<Instant> = None;
         let mut avatar_loaded: Option<u64> = None;
@@ -48,8 +52,10 @@ pub fn start(app: AppHandle) {
             let hud = crate::overlay::hud_settings(&app);
             let hud = hud.enabled && hud.location;
             let voice = crate::voice_commands::follows_instance(&app);
-            let joined = log.poll();
-            if let Some(found) = log.identity.take() {
+            let log = logs.poll(crate::server::vrchat_id(&app).as_deref()).unwrap_or(&mut nothing);
+            let joined = std::mem::take(&mut log.joined);
+            crate::osc::oscquery::follow(&app, log.service.clone());
+            if let Some(found) = log.identity.clone() {
                 let changed = IDENTITY.lock().unwrap().replace(found.clone()).as_ref() != Some(&found);
                 if changed {
                     let _ = app.emit("vrchat-identity", found);
@@ -167,40 +173,99 @@ impl Room {
 
 #[derive(Default)]
 struct Log {
-    path: Option<PathBuf>,
+    path: PathBuf,
     offset: u64,
     partial: Vec<u8>,
     room: Option<Room>,
-    identity: Option<Identity>
+    identity: Option<Identity>,
+    joined: bool,
+    service: Option<String>,
+    port: Option<u16>,
+    osc_failed: bool,
+    closed: bool
+}
+
+#[derive(Default)]
+struct Logs {
+    logs: Vec<Log>,
+    followed: PathBuf
+}
+
+impl Logs {
+    fn poll(&mut self, mine: Option<&str>) -> Option<&mut Log> {
+        let paths = newest_logs();
+        self.logs.retain(|log| paths.contains(&log.path));
+        for path in &paths {
+            if !self.logs.iter().any(|log| log.path == *path) {
+                self.logs.push(Log::at(path));
+            }
+        }
+        self.logs.iter_mut().for_each(Log::poll);
+        let newest = paths.last()?;
+        if self.logs.iter().any(|log| !log.closed && log.path != *newest) {
+            for log in self.logs.iter_mut().filter(|log| !log.closed) {
+                log.closed = !log.still_open();
+            }
+        }
+        let at = pick(&self.logs, &self.followed, mine)?;
+        self.followed.clone_from(&self.logs[at].path);
+        Some(&mut self.logs[at])
+    }
+}
+
+fn pick(logs: &[Log], followed: &Path, mine: Option<&str>) -> Option<usize> {
+    let newest = || logs.iter().enumerate().max_by_key(|(_, log)| &log.path);
+    logs.iter()
+        .enumerate()
+        .filter(|(_, log)| !log.closed)
+        .max_by_key(|(_, log)| {
+            let is_mine = mine.is_some() && log.identity.as_ref().map(|identity| identity.id.as_str()) == mine;
+            (is_mine, !log.osc_failed, log.path == followed, std::cmp::Reverse(&log.path))
+        })
+        .or_else(newest)
+        .map(|(at, _)| at)
 }
 
 impl Log {
-    fn poll(&mut self) -> bool {
-        let Some(newest) = newest_log() else { return false };
-        if self.path.as_ref() != Some(&newest) {
-            *self = Log { path: Some(newest.clone()), ..Default::default() };
-        }
-        let Ok(mut file) = std::fs::File::open(&newest) else { return false };
+    fn at(path: &Path) -> Self {
+        Log { path: path.to_owned(), ..Default::default() }
+    }
+
+    fn still_open(&self) -> bool {
+        self.port.is_some_and(|port| TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), STILL_OPEN_WAIT).is_ok())
+    }
+
+    fn poll(&mut self) {
+        let Ok(mut file) = std::fs::File::open(&self.path) else { return };
         let length = file.metadata().map_or(0, |meta| meta.len());
         if length < self.offset {
-            *self = Log { path: Some(newest), ..Default::default() };
+            *self = Log::at(&self.path);
         }
         if length == self.offset || file.seek(SeekFrom::Start(self.offset)).is_err() {
-            return false;
+            return;
         }
         let mut bytes = std::mem::take(&mut self.partial);
-        let Ok(read) = file.read_to_end(&mut bytes) else { return false };
+        let Ok(read) = file.read_to_end(&mut bytes) else { return };
         self.offset += read as u64;
         let end = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |at| at + 1);
         self.partial = bytes.split_off(end);
-        let mut joined = false;
+        self.closed = false;
         for line in String::from_utf8_lossy(&bytes).lines() {
-            if self.room.is_none() {
-                self.identity = signed_in(line).or(self.identity.take());
-            }
-            joined |= read_line(&mut self.room, line);
+            self.read(line);
         }
-        joined
+    }
+
+    fn read(&mut self, line: &str) {
+        if self.room.is_none() {
+            self.identity = signed_in(line).or(self.identity.take());
+        }
+        if let Some((service, port)) = advertised(line) {
+            self.service = Some(service);
+            self.port = Some(port);
+        }
+        self.osc_failed |= line.contains("Could not Start OSC");
+        self.closed |= line.contains("VRCApplication: HandleApplicationQuit");
+        self.joined |= read_line(&mut self.room, line);
     }
 }
 
@@ -208,13 +273,20 @@ fn is_vrchat(process: &str) -> bool {
     matches!(process, "vrchat.exe" | "vrchat")
 }
 
-fn newest_log() -> Option<PathBuf> {
-    std::fs::read_dir(crate::avatar::data_dir()?)
-        .ok()?
+fn newest_logs() -> Vec<PathBuf> {
+    let Some(files) = crate::avatar::data_dir().and_then(|dir| std::fs::read_dir(dir).ok()) else { return Vec::new() };
+    let mut logs: Vec<PathBuf> = files
         .flatten()
         .filter(|entry| entry.file_name().to_str().is_some_and(|name| name.starts_with("output_log_") && name.ends_with(".txt")))
-        .max_by_key(|entry| entry.metadata().and_then(|meta| meta.modified()).unwrap_or(UNIX_EPOCH))
         .map(|entry| entry.path())
+        .collect();
+    logs.sort();
+    logs.split_off(logs.len().saturating_sub(LOGS_READ))
+}
+
+fn advertised(line: &str) -> Option<(String, u16)> {
+    let (service, port) = line.split_once("Advertising Service ")?.1.split_once(" of type OSCQuery on ")?;
+    Some((service.to_owned(), port.trim_end().parse().ok()?))
 }
 
 fn read_line(room: &mut Option<Room>, line: &str) -> bool {
@@ -290,6 +362,34 @@ mod tests {
         let location = room.location(Some(&friends), room.joined_at_ms + 12 * 60_000 + 5_000);
         assert_eq!(location, Location { minutes: 12, people: 3, friends: Some(1) });
         assert_eq!(room.location(None, room.joined_at_ms).friends, None);
+    }
+
+    fn client(path: &str, lines: &[&str]) -> Log {
+        let mut log = Log::at(Path::new(path));
+        lines.iter().for_each(|line| log.read(&format!("2026.12.30 16:03:36 Debug      -  {line}")));
+        log
+    }
+
+    #[test]
+    fn a_second_vrchat_is_told_apart() {
+        const ME: &str = "[Authentication - A] Preforming post login checks for Me (usr_me)";
+        const ALT: &str = "[Authentication - A] Preforming post login checks for Alt (usr_alt)";
+        const TAKEN: &str = "Could not Start OSC: Address already in use";
+        let first = || client("1", &["Advertising Service VRChat-Client-A of type OSCQuery on 59589", "Advertising Service VRChat-Client-A of type OSC on 9000", ME]);
+        let second = |line: &str| client("2", &["Advertising Service VRChat-Client-B of type OSCQuery on 52739", TAKEN, ME, line]);
+        assert_eq!((first().service.as_deref(), first().port), (Some("VRChat-Client-A"), Some(59589)));
+        let none = Path::new("");
+
+        assert_eq!(pick(&[first(), second("")], none, Some("usr_me")), Some(0), "both start on the same account");
+        assert_eq!(pick(&[first(), second(ALT)], none, None), Some(0));
+        assert_eq!(pick(&[first(), second(ALT)], Path::new("2"), None), Some(0), "the one OSC works in");
+        assert_eq!(pick(&[first(), second(ALT)], none, Some("usr_alt")), Some(1));
+
+        let quit = || client("1", &[ME, "VRCApplication: HandleApplicationQuit at 8449.102"]);
+        assert_eq!(pick(&[quit(), second(ALT)], Path::new("1"), Some("usr_me")), Some(1));
+        assert_eq!(pick(&[quit(), client("2", &["VRCApplication: HandleApplicationQuit at 1"])], none, None), Some(1));
+        assert_eq!(pick(&[client("1", &[ME]), client("2", &[ALT])], Path::new("2"), None), Some(1), "no jumping between two that both work");
+        assert_eq!(pick(&[], none, None), None);
     }
 
     #[test]
