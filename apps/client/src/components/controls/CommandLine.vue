@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Client } from '@renderer/db/clients.db'
 import type { Command } from '@renderer/lib/tauri-bridge'
-import { formatCommandValue } from '@toolkitosc/shared-ui'
+import { formatActivityValue } from '@renderer/utils/activityValue'
 import { computed } from 'vue'
 
 // The log line under the Controls page's tiles: the latest command anyone sent, so the host can
@@ -18,7 +18,7 @@ const time = computed(() =>
     <template v-if="latest">
       <span class="shrink-0 text-success">IN ▸</span>
       <span class="min-w-0 truncate text-highlighted">{{ latest.command.controlName }}</span>
-      <span class="shrink-0 text-primary">{{ formatCommandValue(latest.command.value) }}</span>
+      <span class="shrink-0 text-primary">{{ formatActivityValue(latest.command) }}</span>
       <span class="min-w-0 truncate">by {{ latest.client?.displayName ?? 'unknown viewer' }}</span>
       <span class="ml-auto shrink-0">{{ time }}</span>
     </template>

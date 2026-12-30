@@ -9,6 +9,7 @@ import type {
   RemoteAccess,
   ShareAccess,
   ShareSettingsMessage,
+  TopViewer,
   ViewerActionMessage,
   ViewerGroupsMessage
 } from '#shared/types/protocol'
@@ -37,8 +38,9 @@ import {
 } from '~~/server/routes/ws/[ws]'
 import { parseAddonStats, recordAddonUsage } from '~~/server/utils/addonStats'
 import { getAiAccess } from '~~/server/utils/ai/access'
-import { recordControlInventory, scheduleControlActivation } from '~~/server/utils/controlStats'
+import { countControlActivation, recordControlInventory } from '~~/server/utils/controlStats'
 import { checkDesktopToken } from '~~/server/utils/desktopToken'
+import { startsAction } from '~~/server/utils/drags'
 import { roomsChanged } from '~~/server/utils/liveRooms'
 import { noteHosts } from '~~/server/utils/relayStats'
 import { currentNotice } from '~~/server/utils/serverNotice'
@@ -58,13 +60,16 @@ export const hostControls = new Map<RoomId, ControlGroup[]>()
 // A command the desktop app accepted (command-accepted), for the daily stats: counted under the
 // control's type as the room's controls say, so a viewer can't pick what gets counted. Live
 // recordings and bHaptics holds after their first message are never accepted, so never counted.
-const countActivation = (roomId: RoomId, groupId: unknown, controlId: unknown): void => {
+const countAction = (roomId: RoomId, viewer: Omit<TopViewer, 'count'>, command: ViewerActionMessage): void => {
   const control = hostControls
     .get(roomId)
-    ?.find((group) => group.id === groupId)
-    ?.controls.find((c) => c.id === controlId)
+    ?.find((group) => group.id === command.groupId)
+    ?.controls.find((c) => c.id === command.controlId)
 
-  if (control) scheduleControlActivation(roomId, String(groupId), control.id, control.type)
+  if (!startsAction(roomId, viewer.id, command.controlId, control?.type ?? command.type)) return
+
+  noteAction(roomId, viewer)
+  if (control) countControlActivation(roomId, control.type)
 }
 export const hostArgs = new Map<RoomId, Record<string, OSCArg[]>>()
 export const hostTheme = new Map<RoomId, { primary: string | null; secondary: string | null }>()
@@ -383,8 +388,7 @@ export default defineWebSocketHandler({
       }
 
       hostLastAction.set(roomId, action)
-      noteAction(roomId, { id, name, avatar })
-      countActivation(roomId, data.message.groupId, data.message.controlId)
+      countAction(roomId, { id, name, avatar }, action)
       roomsChanged()
       sendToEveryoneInRoom(roomId, {
         type: 'viewer-action',

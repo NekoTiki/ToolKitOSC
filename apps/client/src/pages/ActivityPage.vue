@@ -10,9 +10,10 @@ import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
 import type { Command } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
+import { formatActivityValue } from '@renderer/utils/activityValue'
 import { assistantName, commandOwner, viewerLookup } from '@renderer/utils/viewers'
 import type { ControlTypes } from '@toolkitosc/shared-ui'
-import { formatCommandValue, isOpenShockCommandValue } from '@toolkitosc/shared-ui'
+import { isOpenShockCommandValue } from '@toolkitosc/shared-ui'
 import { CONTROL_TYPE_LABELS } from '@toolkitosc/shared-ui'
 import { computed, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -318,7 +319,7 @@ const COLUMNS = 'grid-cols-[6.5rem_minmax(0,11rem)_minmax(0,1fr)_7.5rem_minmax(0
             <span
               v-else
               class="w-fit max-w-full truncate rounded-full bg-secondary/15 px-2.5 py-0.5 text-xs text-secondary"
-            >{{ formatCommandValue(command.value) }}</span>
+            >{{ formatActivityValue(command) }}</span>
           </div>
         </template>
       </UScrollArea>

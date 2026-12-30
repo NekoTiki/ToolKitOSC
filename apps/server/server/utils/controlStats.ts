@@ -75,48 +75,8 @@ async function recordControlActivation(discordId: string, type: ControlTypes): P
     })
 }
 
-function logActivationFailure(error: unknown): void {
-  console.error('[controls] failed to record activation:', error)
-}
-
-// Continuous/drag-based controls (see ControlSliderBase.vue, shared by 'slider' and 'intiface-toy')
-// send a burst of commands while being dragged - every intermediate value along the drag, not one
-// command per user interaction the way a click/toggle sends. Counting each of those as its own
-// activation would wildly overcount a single drag versus every other control type.
-const DEBOUNCED_ACTIVATION_TYPES = new Set<ControlTypes>(['slider', 'intiface-toy'])
-
-// The wire protocol has no explicit "drag released" message (ControlSliderBase.vue's mouseup
-// handler never reaches the server, see its own comment) - this approximates it instead: reset a
-// per-control timer on every command, and only actually count the activation once that control has
-// gone quiet for this long, i.e. once the drag has settled. Comfortably longer than the slider's
-// own commit debounce (50ms default, see ControlSliderBase.vue) so an active drag never gets
-// counted mid-motion, short enough that a real release still shows up as "just now".
-const RELEASE_DEBOUNCE_MS = 500
-
-const pendingReleaseActivations = new Map<string, ReturnType<typeof setTimeout>>()
-
-// Entry point for every relayed control command (see routes/ws/[ws].ts) - decides whether to count
-// it immediately (a discrete control) or debounce it toward a single "release" count (a continuous
-// one, per DEBOUNCED_ACTIVATION_TYPES above). Fire-and-forget either way: this must never add DB
-// latency to the relay itself, most of all a dragged slider's own round trip.
-export function scheduleControlActivation(discordId: string, groupId: string, controlId: string, type: ControlTypes): void {
-  if (!DEBOUNCED_ACTIVATION_TYPES.has(type)) {
-    void recordControlActivation(discordId, type).catch(logActivationFailure)
-
-    return
-  }
-
-  const key = `${discordId}:${groupId}:${controlId}`
-
-  clearTimeout(pendingReleaseActivations.get(key))
-
-  pendingReleaseActivations.set(
-    key,
-    setTimeout(() => {
-      pendingReleaseActivations.delete(key)
-      void recordControlActivation(discordId, type).catch(logActivationFailure)
-    }, RELEASE_DEBOUNCE_MS)
-  )
+export function countControlActivation(discordId: string, type: ControlTypes): void {
+  void recordControlActivation(discordId, type).catch((error) => console.error('[controls] failed to record activation:', error))
 }
 
 export interface ControlStatsResult {
