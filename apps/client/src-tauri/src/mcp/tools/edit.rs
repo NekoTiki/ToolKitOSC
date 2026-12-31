@@ -9,10 +9,11 @@ use serde_json::{json, Value};
 use super::{check, fix_addresses, json};
 use crate::automations::model::{Action, Automation, Guard, Retrigger, Step, Trigger};
 use crate::mcp::server::Session;
+use crate::server::limits::{PATTERN_MAX_MS, PATTERN_MIN_MS, PATTERN_SAMPLE_MS};
 use crate::types::{AvatarDetails, CreatedBy};
 
-/// The longest pattern: 30 s of 50 ms samples.
-const MAX_PATTERN_SAMPLES: usize = 600;
+const MIN_PATTERN_SAMPLES: usize = (PATTERN_MIN_MS / PATTERN_SAMPLE_MS) as usize;
+const MAX_PATTERN_SAMPLES: usize = (PATTERN_MAX_MS / PATTERN_SAMPLE_MS) as usize;
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -45,7 +46,7 @@ pub struct PatternRequest {
     /// Leave out for a new one. Only patterns you made, and the host hasn't kept, can be changed.
     id: Option<String>,
     name: String,
-    /// Intensities from 0 to 1, one every 50 ms, from 1 to 30 seconds' worth. It loops.
+    /// Intensities from 0 to 1, one every 50 ms, from 1 to 60 seconds' worth. It loops.
     samples: Vec<f64>
 }
 
@@ -436,8 +437,8 @@ impl Session {
 
     #[tool(title = "Save a toy pattern as a draft", description = "Saves a toy pattern as a draft, from intensities every 50 ms. Toy pattern controls can then offer it.")]
     fn save_pattern(&self, Parameters(request): Parameters<PatternRequest>) -> Result<String, String> {
-        if request.samples.len() < 20 || request.samples.len() > MAX_PATTERN_SAMPLES {
-            return Err("From 20 to 600 samples: 1 to 30 seconds".to_owned());
+        if request.samples.len() < MIN_PATTERN_SAMPLES || request.samples.len() > MAX_PATTERN_SAMPLES {
+            return Err(format!("From {MIN_PATTERN_SAMPLES} to {MAX_PATTERN_SAMPLES} samples: 1 to {} seconds", PATTERN_MAX_MS / 1000.0));
         }
         let id = self.draft_id(request.id, |id| crate::toys::saved::list(&self.app).into_iter().find(|p| p.id == id).map(|p| p.created_by))?;
         let samples = request.samples.iter().map(|sample| (sample.clamp(0.0, 1.0) * 100.0).round()).collect();

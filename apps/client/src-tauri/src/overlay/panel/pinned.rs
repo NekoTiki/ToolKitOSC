@@ -580,7 +580,7 @@ mod tests {
     #[test]
     fn a_recording_is_kept_within_its_limits() {
         assert_eq!(recording(&[50.0; 19]), None, "under a second");
-        assert_eq!(recording(&[50.0; 601]), None, "over 30 seconds");
+        assert_eq!(recording(&[50.0; 1201]), None, "over a minute");
         assert_eq!(recording(&[f64::NAN; 20]), None);
         assert_eq!(recording(&[140.0; 20]), Some(vec![100.0; 20]));
     }

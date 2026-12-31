@@ -316,7 +316,7 @@ export const HOST_PATTERN_ID = 'host'
 
 // A recorded pattern is a list of intensities (0-100), one every PATTERN_SAMPLE_MS, played in a loop.
 export const PATTERN_SAMPLE_MS = 50
-export const PATTERN_MAX_MS = 30_000
+export const PATTERN_MAX_MS = 60_000
 // Anything shorter is thrown away: it's almost always a slip, not a pattern.
 export const PATTERN_MIN_MS = 1000
 
@@ -336,7 +336,7 @@ export interface ViewerPatternOptions {
 
 export const DEFAULT_VIEWER_PATTERN_OPTIONS: ViewerPatternOptions = {
   enabled: true,
-  maxIntensity: 0.7,
+  maxIntensity: 1,
   maxMs: 10_000,
   stopsAfterMs: 5 * 60_000,
   signedInOnly: true

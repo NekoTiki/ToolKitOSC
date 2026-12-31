@@ -19,7 +19,7 @@ pub const VIEWER_LIVE_ID: &str = "viewer-live";
 pub const HOST_PATTERN_ID: &str = "host";
 pub const PATTERN_SAMPLE_MS: f64 = 50.0;
 pub const PATTERN_MIN_MS: f64 = 1000.0;
-pub const PATTERN_MAX_MS: f64 = 30000.0;
+pub const PATTERN_MAX_MS: f64 = 60000.0;
 
 fn clamp(value: f64, min: f64, max: f64) -> f64 {
     value.max(min).min(max)
