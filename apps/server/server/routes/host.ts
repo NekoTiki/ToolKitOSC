@@ -10,6 +10,7 @@ import type {
   ShareAccess,
   ShareSettingsMessage,
   TopViewer,
+  ViewerAccessUpdate,
   ViewerActionMessage,
   ViewerGroupsMessage
 } from '#shared/types/protocol'
@@ -23,6 +24,7 @@ import {
 import { getDb } from '~~/server/db'
 import { users } from '~~/server/db/schema'
 import { markSeen, recordAppVersion, upsertUserFromAuth } from '~~/server/db/users'
+import { verifiedVrchatOf } from '~~/server/db/vrchatAccounts'
 import {
   broadcastPresence,
   clientList,
@@ -32,6 +34,7 @@ import {
   sendControlsToRoom,
   sendToClient,
   sendToEveryoneInRoom,
+  sendViewerAccess,
   sendWaitingToHost,
   showViewers,
   viewerCount
@@ -46,6 +49,7 @@ import { noteHosts } from '~~/server/utils/relayStats'
 import { currentNotice } from '~~/server/utils/serverNotice'
 import { noteAction, sendTopViewers, streamEnded, streamStarted } from '~~/server/utils/streamRecap'
 import { useWsIp } from '~~/server/utils/useWsIp'
+import { parseViewerAccess } from '~~/server/utils/viewerAccess'
 
 type RoomId = string
 type PeerId = string
@@ -83,6 +87,7 @@ export const hostLastAction = new Map<RoomId, ViewerActionMessage>()
 // Which viewer groups the room's viewers are in (see ViewerGroupsMessage). Kept while the host is
 // away, like share settings, so viewers keep what their groups give them.
 export const hostViewerGroups = new Map<RoomId, ViewerGroupsMessage>()
+export const hostViewerAccess = new Map<RoomId, ViewerAccessUpdate>()
 
 interface Host {
   peer: Peer
@@ -115,6 +120,8 @@ export const sendClientListToHost = (roomId: RoomId) => {
 
   if (!host) return
 
+  const sameInstance = hostViewerAccess.get(roomId)?.sameInstance
+
   host.peer.send({
     type: 'client-list',
     message: Array.from(clientList.get(roomId!)?.values() || []).map((client) => ({
@@ -124,7 +131,8 @@ export const sendClientListToHost = (roomId: RoomId) => {
       // (see ws/[ws].ts addClient), not crossws' own ephemeral client.peer.id.
       peerId: client.sessionId,
       guestId: client.guestId,
-      ...(client.via && { via: client.via })
+      ...(client.via && { via: client.via }),
+      ...(sameInstance && { vrchat: client.vrchat ?? null })
     }))
   })
 }
@@ -218,6 +226,7 @@ export default defineWebSocketHandler({
         }
 
         const aiAccess = await getAiAccess(roomId!)
+        const vrchat = await verifiedVrchatOf(roomId!)
 
         peer.send({
           type: 'auth-success',
@@ -231,8 +240,10 @@ export default defineWebSocketHandler({
 
         const userIp = useWsIp(peer)
 
+        hostViewerAccess.delete(roomId!)
         addClient(roomId!, peer.id, { peer, user, ip: userIp, connectedAt: Date.now() })
 
+        peer.send({ type: 'vrchat-account', message: vrchat })
         sendClientListToHost(roomId!)
         sendWaitingToHost(roomId!)
         streamStarted(roomId!, viewerCount(roomId!))
@@ -278,6 +289,13 @@ export default defineWebSocketHandler({
 
       hostViewerGroups.set(roomId, { groups, members })
       sendControlsToRoom(roomId)
+    } else if (data.type === 'viewer-access') {
+      const update = parseViewerAccess(data.message)
+      const before = !!hostViewerAccess.get(roomId)?.sameInstance
+
+      hostViewerAccess.set(roomId, update)
+      sendViewerAccess(roomId)
+      if (update.sameInstance !== before) sendClientListToHost(roomId)
     } else if (data.type === 'args-initial') {
       hostArgs.set(roomId!, data.message)
 
