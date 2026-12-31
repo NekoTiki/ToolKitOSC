@@ -39,7 +39,7 @@ fn order(control: &Value, act: Act, devices: &Devices, playing: &str) -> Option<
     let name = control.get("name").and_then(Value::as_str).unwrap_or_default();
     let (value, what) = match kind {
         "intiface-toy" => {
-            let limit = devices.toy_limit.clamp(0.0, 1.0);
+            let limit = devices.toy_limit.clamp(0.0, 1.0).min(crate::server::limits::toy_max(control));
             let wanted = match act {
                 Act::Off => 0.0,
                 Act::On => limit,
@@ -149,6 +149,10 @@ mod tests {
         assert_eq!(say(Act::On, 7.0), Some((1.0, "Lush 100%".into())));
         assert_eq!(say(Act::Off, 0.5), Some((0.0, "Lush off".into())));
         assert_eq!(say(Act::Fire, 0.5), None);
+
+        let capped = json!({ "type": "intiface-toy", "name": "Lush", "maxIntensity": 0.4 });
+        let (command, what) = order(&capped, Act::On, &Devices { toy_limit: 1.0, ..Default::default() }, "off").unwrap();
+        assert_eq!((command["value"].as_f64(), what.as_str()), (Some(0.4), "Lush 40%"));
     }
 
     #[test]

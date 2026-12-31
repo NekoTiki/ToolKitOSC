@@ -107,7 +107,7 @@ pub fn run(app: &AppHandle, control: &Value, command: &Value, viewer_name: Optio
         crate::openshock::HOLD_TYPE => outcome.live = crate::openshock::live::run(app, control, command),
         // Toys only move while Intiface is connected.
         "intiface-toy" if crate::intiface::connected(app) => {
-            let level = value.and_then(Value::as_f64).unwrap_or(0.0);
+            let level = value.and_then(Value::as_f64).unwrap_or(0.0).min(crate::server::limits::toy_max(control));
             let actuators = actuators(control);
             report_toy(app, control_id, level);
             // Driving these directly wins over any pattern on them. Released first, or a pattern

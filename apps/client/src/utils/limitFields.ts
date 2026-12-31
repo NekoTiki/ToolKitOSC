@@ -28,6 +28,8 @@ export const viewerPatternsOf = (control: ControlType): ViewerPatternOptions | u
 export const hasRange = (control: ControlType): boolean =>
   control.type === 'slider' || control.type === 'intiface-toy' || (control.type === 'voice-fx' && control.kind === 'pick')
 
+export const rangeTop = (control: ControlType): number => (control.type === 'intiface-toy' ? (control.maxIntensity ?? 1) : 1)
+
 export const limitSliders = (control: ControlType): LimitSlider[] => {
   if (isOpenShockControl(control))
     return [

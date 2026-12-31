@@ -50,7 +50,7 @@ These need their add-on: get_status lists the add-ons. No tool lists shockers or
 
 - `open-shock-shocker`: rolls within the ranges. `open-shock-fixed`: always the same, with min and max equal. `open-shock-choice`: the viewer picks within the ranges. `mode` is `Shock`, `Vibrate` or `Sound` (a beep, which ignores `intensity`), `warn` beeps before it fires, `intensity` is 0 to 100, `duration` is 300 to 10000 ms, `cooldown` is in ms, and `animationDuration` is always 3000.
 - `open-shock-hold`: vibrates the shockers for as long as it's held. `maxIntensity` is 0 to 1, `maxHoldMs` is 1000 to 30000.
-- `intiface-toy`: a slider for toy motors.
+- `intiface-toy`: a slider for toy motors. `maxIntensity`, 0 to 1, is the highest it goes (1 when left out).
 - `intiface-pattern`: plays a pattern on toy motors. `allowedPatterns` takes patterns from list_patterns.
 - `bhaptics`: a body to touch. `maxIntensity` is 0 to 1, `pulseMs` is how long a tap plays, `maxHoldMs` the longest hold. `effects`: `heartbeat`, `rain`, `sweep`.
 - `owo`: sensations on muscles. `maxIntensity` is 0 to 1, `cooldown` at least 2000 ms. `sensations`: `tap`, `pulse`, `punch`, `heartbeat`.

@@ -300,6 +300,7 @@ export interface IntifaceActuatorRef {
 export interface IntifaceToyControl extends BaseControl {
   type: 'intiface-toy'
   actuators: IntifaceActuatorRef[]
+  maxIntensity?: number
 }
 
 // The implicit pattern-command value meaning "stop playing, drive nothing" - never itself one of a

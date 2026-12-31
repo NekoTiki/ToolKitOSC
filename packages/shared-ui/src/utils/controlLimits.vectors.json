@@ -522,5 +522,29 @@
     "command": { "type": "voice-fx", "value": true },
     "expected": { "type": "voice-fx", "value": true },
     "lowered": { "level": 0.5, "seconds": 10, "cooldown": 60, "effects": ["muffled"] }
+  },
+  {
+    "name": "a toy stops at the control's own maximum",
+    "control": { "id": "c", "name": "C", "type": "intiface-toy", "actuators": [], "maxIntensity": 0.6 },
+    "command": { "type": "intiface-toy", "value": 1 },
+    "expected": { "type": "intiface-toy", "value": 0.6 }
+  },
+  {
+    "name": "a profile can't raise a toy's maximum",
+    "control": { "id": "c", "name": "C", "type": "intiface-toy", "actuators": [], "maxIntensity": 0.6, "limits": { "max": 0.9 } },
+    "command": { "type": "intiface-toy", "value": 1 },
+    "expected": { "type": "intiface-toy", "value": 0.6 }
+  },
+  {
+    "name": "a profile lowers a toy below its maximum",
+    "control": { "id": "c", "name": "C", "type": "intiface-toy", "actuators": [], "maxIntensity": 0.6, "limits": { "max": 0.3 } },
+    "command": { "type": "intiface-toy", "value": 1 },
+    "expected": { "type": "intiface-toy", "value": 0.3 }
+  },
+  {
+    "name": "a profile's minimum gives way to the toy's maximum",
+    "control": { "id": "c", "name": "C", "type": "intiface-toy", "actuators": [], "maxIntensity": 0.6, "limits": { "min": 0.8 } },
+    "command": { "type": "intiface-toy", "value": 0 },
+    "expected": { "type": "intiface-toy", "value": 0.6 }
   }
 ]

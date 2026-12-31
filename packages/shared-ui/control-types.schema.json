@@ -2066,6 +2066,9 @@
             "locked": {
               "type": "boolean"
             },
+            "maxIntensity": {
+              "type": "number"
+            },
             "name": {
               "type": "string"
             },

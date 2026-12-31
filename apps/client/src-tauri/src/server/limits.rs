@@ -58,6 +58,16 @@ pub fn limit_range(limits: Option<&Value>) -> (f64, f64) {
     (min, max)
 }
 
+pub fn toy_max(control: &Value) -> f64 {
+    number(control.get("maxIntensity")).unwrap_or(1.0).clamp(0.0, 1.0)
+}
+
+pub fn toy_range(control: &Value) -> (f64, f64) {
+    let (min, max) = limit_range(control.get("limits"));
+    let max = max.min(toy_max(control));
+    (min.min(max), max)
+}
+
 /// Drops the parts that don't limit anything, so "no limits" is always `None`.
 pub fn normalize_limits(limits: Option<&Value>) -> Option<Value> {
     let limits = limits.filter(|limits| limits.is_object())?;
@@ -315,7 +325,7 @@ pub fn sanitize_command(control: &Value, command: &Value) -> Option<Value> {
         }
         "slider" | "intiface-toy" => {
             let value = number(value)?;
-            let (min, max) = limit_range(limits);
+            let (min, max) = if kind == "intiface-toy" { toy_range(control) } else { limit_range(limits) };
             Some(json!({ "type": kind, "value": clamp(value, min, max) }))
         }
         "intiface-pattern" => {
