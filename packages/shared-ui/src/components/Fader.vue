@@ -23,8 +23,9 @@ const props = withDefaults(
     // Read out instead of the bare number by screen readers ("1.5 seconds").
     valueText?: string
     color?: 'secondary' | 'error'
+    lanes?: number[]
   }>(),
-  { min: 0, max: 100, step: 1, rangeMin: undefined, rangeMax: undefined, valueText: undefined, color: 'secondary' }
+  { min: 0, max: 100, step: 1, rangeMin: undefined, rangeMax: undefined, valueText: undefined, color: 'secondary', lanes: undefined }
 )
 
 const emit = defineEmits<{
@@ -121,6 +122,22 @@ const onKeydown = (event: KeyboardEvent): void => {
     @click.stop
   >
     <div
+      v-if="lanes?.length"
+      class="fader-inner pointer-events-none absolute inset-1 flex flex-col gap-0.5 overflow-hidden"
+    >
+      <div
+        v-for="(lane, index) in lanes"
+        :key="index"
+        class="min-h-0 flex-1 overflow-hidden rounded-xs bg-white/6"
+      >
+        <div
+          class="h-full rounded-r-xs bg-linear-to-r from-secondary/30 to-secondary/85 transition-[width] duration-100 ease-linear"
+          :style="{ width: `${fraction(lane) * 100}%` }"
+        />
+      </div>
+    </div>
+    <div
+      v-else
       class="fader-inner absolute inset-y-1 left-1 bg-linear-to-r"
       :class="color === 'error' ? 'from-error/30 to-error/85' : 'from-secondary/30 to-secondary/85'"
       :style="{ width: `calc(var(--k) + (100% - 0.5rem - var(--k)) * ${fraction(modelValue)})` }"

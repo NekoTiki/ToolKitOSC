@@ -26,6 +26,7 @@ const props = defineProps<{
   // knob can't enter them.
   min?: number
   max?: number
+  lanes?: number[]
 }>()
 
 const emit = defineEmits<{ (e: 'update:modelValue', value: number): void }>()
@@ -106,6 +107,7 @@ const onChange = (value: number): void => {
       :label="title"
       :range-min="min"
       :range-max="max"
+      :lanes="lanes"
       @update:model-value="setValue"
       @change="onChange"
     />
