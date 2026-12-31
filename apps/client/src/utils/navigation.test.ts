@@ -9,9 +9,9 @@ const section = (key: string, ...pages: string[]): NavSection => ({
   pages: pages.map((page) => ({ key: page, label: page, icon: '', to: `/${page}` }))
 })
 
-const controls = section('controls', 'controls', 'presets')
+const controls = section('controls', 'controls', 'presets', 'profiles')
 const voice = section('voice', 'voicefx', 'voicecommands')
-const viewers = section('viewers', 'viewers', 'profiles', 'activity')
+const viewers = section('viewers', 'viewers', 'activity')
 const keys = (sections: NavSection[]): string[] => sections.map((item) => item.key)
 
 describe('sections of the left bar', () => {
@@ -31,7 +31,7 @@ describe('sections of the left bar', () => {
   })
 
   it('opens the page you are on, then the last one used, then the first', () => {
-    expect(pageToOpen(viewers, '/profiles/new', 'activity')?.key).toBe('profiles')
+    expect(pageToOpen(controls, '/profiles/new', 'presets')?.key).toBe('profiles')
     expect(pageToOpen(viewers, '/controls', 'activity')?.key).toBe('activity')
     expect(pageToOpen(voice, '/controls', 'gone')?.key).toBe('voicefx')
   })
