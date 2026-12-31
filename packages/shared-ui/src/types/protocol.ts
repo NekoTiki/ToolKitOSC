@@ -159,6 +159,10 @@ export interface IntifaceValueUpdateMessage {
   value: number
 }
 
+export interface ToyLevelsUpdateMessage {
+  controls: Record<string, number[]>
+}
+
 // Broadcasts the pattern id (or 'off') currently playing for an 'intiface-pattern' control, purely
 // so every viewer's chip picker (and the host's own) highlights the same choice - mirrors
 // IntifaceValueUpdateMessage, but the value is a pattern id string instead of a raw slider value.
@@ -405,6 +409,7 @@ export type HostToServerMessage =
   | WsEnvelope<'theme-update', ThemeUpdateMessage>
   | WsEnvelope<'open-shock-value-update', OpenShockValueUpdateMessage>
   | WsEnvelope<'intiface-value-update', IntifaceValueUpdateMessage>
+  | WsEnvelope<'toy-levels-update', ToyLevelsUpdateMessage>
   | WsEnvelope<'intiface-pattern-value-update', IntifacePatternValueUpdateMessage>
   | WsEnvelope<'bhaptics-value-update', BhapticsValueUpdateMessage>
   | WsEnvelope<'owo-value-update', OwoValueUpdateMessage>
@@ -449,6 +454,7 @@ export type ServerToViewerMessage =
   | WsEnvelope<'host-status', 'online' | 'offline'>
   | WsEnvelope<'open-shock-value-update', OpenShockValueUpdateMessage>
   | WsEnvelope<'intiface-value-update', IntifaceValueUpdateMessage>
+  | WsEnvelope<'toy-levels-update', ToyLevelsUpdateMessage>
   | WsEnvelope<'intiface-pattern-value-update', IntifacePatternValueUpdateMessage>
   | WsEnvelope<'bhaptics-value-update', BhapticsValueUpdateMessage>
   | WsEnvelope<'owo-value-update', OwoValueUpdateMessage>

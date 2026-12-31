@@ -314,6 +314,8 @@ export default defineWebSocketHandler({
       sendToEveryoneInRoom(roomId!, message.text())
     } else if (data.type === 'intiface-value-update') {
       sendToEveryoneInRoom(roomId!, message.text())
+    } else if (data.type === 'toy-levels-update') {
+      sendToEveryoneInRoom(roomId!, message.text())
     } else if (data.type === 'intiface-pattern-value-update') {
       sendToEveryoneInRoom(roomId!, message.text())
     } else if (data.type === 'bhaptics-value-update') {
