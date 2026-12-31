@@ -5,6 +5,7 @@ const reordering = ref(false)
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import DraftNotice from '@renderer/components/DraftNotice.vue'
+import LimitsPanel from '@renderer/components/profiles/LimitsPanel.vue'
 import SameInstanceStatus from '@renderer/components/settings/SameInstanceStatus.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
@@ -15,8 +16,9 @@ import type { GroupOverrides, LockedControlGroup } from '@renderer/composables/u
 import { groupOverrideCounts, profileCounts, profileSummary, SAME_INSTANCE_PROFILE, useLockedControls } from '@renderer/composables/useLockedControls'
 import { useSameInstance } from '@renderer/composables/useSameInstance'
 import { useViewerGroups } from '@renderer/composables/useViewerGroups'
+import { isLimitable } from '@renderer/utils/limitFields'
 import type { ControlLimits, ControlType, ViewerGroupRule } from '@toolkitosc/shared-ui'
-import { CONTROL_TYPE_LABELS, isOpenShockControl, isOptionDisabled, LIMITABLE_CONTROL_TYPES, limitRange, normalizeLimits, optionLabel, SHOCK_MODES } from '@toolkitosc/shared-ui'
+import { CONTROL_TYPE_LABELS, isOpenShockControl, normalizeLimits, SHOCK_MODES } from '@toolkitosc/shared-ui'
 import _ from 'lodash'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
@@ -215,13 +217,12 @@ const headerMeta = computed(() => {
 
 // --- Limits -------------------------------------------------------------------------------------
 
-const isLimitable = (control: ControlType): boolean => (LIMITABLE_CONTROL_TYPES as readonly string[]).includes(control.type)
 const limitsForEveryone = (control: ControlType): ControlLimits | undefined => draft.value?.limits[control.id]
 
 const limitsOf = (control: ControlType): ControlLimits | undefined => {
   const rule = ruleOf(control)
 
-  return rule?.limits ? normalizeLimits(rule.limits) : limitsForEveryone(control)
+  return rule?.limits ? normalizeLimits({ ...rule.limits, minCooldownMs: limitsForEveryone(control)?.minCooldownMs }) : limitsForEveryone(control)
 }
 
 const isLimited = (control: ControlType): boolean => !isLocked(control) && !!limitsOf(control)
@@ -235,65 +236,14 @@ const setLimits = (control: ControlType, limits: ControlLimits | undefined): voi
   const normalized = normalizeLimits(limits)
 
   if (editingFor.value) {
+    const forGroup = normalizeLimits({ ...normalized, minCooldownMs: undefined })
+
     changeRule(control, (rule) => {
-      if (_.isEqual(normalized, limitsForEveryone(control))) delete rule.limits
-      else rule.limits = normalized ?? {}
+      if (_.isEqual(forGroup, normalizeLimits({ ...limitsForEveryone(control), minCooldownMs: undefined }))) delete rule.limits
+      else rule.limits = forGroup ?? {}
     })
   } else if (normalized) draft.value.limits[control.id] = normalized
   else delete draft.value.limits[control.id]
-}
-
-const hasRange = (control: ControlType): boolean =>
-  control.type === 'slider' || control.type === 'intiface-toy' || (control.type === 'voice-fx' && control.kind === 'pick')
-
-const rangeOf = (control: ControlType): number[] => {
-  const { min, max } = limitRange(limitsOf(control))
-
-  return [Math.round(min * 100), Math.round(max * 100)]
-}
-
-const setRange = (control: ControlType, value: number | number[] | undefined): void => {
-  if (!Array.isArray(value) || value.length < 2) return
-
-  const [min, max] = [Math.min(value[0]!, value[1]!), Math.max(value[0]!, value[1]!)]
-
-  setLimits(control, { ...limitsOf(control), min: min / 100, max: max / 100 })
-}
-
-interface LimitOption {
-  key: string | number
-  name: string
-  icon?: string
-}
-
-// The choices a viewer sees on the tile, keyed the way ControlLimits.disabledOptions stores them.
-// A Toy Pattern's "Off" isn't listed: it can't be blocked.
-const optionsOf = (control: ControlType): LimitOption[] => {
-  if (control.type === 'enum') return control.options.map((option) => ({ key: option.value, name: optionLabel(option), icon: option.icon }))
-  if (control.type === 'boolean-enum') return control.inputs.map((input) => ({ key: input.id, name: input.name, icon: input.icon }))
-  if (control.type === 'intiface-pattern') return control.allowedPatterns.map((pattern) => ({ key: pattern.id, name: pattern.name, icon: pattern.icon }))
-
-  return []
-}
-
-const isBlocked = (control: ControlType, key: string | number): boolean => isOptionDisabled(limitsOf(control), key)
-
-// Enum and Toggle Logic keep at least one option: blocking every one is what Locked is for. A Toy
-// Pattern always keeps "Off", so all of its patterns can be blocked.
-const isLastAllowed = (control: ControlType, key: string | number): boolean =>
-  control.type !== 'intiface-pattern' &&
-  !isBlocked(control, key) &&
-  optionsOf(control).filter((option) => !isBlocked(control, option.key)).length === 1
-
-const toggleOption = (control: ControlType, key: string | number): void => {
-  if (isLastAllowed(control, key)) return
-
-  const disabled = limitsOf(control)?.disabledOptions ?? []
-
-  setLimits(control, {
-    ...limitsOf(control),
-    disabledOptions: disabled.includes(key) ? disabled.filter((k) => k !== key) : [...disabled, key]
-  })
 }
 
 // Which controls have their Limits panel open. Not part of the draft.
@@ -866,7 +816,7 @@ onBeforeRouteLeave(async (to) => {
 
     <div
       v-else-if="draft"
-      class="grid grid-cols-1 gap-3.5"
+      class="@container grid grid-cols-1 gap-3.5"
     >
       <FormSection
         v-for="group in controls"
@@ -936,73 +886,14 @@ onBeforeRouteLeave(async (to) => {
               />
             </div>
 
-            <!-- Limits: what viewers may do with a control that stays allowed. Indented to line up
-            with the control's name. -->
-            <div
+            <LimitsPanel
               v-if="isLimitable(control) && !isLocked(control) && expanded.has(control.id)"
-              class="my-1 ml-13.5 grid gap-3 rounded-field bg-(--aurora-well) p-3.5"
-            >
-              <template v-if="hasRange(control)">
-                <div class="flex items-center justify-between gap-3 text-sm">
-                  <span class="text-muted">Viewers can set it between</span>
-                  <b class="font-semibold text-highlighted tabular-nums">{{ rangeOf(control)[0] }} % – {{ rangeOf(control)[1] }} %</b>
-                </div>
-                <USlider
-                  :model-value="rangeOf(control)"
-                  :min="0"
-                  :max="100"
-                  :step="1"
-                  size="lg"
-                  :aria-label="`${control.name} range for viewers`"
-                  @update:model-value="setRange(control, $event)"
-                />
-              </template>
-
-              <template v-else>
-                <span class="text-sm text-muted">Viewers can pick</span>
-                <div class="flex flex-wrap gap-2">
-                  <UButton
-                    v-if="control.type === 'intiface-pattern'"
-                    icon="i-lucide-power-off"
-                    color="primary"
-                    variant="soft"
-                    disabled
-                    title="Off is always available, so viewers can stop the toy"
-                  >
-                    Off
-                  </UButton>
-                  <UButton
-                    v-for="option in optionsOf(control)"
-                    :key="option.key"
-                    :icon="isBlocked(control, option.key) ? 'i-lucide-ban' : option.icon || 'i-lucide-check'"
-                    :color="isBlocked(control, option.key) ? 'neutral' : 'primary'"
-                    :variant="isBlocked(control, option.key) ? 'outline' : 'soft'"
-                    :class="{ 'line-through opacity-70': isBlocked(control, option.key) }"
-                    :disabled="isLastAllowed(control, option.key)"
-                    :title="isLastAllowed(control, option.key) ? 'At least one option stays allowed. Lock the control instead.' : undefined"
-                    :aria-pressed="!isBlocked(control, option.key)"
-                    @click="toggleOption(control, option.key)"
-                  >
-                    {{ option.name }}
-                  </UButton>
-                </div>
-              </template>
-
-              <div
-                v-if="limitsOf(control)"
-                class="flex justify-end"
-              >
-                <UButton
-                  icon="i-lucide-rotate-ccw"
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
-                  @click="setLimits(control, undefined)"
-                >
-                  Remove limits
-                </UButton>
-              </div>
-            </div>
+              :control="control"
+              :group-id="group.id"
+              :limits="limitsOf(control)"
+              :group-name="editingGroup?.name"
+              @change="setLimits(control, $event)"
+            />
           </div>
           <p
             v-if="!group.controls.length"

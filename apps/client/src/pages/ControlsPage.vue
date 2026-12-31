@@ -28,7 +28,7 @@ import { withControlsMoved, withControlsRestored, withoutControls } from '@rende
 import { getUUID } from '@renderer/utils/uuid'
 import type { CommandWithoutIds, ControlGroup, ControlType, PresetControl } from '@toolkitosc/shared-ui'
 import { Control, controlTileSpan, hasUnnamed } from '@toolkitosc/shared-ui'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -272,6 +272,10 @@ const editControl = async (controlId: string): Promise<void> => {
   selectedIds.value = [controlId]
   panelOpen.value = true
 }
+
+onMounted(() => {
+  if (typeof route.query.edit === 'string') void editControl(route.query.edit)
+})
 
 const tick = (controlId: string): void => {
   adding.value = false
