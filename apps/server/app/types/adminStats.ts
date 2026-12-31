@@ -53,13 +53,6 @@ export type UserKind = 'client' | 'web' | 'both' | 'none'
 export const userKind = (user: { clientSeenAt?: string | null; webSeenAt?: string | null }): UserKind =>
   user.clientSeenAt ? (user.webSeenAt ? 'both' : 'client') : user.webSeenAt ? 'web' : 'none'
 
-export const USER_KINDS: Record<UserKind, { name: string; icons: string[] }> = {
-  client: { name: 'Client', icons: ['i-lucide-monitor'] },
-  web: { name: 'Website', icons: ['i-lucide-globe'] },
-  both: { name: 'Client and website', icons: ['i-lucide-monitor', 'i-lucide-globe'] },
-  none: { name: 'Never connected', icons: [] }
-}
-
 export const addonInfo = (id: string): { name: string; icon: string; devices?: string } => ADDONS[id] ?? { name: id, icon: 'i-lucide-puzzle' }
 
 // One add-on in a user's /api/admin/users/:id/stats `addons`.
