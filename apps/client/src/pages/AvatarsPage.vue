@@ -14,12 +14,13 @@ import { api } from '@renderer/lib/tauri-bridge'
 import { searchAvatars, suggestSearches } from '@renderer/utils/avatarSearch'
 import type { Dragged, DropTarget, FolderPlace, FolderRow, WardrobeSort } from '@renderer/utils/wardrobe'
 import { EVERYTHING, folderRows, placeAvatars, sortAvatars, startDrag, UNSORTED } from '@renderer/utils/wardrobe'
-import { useEventListener, useLocalStorage, useTimeoutFn } from '@vueuse/core'
+import { useEventListener, useIntervalFn, useLocalStorage, useTimeoutFn } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const CONFIRM_FOR_MS = 5000
 const DOUBLE_CLICK_MS = 400
+const OWNER_CHECK_MS = 60_000
 
 const route = useRoute()
 const router = useRouter()
@@ -43,6 +44,12 @@ const refresh = async (): Promise<void> => {
 }
 
 void refresh()
+
+useEventListener(window, 'focus', () => void load())
+
+useIntervalFn(() => {
+  if (vrcxAllowed.value && avatars.value?.some((avatar) => avatar.id === wornId.value && avatar.mine === null)) void load()
+}, OWNER_CHECK_MS)
 
 const tryTo = async (title: string, action: () => Promise<unknown>): Promise<boolean> => {
   try {
@@ -501,7 +508,7 @@ const places = computed(() => [
       </UContextMenu>
       <AvatarItem
         v-for="avatar in shown"
-        :key="`${avatar.id}-${vrcxAllowed}`"
+        :key="`${avatar.id}-${vrcxAllowed}-${avatar.picture}`"
         :avatar="avatar"
         :view="view"
         :pictures="vrcxAllowed"
