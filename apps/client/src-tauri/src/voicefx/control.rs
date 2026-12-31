@@ -57,10 +57,13 @@ pub fn run(app: &AppHandle, control: &Value, command: &Value, viewer_name: Optio
             }
             Some(Wanted { effect, level, timed: Some((plays, cooldown)) }) => {
                 let now = Instant::now();
-                if run.cooldowns.get(id).is_some_and(|until| *until > now) {
+                if run.cooldowns.get(id).is_some_and(|cooling| cooling.over + cooldown > now) {
                     true
                 } else {
-                    run.cooldowns.insert(id.to_owned(), now + plays + cooldown);
+                    let over = now + plays;
+                    let (yours, viewers) = crate::server::limits::cooldowns(control);
+                    let after = |seconds: f64| over + Duration::from_secs_f64(seconds.clamp(0.0, MAX_SECONDS));
+                    run.cooldowns.insert(id.to_owned(), super::Cooling { over, yours: after(yours), viewers: after(viewers) });
                     run.holds.hold(source, viewer_name, Some(effect), level, Some(now + plays));
                     false
                 }

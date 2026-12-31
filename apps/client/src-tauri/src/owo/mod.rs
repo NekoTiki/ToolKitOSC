@@ -106,7 +106,7 @@ pub struct Owo {
     /// Sensations playing now, by who started them.
     sensations: Mutex<std::collections::HashMap<String, (u64, tauri::async_runtime::JoinHandle<()>)>>,
     /// When each control's cooldown ends (see `control`).
-    cooldowns: Mutex<std::collections::HashMap<String, Instant>>,
+    cooldowns: Mutex<std::collections::HashMap<String, control::Cooling>>,
     /// What avatar haptics' SPS zones play on your muscles (see `crate::haptics`).
     zones: Mutex<Levels>
 }

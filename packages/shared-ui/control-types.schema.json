@@ -66,7 +66,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -104,7 +119,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -229,7 +259,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -282,7 +327,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -404,7 +464,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -484,7 +559,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -606,7 +696,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -644,7 +749,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -789,7 +909,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -827,7 +962,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -949,7 +1099,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -987,7 +1152,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -1132,7 +1312,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -1170,7 +1365,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -1318,7 +1528,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -1369,7 +1594,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -1517,7 +1757,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -1552,7 +1807,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -1722,7 +1992,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -1757,7 +2042,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -1935,7 +2235,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -1970,7 +2285,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -2124,7 +2454,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -2159,7 +2504,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -2298,7 +2658,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -2333,7 +2708,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -2499,7 +2889,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -2534,7 +2939,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },
@@ -2718,7 +3138,22 @@
                       "max": {
                         "type": "number"
                       },
+                      "maxDurationMs": {
+                        "type": "number"
+                      },
                       "min": {
+                        "type": "number"
+                      },
+                      "minCooldownMs": {
+                        "type": "number"
+                      },
+                      "noViewerPatterns": {
+                        "type": "boolean"
+                      },
+                      "signedInOnly": {
+                        "type": "boolean"
+                      },
+                      "stopsAfterMs": {
                         "type": "number"
                       }
                     },
@@ -2764,7 +3199,22 @@
                 "max": {
                   "type": "number"
                 },
+                "maxDurationMs": {
+                  "type": "number"
+                },
                 "min": {
+                  "type": "number"
+                },
+                "minCooldownMs": {
+                  "type": "number"
+                },
+                "noViewerPatterns": {
+                  "type": "boolean"
+                },
+                "signedInOnly": {
+                  "type": "boolean"
+                },
+                "stopsAfterMs": {
                   "type": "number"
                 }
               },

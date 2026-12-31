@@ -3,6 +3,7 @@ export type OpenShockControlValue = {
   intensity: number
   duration: number
   cooldownEnd: number
+  viewerCooldownEnd?: number
   animationDuration: number
 }
 

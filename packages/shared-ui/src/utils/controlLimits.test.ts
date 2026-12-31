@@ -9,6 +9,7 @@ interface Vector {
   control: ControlType
   groupIds?: string[]
   resolved?: { locked: boolean; limits: unknown }
+  lowered?: Record<string, unknown>
 }
 
 // What a viewer is shown, against the same cases the desktop app's Rust copy runs
@@ -19,5 +20,9 @@ describe('resolveControlForViewer', () => {
     const resolved = resolveControlForViewer(vector.control, vector.groupIds ?? [])
 
     expect({ locked: !!resolved.locked, limits: resolved.limits ?? null }).toEqual(vector.resolved)
+  })
+
+  it.each((vectors as unknown as Vector[]).filter((vector) => vector.lowered))('$name: what the viewer sees', (vector) => {
+    expect(resolveControlForViewer(vector.control, vector.groupIds ?? [])).toMatchObject(vector.lowered!)
   })
 })

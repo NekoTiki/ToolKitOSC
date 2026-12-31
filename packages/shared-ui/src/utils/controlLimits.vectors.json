@@ -453,5 +453,74 @@
     "control": { "id": "c", "name": "C", "type": "voice-fx", "kind": "pick", "effect": "muffled", "level": 0.7, "seconds": 20, "cooldown": 0, "effects": ["muffled", "radio"] },
     "command": { "type": "voice-fx", "value": true, "effect": "radio" },
     "expected": null
+  },
+  {
+    "name": "a shocker is lowered to the profile, its minimum included",
+    "control": { "id": "c", "name": "C", "type": "open-shock-choice", "mode": "Shock", "shockers": [], "intensity": { "min": 30, "max": 60 }, "duration": { "min": 300, "max": 3000 }, "cooldown": 1000, "animationDuration": 3000, "limits": { "max": 0.2, "maxDurationMs": 1000, "minCooldownMs": 5000 } },
+    "command": { "type": "open-shock-choice" },
+    "expected": { "type": "open-shock-choice" },
+    "lowered": { "intensity": { "min": 20, "max": 20 }, "duration": { "min": 300, "max": 1000 }, "cooldown": 5000 }
+  },
+  {
+    "name": "a profile never raises the control's own limits",
+    "control": { "id": "c", "name": "C", "type": "open-shock-choice", "mode": "Shock", "shockers": [], "intensity": { "min": 30, "max": 60 }, "duration": { "min": 300, "max": 3000 }, "cooldown": 1000, "animationDuration": 3000, "limits": { "max": 0.9, "maxDurationMs": 9000, "minCooldownMs": 10 } },
+    "command": { "type": "open-shock-choice" },
+    "expected": { "type": "open-shock-choice" },
+    "lowered": { "intensity": { "min": 30, "max": 60 }, "duration": { "min": 300, "max": 3000 }, "cooldown": 1000 }
+  },
+  {
+    "name": "a group without limits gets the control's own, but keeps everyone's cooldown",
+    "control": { "id": "c", "name": "C", "type": "open-shock-choice", "mode": "Shock", "shockers": [], "intensity": { "min": 30, "max": 60 }, "duration": { "min": 300, "max": 3000 }, "cooldown": 1000, "animationDuration": 3000, "limits": { "max": 0.2, "minCooldownMs": 5000 }, "groupRules": { "vip": { "limits": {} } } },
+    "command": { "type": "open-shock-choice" },
+    "expected": { "type": "open-shock-choice" },
+    "groupIds": ["vip"], "resolved": { "locked": false, "limits": { "minCooldownMs": 5000 } }, "lowered": { "intensity": { "min": 30, "max": 60 }, "cooldown": 5000 }
+  },
+  {
+    "name": "the longest of everyone and the group wins",
+    "control": { "id": "c", "name": "C", "type": "open-shock-choice", "mode": "Shock", "shockers": [], "intensity": { "min": 30, "max": 60 }, "duration": { "min": 300, "max": 3000 }, "cooldown": 1000, "animationDuration": 3000, "limits": { "maxDurationMs": 500 }, "groupRules": { "vip": { "limits": { "maxDurationMs": 2000, "max": 0.1 } } } },
+    "command": { "type": "open-shock-choice" },
+    "expected": { "type": "open-shock-choice" },
+    "groupIds": ["vip"], "resolved": { "locked": false, "limits": { "maxDurationMs": 2000 } }, "lowered": { "intensity": { "min": 30, "max": 60 }, "duration": { "min": 300, "max": 2000 } }
+  },
+  {
+    "name": "a held shocker is lowered to the profile",
+    "control": { "id": "c", "name": "C", "type": "open-shock-hold", "shockers": ["s"], "maxIntensity": 0.3, "maxHoldMs": 10000, "limits": { "max": 0.1, "maxDurationMs": 4000 } },
+    "command": { "type": "open-shock-hold", "value": true, "holdId": 7, "level": 1 },
+    "expected": { "type": "open-shock-hold", "value": true, "holdId": 7, "level": 0.1 },
+    "lowered": { "maxIntensity": 0.1, "maxHoldMs": 4000 }
+  },
+  {
+    "name": "viewers' own patterns are narrowed by the profile",
+    "control": { "id": "c", "name": "C", "type": "intiface-pattern", "actuators": [], "allowedPatterns": [], "viewerPatterns": { "enabled": true, "maxIntensity": 0.7, "maxMs": 10000, "stopsAfterMs": null, "signedInOnly": false }, "limits": { "max": 0.5, "maxDurationMs": 5000, "stopsAfterMs": 60000, "signedInOnly": true } },
+    "command": { "type": "intiface-pattern", "value": "viewer-live", "level": 1 },
+    "expected": { "type": "intiface-pattern", "value": "viewer-live", "level": 0.5 },
+    "lowered": { "viewerPatterns": { "enabled": true, "maxIntensity": 0.5, "maxMs": 5000, "stopsAfterMs": 60000, "signedInOnly": true } }
+  },
+  {
+    "name": "a profile can turn viewers' own patterns off",
+    "control": { "id": "c", "name": "C", "type": "intiface-pattern", "actuators": [], "allowedPatterns": [], "viewerPatterns": { "enabled": true, "maxIntensity": 0.7, "maxMs": 10000, "stopsAfterMs": null, "signedInOnly": false }, "limits": { "noViewerPatterns": true } },
+    "command": { "type": "intiface-pattern", "value": "viewer-live", "level": 1 },
+    "expected": null
+  },
+  {
+    "name": "owo drops a sensation the profile blocks",
+    "control": { "id": "c", "name": "C", "type": "owo", "muscles": ["ArmL", "ArmR"], "maxIntensity": 0.3, "maxDurationMs": 500, "sensations": ["tap", "pulse"], "cooldown": 2000, "signedInOnly": false, "limits": { "disabledOptions": ["pulse", "ArmL"], "maxDurationMs": 200, "minCooldownMs": 9000, "signedInOnly": true } },
+    "command": { "type": "owo", "value": "pulse", "muscles": ["ArmR"] },
+    "expected": null,
+    "lowered": { "muscles": ["ArmR"], "sensations": ["tap"], "maxDurationMs": 200, "cooldown": 9000, "signedInOnly": true }
+  },
+  {
+    "name": "bhaptics drops an effect the profile blocks",
+    "control": { "id": "c", "name": "C", "type": "bhaptics", "positions": ["VestFront"], "grid": "motors", "spread": "soft", "maxIntensity": 0.6, "pulseMs": 400, "maxHoldMs": 10000, "effects": ["heartbeat", "rain"], "limits": { "disabledOptions": ["rain"], "maxDurationMs": 3000 } },
+    "command": { "type": "bhaptics", "value": "effect", "effect": "rain" },
+    "expected": null,
+    "lowered": { "effects": ["heartbeat"], "maxHoldMs": 3000, "maxIntensity": 0.6 }
+  },
+  {
+    "name": "voice-fx is shorter, weaker and rarer with the profile",
+    "control": { "id": "c", "name": "C", "type": "voice-fx", "kind": "timed", "effect": "muffled", "level": 0.7, "seconds": 20, "cooldown": 30, "effects": ["muffled", "radio"], "limits": { "max": 0.5, "maxDurationMs": 10000, "minCooldownMs": 60000, "disabledOptions": ["radio"] } },
+    "command": { "type": "voice-fx", "value": true },
+    "expected": { "type": "voice-fx", "value": true },
+    "lowered": { "level": 0.5, "seconds": 10, "cooldown": 60, "effects": ["muffled"] }
   }
 ]

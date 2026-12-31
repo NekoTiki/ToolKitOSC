@@ -83,10 +83,10 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
         return;
     };
 
-    let control = crate::setup::find_control(app, group_id, control_id);
     let groups = crate::setup::viewers::groups_of(app, &viewer.key);
+    let control = crate::setup::find_control(app, group_id, control_id).map(|control| limits::resolve_control_for_viewer(&control, &groups));
     let command = match &control {
-        Some(control) => match limits::sanitize_command(&limits::resolve_control_for_viewer(control, &groups), &message) {
+        Some(control) => match limits::sanitize_command(control, &message) {
             Some(command) => Some(command),
             // A lock, a limit or a cooldown held it back: automations can say so.
             None => {
@@ -197,7 +197,8 @@ pub fn assistant(app: &AppHandle, name: &str, message: &Value) -> Result<Value, 
     }
     let control = crate::setup::find_control(app, group_id, control_id).ok_or("No such control: get the ids from list_controls")?;
     let groups = [crate::mcp::ASSISTANTS_GROUP.to_owned()];
-    let command = limits::sanitize_command(&limits::resolve_control_for_viewer(&control, &groups), message)
+    let control = limits::resolve_control_for_viewer(&control, &groups);
+    let command = limits::sanitize_command(&control, message)
         .ok_or("Refused: the control is locked for assistants or unavailable, or the value isn't one it takes")?;
     let kind = text(&command, "type");
     let pattern_id = text(&command, "value");

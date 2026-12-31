@@ -297,7 +297,9 @@ export function useWebsocketHost(): {
     (newUpdate) => {
       if (!newUpdate) return
 
-      sendMessage('open-shock-value-update', newUpdate)
+      const { viewerCooldownEnd, ...value } = newUpdate.value
+
+      sendMessage('open-shock-value-update', { ...newUpdate, value: { ...value, cooldownEnd: viewerCooldownEnd ?? value.cooldownEnd } })
     },
     { flush: 'sync' }
   )
@@ -328,7 +330,11 @@ export function useWebsocketHost(): {
   watch(owoState, (state) => sendMessage('owo-value-update', state))
   // The Voice effects controls that are on or cooling down (see voicefx/mod.rs). Sent again when
   // someone joins, so their tiles don't read off while an effect plays.
-  watch([voiceFxControls, () => onlineViewers.value.flatMap((viewer) => viewer.peerIds).length], ([controls]) => sendMessage('voicefx-value-update', { controls }))
+  watch([voiceFxControls, () => onlineViewers.value.flatMap((viewer) => viewer.peerIds).length], ([controls]) =>
+    sendMessage('voicefx-value-update', {
+      controls: Object.fromEntries(Object.entries(controls).map(([id, { viewerCooldownUntil, ...state }]) => [id, { ...state, cooldownUntil: viewerCooldownUntil ?? state.cooldownUntil }]))
+    })
+  )
 
   watch([selectedPrimary, selectedSecondary], () => sendTheme())
 
