@@ -122,7 +122,7 @@ const items = computed<DropdownMenuItem[][]>(() => [
         </UDropdownMenu>
       </template>
     </UHeader>
-    <UMain>
+    <UMain class="min-h-[calc(100dvh-var(--ui-header-height))]">
       <NuxtPage />
     </UMain>
   </UApp>
