@@ -209,7 +209,8 @@ npm run dev
 ```
 
 This opens the dev launcher with the server (`http://localhost:3000`) and the client in split
-panes — press `1` / `2` to restart either one. You can also run them on their own:
+panes — press `1` / `2` to restart either one, and `f` to show the focused one fullscreen (`f` or
+`Esc` to go back). You can also run them on their own:
 
 ```bash
 npm run dev -w apps/server      # Nuxt dev server
