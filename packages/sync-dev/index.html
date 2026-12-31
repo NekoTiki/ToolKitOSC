@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toy sync test page</title>
+<style>
+:root { color-scheme: dark; font: 14px/1.45 system-ui, sans-serif; background: #12141b; color: #dfe3ee; }
+body { margin: 0; padding: 20px; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 16px; margin: 0; }
+h3 { font-size: 12px; margin: 14px 0 6px; color: #9aa3b8; }
+main { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); align-items: start; }
+article { background: #1b1f2a; border-radius: 12px; padding: 16px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.grow { flex: 1; min-width: 0; }
+small, .muted { color: #9aa3b8; }
+button, input, select { font: inherit; color: inherit; background: #2a3040; border: 1px solid #3a4258; border-radius: 7px; padding: 5px 10px; }
+button { cursor: pointer; }
+button:hover { background: #353d52; }
+button.on { background: #3f6df0; border-color: #3f6df0; color: #fff; }
+input[type=range] { padding: 0; flex: 1; min-width: 90px; }
+.meter { height: 8px; flex: 1; min-width: 60px; background: #0d0f15; border-radius: 4px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: #35c98f; }
+.toy { background: #151924; border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+label { display: inline-flex; gap: 5px; align-items: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Toy sync test page</h1>
+  <small id="server"></small>
+  <button id="add">Add a person</button>
+</header>
+<section id="toys"></section>
+<main id="people"></main>
+<script>
+const socket = new WebSocket(`ws://${location.host}`)
+const drafts = {}
+const act = (person, action, value) => socket.send(JSON.stringify({ person, action, value }))
+const escape = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+const percent = (value) => `${Math.round(value * 100)}%`
+const encode = (value) => escape(JSON.stringify(value))
+const button = (label, person, action, value, on) => `<button class="${on ? 'on' : ''}" data-person="${person}" data-action="${action}" data-value="${encode(value ?? null)}">${escape(label)}</button>`
+const meters = (levels) => levels.map((level) => `<span class="meter" data-meter><i style="width:${level * 100}%"></i></span>`).join('')
+
+const group = (p) => {
+  if (!p.state) {
+    return `<div class="row"><input class="grow" data-draft="${p.id}:code" placeholder="Paste a code or link" value="${escape(drafts[`${p.id}:code`])}">
+      <button data-join="${p.id}">Join</button>${button('Create, 1 h', p.id, 'create', { minutes: 60 })}${button('Create, 1 min', p.id, 'create', { minutes: 1 })}</div>
+      ${p.code ? `<div class="row">${button('Reconnect', p.id, 'join', { code: p.code })}</div>` : ''}`
+  }
+  const s = p.state
+  const creator = s.creator === p.id
+  const nameOf = (end) => {
+    const member = s.members.find((m) => m.id === end.member)
+    return `${member?.name ?? '?'}'s ${member?.toys.find((t) => t.id === end.toy)?.name ?? '?'}`
+  }
+  const others = s.members.filter((m) => m.id !== p.id)
+  return `<div class="row"><b class="grow">Code <code>${s.code}</code></b><small>${s.leftMs === null ? 'No timer' : `${Math.ceil(s.leftMs / 60000)} min at last update`}</small></div>
+    <div class="row">${s.members.map((m) => `<small>${escape(m.name)}${m.id === s.creator ? ' (creator)' : ''}${m.online ? '' : ' (gone)'}${m.paused ? ' (paused)' : ''}${creator && m.id !== p.id ? ` ${button('Remove', p.id, 'remove', { id: m.id })}` : ''}</small>`).join(' ')}</div>
+    ${s.waiting.map((w) => `<div class="row"><span class="grow">${escape(w.name)} wants in</span>${button('Let in', p.id, 'let-in', { id: w.id, yes: true })}${button('No', p.id, 'let-in', { id: w.id, yes: false })}</div>`).join('')}
+    <h3>Links</h3>
+    ${s.links.map((l) => `<div class="row"><span class="grow">${escape(nameOf(l.from))} ${l.both ? '↔' : '→'} ${escape(nameOf(l.to))}${l.on ? '' : ' (asked)'}</span>
+      ${!l.on && l.by !== p.id ? button('Accept', p.id, 'answer', { id: l.id, yes: true }) + button('Refuse', p.id, 'answer', { id: l.id, yes: false }) : [l.from.member, l.to.member].includes(p.id) ? button('Unlink', p.id, 'unlink', { id: l.id }) : ''}</div>`).join('') || '<small>None yet</small>'}
+    ${others.some((m) => m.toys.length) ? `<div class="row">
+      <select data-draft="${p.id}:mine">${p.toys.map((t) => `<option value="${t.id}">${escape(t.name)}</option>`).join('')}</select>
+      <select data-draft="${p.id}:way"><option value="both">↔</option><option value="out">→</option><option value="in">←</option></select>
+      <select class="grow" data-draft="${p.id}:theirs">${others.flatMap((m) => m.toys.map((t) => `<option value="${m.id}|${escape(t.id)}">${escape(m.name)}'s ${escape(t.name)}</option>`)).join('')}</select>
+      <button data-link="${p.id}">Link</button></div>` : ''}
+    <div class="row">${creator ? button('End in 1 min', p.id, 'extend', { minutes: 1 }) : ''}${button('Leave', p.id, 'leave')}${button('Cut connection', p.id, 'cut')}${button('Freeze', p.id, 'freeze', !p.frozen, p.frozen)}</div>`
+}
+
+const toy = (p, t) => `<div class="toy"><div class="row"><b class="grow">${escape(t.name)}</b>${t.held ? '<small>Viewer held back</small>' : ''}${meters(t.output)}</div>
+  <div class="row"><input type="range" min="0" max="1" step="0.05" value="${t.level}" data-range="${p.id}:${t.id}:level" aria-label="Own power"><small>${percent(t.level)}</small>
+  ${button('Wave', p.id, 'toy', { toy: t.id, change: { wave: !t.wave } }, t.wave)}${button('Viewer', p.id, 'toy', { toy: t.id, change: { viewer: !t.viewer } }, t.viewer)}</div>
+  <div class="row"><small>Highest</small><input type="range" min="0" max="1" step="0.05" value="${t.max}" data-range="${p.id}:${t.id}:max" aria-label="Highest power"><small>${percent(t.max)}</small></div></div>`
+
+const card = (p) => `<article><div class="row"><h2 class="grow">${escape(p.name)}</h2>${button('Trust', p.id, 'trust', !p.trust, p.trust)}${button('Pause', p.id, 'pause', !p.paused, p.paused)}${button('Remove', p.id, 'forget')}</div>
+  <small>${escape(p.status)}</small>
+  ${p.invites.map((i) => `<div class="row"><span class="grow">${escape(i.from.name)} invites them</span>${button('Join', p.id, 'join', { code: i.code })}</div>`).join('')}
+  ${group(p)}<h3>Toys</h3>${p.toys.map((t) => toy(p, t)).join('')}
+  <div class="row">${p.online ? '<small>Can be invited</small>' : button('Go online for invites', p.id, 'online')}</div></article>`
+
+let shape = ''
+let dragging = false
+
+const render = (data) => {
+  document.querySelector('#server').textContent = data.server
+  const html = data.people.map(card).join('')
+  const next = html.replace(/width:[^"]*/g, '')
+  const root = document.querySelector('#people')
+  if (next !== shape && !dragging && !root.querySelector('input:focus:not([type=range]), select:focus')) {
+    root.innerHTML = html
+    shape = next
+    for (const field of root.querySelectorAll('[data-draft]')) {
+      const saved = drafts[field.dataset.draft]
+      if (saved !== undefined && (field.tagName !== 'SELECT' || [...field.options].some((o) => o.value === saved))) field.value = saved
+    }
+  } else {
+    const levels = data.people.flatMap((p) => p.toys.flatMap((t) => t.output))
+    root.querySelectorAll('[data-meter] i').forEach((bar, index) => (bar.style.width = `${(levels[index] ?? 0) * 100}%`))
+  }
+}
+
+socket.onmessage = ({ data }) => render(JSON.parse(data))
+socket.onclose = () => (document.querySelector('#server').textContent = 'Stopped. Start it again and reload.')
+document.querySelector('#add').onclick = () => act(null, 'add')
+document.addEventListener('pointerdown', ({ target }) => (dragging = target.type === 'range'))
+document.addEventListener('pointerup', () => (dragging = false))
+document.addEventListener('input', ({ target }) => {
+  if (target.dataset.draft) drafts[target.dataset.draft] = target.value
+  if (target.dataset.range) {
+    const [person, id, key] = target.dataset.range.split(':')
+    act(person, 'toy', { toy: id, change: { [key]: Number(target.value) } })
+  }
+})
+document.addEventListener('click', ({ target }) => {
+  const { action, person, value, join, link } = target.dataset
+  const field = (key) => document.querySelector(`[data-draft="${key}"]`)
+  if (action) act(person, action, JSON.parse(value))
+  if (join && field(`${join}:code`).value) act(join, 'join', { code: field(`${join}:code`).value })
+  if (link) {
+    const mine = { member: link, toy: field(`${link}:mine`).value }
+    const [member, id] = field(`${link}:theirs`).value.split('|')
+    const theirs = { member, toy: id }
+    const way = field(`${link}:way`).value
+    act(link, 'link', way === 'in' ? { from: theirs, to: mine, both: false } : { from: mine, to: theirs, both: way === 'both' })
+  }
+})
+</script>
+</body>
+</html>

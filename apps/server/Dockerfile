@@ -11,6 +11,7 @@ COPY apps/server/package.json apps/server/package.json
 COPY apps/client/package.json apps/client/package.json
 COPY packages/shared-ui/package.json packages/shared-ui/package.json
 COPY packages/dev-cli/package.json packages/dev-cli/package.json
+COPY packages/sync-dev/package.json packages/sync-dev/package.json
 
 RUN npm ci --no-audit --no-fund
 

@@ -1,0 +1,14 @@
+{
+  "name": "@toolkitosc/sync-dev",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fake people and toys to test toy sync groups on one PC",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "jsonwebtoken": "^9.0.3",
+    "ws": "^8.18.0"
+  }
+}

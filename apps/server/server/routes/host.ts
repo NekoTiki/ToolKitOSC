@@ -49,6 +49,7 @@ import { roomsChanged } from '~~/server/utils/liveRooms'
 import { noteHosts } from '~~/server/utils/relayStats'
 import { currentNotice } from '~~/server/utils/serverNotice'
 import { noteAction, sendTopViewers, streamEnded, streamStarted } from '~~/server/utils/streamRecap'
+import { dropFromSync } from '~~/server/utils/syncPeers'
 import type { StoredHolds } from '~~/server/utils/toyHolds'
 import { useWsIp } from '~~/server/utils/useWsIp'
 import { parseViewerAccess } from '~~/server/utils/viewerAccess'
@@ -143,6 +144,8 @@ export const sendClientListToHost = (roomId: RoomId) => {
 // Signs the host's app out with a reason (a suspension, sign out everywhere): it forgets its token
 // on auth-error and shows the reason.
 export const signOutHost = (roomId: RoomId, reason: string) => {
+  dropFromSync(roomId, 'signed-out')
+
   const host = hostList.get(roomId)
 
   if (!host) return
