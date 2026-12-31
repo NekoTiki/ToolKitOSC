@@ -522,6 +522,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn sync_requests_are_answered_on_the_users_page() {
+        for (label, yes) in [("Link them", true), ("No", false)] {
+            let ctx = context();
+            let mut panel = on_page("Users");
+            panel.state.sync_asks = vec![crate::wrist::protocol::SyncAsk { id: "link:3".into(), name: "Kim".into(), wants: "wants to drive your Lush".into(), yes: "Link them".into(), no: "No".into() }];
+            assert_eq!(press(&ctx, &mut panel, label), vec![ToApp::AnswerSync { id: "link:3".into(), yes }]);
+        }
+    }
+
     fn tile(id: &str, kind: TileKind, locked: bool) -> Tile {
         Tile { group_id: "g".into(), control_id: id.into(), name: id.into(), kind, locked, blocked: Vec::new(), range: None }
     }

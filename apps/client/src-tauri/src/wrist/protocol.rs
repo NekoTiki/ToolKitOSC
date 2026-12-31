@@ -220,6 +220,8 @@ pub struct State {
     #[serde(default)]
     pub toy_asks: Vec<ToyAsk>,
     #[serde(default)]
+    pub sync_asks: Vec<SyncAsk>,
+    #[serde(default)]
     pub avatars: Option<Avatars>,
     #[serde(default)]
     pub voice: Voice,
@@ -357,6 +359,15 @@ pub struct ToyAsk {
     pub control: String
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SyncAsk {
+    pub id: String,
+    pub name: String,
+    pub wants: String,
+    pub yes: String,
+    pub no: String
+}
+
 impl ToyAsk {
     pub fn wants(&self) -> String {
         format!("wants a turn on {}", self.control)
@@ -409,6 +420,7 @@ pub enum ToApp {
     #[serde(rename_all = "camelCase")]
     Answer { peer_id: String, answer: Answer },
     AnswerToy { id: u64, yes: bool },
+    AnswerSync { id: String, yes: bool },
     Stop,
     /// Only after the hold on Resume.
     Resume,

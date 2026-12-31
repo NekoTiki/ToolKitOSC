@@ -18,6 +18,7 @@ use tokio::time::{interval, Instant, MissedTickBehavior};
 use crate::intiface::protocol::Device;
 use crate::relay::{LinkCommand, Next};
 use crate::state::AppState;
+use crate::wrist::protocol::SyncAsk;
 use levels::{Asked, Heard, Levels, ToyLevel};
 use model::{End, Link, Person, Settings, State, Toy};
 
@@ -80,6 +81,7 @@ struct Inner {
     settings: Option<Settings>,
     session: Option<Session>,
     invites: Vec<people::Invite>,
+    told: Vec<SyncAsk>,
     next_generation: u64,
     ended: Option<String>
 }
@@ -112,6 +114,8 @@ pub struct Request {
     pub name: String,
     pub avatar: Option<String>,
     pub wants: String,
+    #[serde(skip)]
+    pub brief: String,
     pub yes: &'static str,
     pub no: &'static str,
     pub toy: Option<String>
@@ -162,6 +166,7 @@ fn requests_of(session: &Session) -> Vec<Request> {
             name: person.name.clone(),
             avatar: person.avatar.clone(),
             wants: state.wants(link),
+            brief: state.brief(link),
             yes: "Link them",
             no: "No",
             toy: link.my_end(&state.you).filter(|_| link.drives(&state.you)).and_then(|end| key_of(&end.toy))
@@ -175,6 +180,7 @@ fn requests_of(session: &Session) -> Vec<Request> {
             name: person.name.clone(),
             avatar: person.avatar.clone(),
             wants: "Wants to join your toy sync group".into(),
+            brief: "wants to join your sync group".into(),
             yes: "Let in",
             no: "No",
             toy: None
@@ -218,13 +224,33 @@ pub fn view(app: &AppHandle) -> View {
                 Some(session) => session.phase == Phase::In && state.is_some_and(|state| state.creator == state.you),
                 None => true
             },
-            requests: people::requests(inner).chain(session.into_iter().flat_map(requests_of)).collect()
+            requests: requests(inner)
         }
     })
 }
 
+fn requests(inner: &Inner) -> Vec<Request> {
+    people::requests(inner).chain(inner.session.iter().flat_map(requests_of)).collect()
+}
+
+pub fn asks(app: &AppHandle) -> Vec<SyncAsk> {
+    with(app, |inner| inner.told.clone())
+}
+
 fn changed(app: &AppHandle) {
     let _ = app.emit("toy-sync", view(app));
+    let new = with(app, |inner| {
+        let asks: Vec<SyncAsk> =
+            requests(inner).into_iter().map(|request| SyncAsk { id: request.id, name: request.name, wants: request.brief, yes: request.yes.into(), no: request.no.into() }).collect();
+        (asks != inner.told).then(|| {
+            let new = asks.iter().filter(|ask| !inner.told.iter().any(|told| told.id == ask.id)).cloned().collect();
+            inner.told = asks;
+            new
+        })
+    });
+    if let Some(new) = new {
+        crate::overlay::sync_asks_changed(app, new);
+    }
 }
 
 fn start(app: &AppHandle, server: String, entry: Entry) -> Result<(), String> {
