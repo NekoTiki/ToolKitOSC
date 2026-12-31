@@ -16,6 +16,8 @@ pub enum Act {
     Level(u8),
     Load,
     Fire,
+    Accept,
+    Refuse,
     Stop
 }
 
@@ -56,6 +58,10 @@ const ENGLISH: &[(Act, &str)] = &[
 const WHOLE: &[(Act, &str)] = &[
     (Act::Stop, "stop everything"),
     (Act::Stop, "emergency stop"),
+    (Act::Accept, "accept"),
+    (Act::Accept, "let them"),
+    (Act::Refuse, "refuse"),
+    (Act::Refuse, "not now"),
     (Act::Naked, "get me naked"),
     (Act::Naked, "get naked"),
     (Act::Naked, "take off everything"),
@@ -66,6 +72,8 @@ const WHOLE: &[(Act, &str)] = &[
     (Act::Dressed, "put everything back on"),
     (Act::Dressed, "put my clothes back on")
 ];
+
+const WHOLE_FRENCH: &[(Act, &str)] = &[(Act::Accept, "accepte"), (Act::Refuse, "refuse")];
 
 const PICK: &[&str] = &["set {} to", "change {} to", "switch {} to", "{} to", "{}"];
 const LEVEL: &[&str] = &["set {} to", "{} to", "{}"];
@@ -122,7 +130,7 @@ fn verbs(language: Language) -> &'static [(Act, &'static str)] {
 fn whole(language: Language) -> &'static [(Act, &'static str)] {
     match language {
         Language::English => WHOLE,
-        Language::French => &[]
+        Language::French => WHOLE_FRENCH
     }
 }
 
@@ -406,6 +414,19 @@ mod tests {
         assert_eq!(phrases.hear(&said("toolkit [unk] turn off pants"), Some("toolkit")), None);
         assert!(phrases.hear(&said("turn off pants"), None).is_some());
         assert!(phrases.hear(&said("hey claude pants on"), Some("hey claude")).is_some());
+    }
+
+    #[test]
+    fn a_request_is_answered_in_both_languages() {
+        for (language, yes, no) in [(Language::English, "accept", "refuse"), (Language::French, "accepte", "refuse")] {
+            let phrases = Phrases::new(&[], language);
+            let act = |line: &str| phrases.hear(&said(&format!("toolkit {line}")), Some("toolkit")).map(|heard| (heard.act, heard.ends_cleanly));
+            assert_eq!(act(yes), Some((Act::Accept, true)));
+            assert_eq!(act(no), Some((Act::Refuse, true)));
+            assert_eq!(act(&format!("{yes} toolkit")), Some((Act::Accept, false)));
+            assert!(phrases.hear(&said(yes), Some("toolkit")).is_none());
+            assert!(phrases.grammar("toolkit", &|_| true).contains(&format!("toolkit {yes}")));
+        }
     }
 
     #[test]

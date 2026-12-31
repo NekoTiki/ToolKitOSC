@@ -340,6 +340,11 @@ pub fn answer(app: &AppHandle, id: u64, yes: bool) -> Result<(), String> {
     if answered { Ok(()) } else { Err("They're not asking any more".to_owned()) }
 }
 
+pub fn answer_first(app: &AppHandle, yes: bool) -> Option<ToyAsk> {
+    let ask = asks(app).into_iter().next()?;
+    answer(app, ask.id, yes).ok().map(|()| ask)
+}
+
 pub fn asks(app: &AppHandle) -> Vec<ToyAsk> {
     holds(app).told.lock().unwrap().asks.clone()
 }
