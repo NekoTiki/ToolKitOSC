@@ -290,6 +290,8 @@ pub fn run() {
             toys::sync::commands::sync_link,
             toys::sync::commands::sync_unlink,
             toys::sync::commands::sync_resume,
+            toys::sync::commands::sync_invite,
+            toys::sync::commands::sync_forget,
             toys::sync::commands::sync_share_all,
             toys::sync::commands::sync_share,
             // Avatar leash

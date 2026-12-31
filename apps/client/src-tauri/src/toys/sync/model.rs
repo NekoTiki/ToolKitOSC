@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::people::Known;
 use crate::intiface::protocol::Device;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -10,12 +11,13 @@ pub struct Settings {
     pub share_all: bool,
     pub toys: Vec<String>,
     pub trust: bool,
-    pub max: BTreeMap<String, f64>
+    pub max: BTreeMap<String, f64>,
+    pub people: Vec<Known>
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { share_all: true, toys: Vec::new(), trust: false, max: BTreeMap::new() }
+        Self { share_all: true, toys: Vec::new(), trust: false, max: BTreeMap::new(), people: Vec::new() }
     }
 }
 

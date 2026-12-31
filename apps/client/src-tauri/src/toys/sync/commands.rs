@@ -58,6 +58,16 @@ pub fn sync_unlink(app: AppHandle, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn sync_invite(app: AppHandle, id: String, minutes: Option<u32>) -> Result<(), String> {
+    super::people::invite(&app, id, minutes)
+}
+
+#[tauri::command]
+pub fn sync_forget(app: AppHandle, id: String) -> Result<(), String> {
+    super::people::forget(&app, &id)
+}
+
+#[tauri::command]
 pub fn sync_resume(app: AppHandle) -> Result<(), String> {
     super::resume(&app)
 }

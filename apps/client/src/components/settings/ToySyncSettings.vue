@@ -4,6 +4,7 @@ import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
 import ToySyncLinks from '@renderer/components/settings/ToySyncLinks.vue'
 import ToySyncMax from '@renderer/components/settings/ToySyncMax.vue'
+import ToySyncPeople from '@renderer/components/settings/ToySyncPeople.vue'
 import ChoiceCard from '@renderer/components/ui/ChoiceCard.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useStopEverything } from '@renderer/composables/useStopEverything'
@@ -159,6 +160,19 @@ const extend = (value: unknown): void => {
           </UButton>
         </form>
       </UFormField>
+      <SyncRequest
+        v-for="request in toySync?.requests"
+        :key="request.id"
+        :request="request"
+        @answer="tryToySync(api.syncAnswer(request.id, $event))"
+      />
+      <ToySyncPeople
+        v-if="toySync?.people.length"
+        starts
+        :people="toySync.people"
+        :can-invite="toySync.canInvite"
+        :minutes="minutes"
+      />
     </template>
 
     <template v-else>
@@ -255,6 +269,13 @@ const extend = (value: unknown): void => {
         <ToySyncLinks
           :group="group"
           :toys="toySync?.toys ?? []"
+        />
+
+        <ToySyncPeople
+          v-if="toySync?.canInvite && toySync.people.length"
+          :people="toySync.people"
+          :can-invite="toySync.canInvite"
+          :minutes="minutes"
         />
       </template>
     </template>
