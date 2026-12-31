@@ -156,7 +156,7 @@ const previewOptions = computed(() => ['Happy', 'Blush', 'Smug', 'Sad'].map((nam
 
       <FormSection
         title="Compact mode"
-        description="Shows more in less space. The Add-ons button counts your add-ons by status, and its list becomes a grid of icons."
+        description="Shows more in less space. The Add-ons button counts your add-ons by status, and its list becomes a grid of icons. Messages on the Controls page get smaller."
       >
         <USwitch
           v-model="compact"
