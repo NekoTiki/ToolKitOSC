@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import IntifaceServerForm from '@renderer/components/settings/IntifaceServerForm.vue'
-import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
+import ToySyncLinks from '@renderer/components/settings/ToySyncLinks.vue'
 import ToySyncSettings from '@renderer/components/settings/ToySyncSettings.vue'
+import ToySyncToys from '@renderer/components/settings/ToySyncToys.vue'
+import CardColumns from '@renderer/components/ui/CardColumns.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import type { IntifaceNetworkDevice, IntifaceServer } from '@renderer/composables/useIntiface'
 import { serverName, useIntiface } from '@renderer/composables/useIntiface'
+import { toySync } from '@renderer/composables/useToySync'
 import { computed, ref } from 'vue'
 
 const {
@@ -130,8 +133,12 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
 <template>
   <!-- Turned on and off on the Add-ons page: this section only shows while Intiface toys is on. -->
   <template v-if="enabled">
-    <SettingsColumns>
-      <template #left>
+    <CardColumns
+      :one="['servers', 'toys', 'sync', 'links', 'sync-toys', 'devices']"
+      :two="[['servers', 'toys', 'sync-toys', 'devices'], ['sync', 'links']]"
+      :three="[['servers', 'toys', 'devices'], ['sync'], ['links', 'sync-toys']]"
+    >
+      <template #servers>
         <FormSection
           title="Servers"
           description="Every Intiface you connect to at once: this PC, a phone running Intiface Central…"
@@ -182,7 +189,7 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
               />
               <div
                 v-else
-                class="flex items-center gap-3"
+                class="flex flex-wrap items-center gap-3"
               >
                 <span class="grid size-10 shrink-0 place-items-center rounded-md bg-(--aurora-well) text-muted">
                   <UIcon
@@ -190,7 +197,7 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
                     class="size-5"
                   />
                 </span>
-                <div class="grid min-w-0 flex-1 gap-0.5">
+                <div class="grid min-w-0 flex-1 basis-40 gap-0.5">
                   <b class="truncate font-medium text-highlighted">{{ serverName(server) }}</b>
                   <small class="truncate font-mono text-xs text-muted">{{ server.host }}:{{ server.port }}</small>
                   <StatusLine :status="statusInfo(server)" />
@@ -264,9 +271,12 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
             @update:model-value="setAutoLaunch(!!$event)"
           />
         </FormSection>
-
+      </template>
+      <template
+        v-if="[...servers, ...networkDevices].some((server) => server.status === 'connected')"
+        #toys
+      >
         <FormSection
-          v-if="[...servers, ...networkDevices].some((server) => server.status === 'connected')"
           title="Toys"
           :description="`${deviceList.length} connected`"
         >
@@ -303,9 +313,22 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
           </div>
         </FormSection>
       </template>
-      <template #right>
+      <template #sync>
         <ToySyncSettings />
-
+      </template>
+      <template
+        v-if="toySync?.state"
+        #links
+      >
+        <ToySyncLinks
+          :group="toySync.state"
+          :toys="toySync.toys"
+        />
+      </template>
+      <template #sync-toys>
+        <ToySyncToys />
+      </template>
+      <template #devices>
         <FormSection
           title="Devices"
           description="Phones and PCs running Intiface that announce themselves on your network (mDNS broadcast, in Intiface Central's settings). Each is known by its name, so it's found again when its address changes."
@@ -358,7 +381,7 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
               </form>
               <div
                 v-else
-                class="flex items-center gap-3"
+                class="flex flex-wrap items-center gap-3"
               >
                 <span class="grid size-10 shrink-0 place-items-center rounded-md bg-(--aurora-well) text-muted">
                   <UIcon
@@ -366,7 +389,7 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
                     class="size-5"
                   />
                 </span>
-                <div class="grid min-w-0 flex-1 gap-0.5">
+                <div class="grid min-w-0 flex-1 basis-40 gap-0.5">
                   <b class="truncate font-medium text-highlighted">{{ serverName(device) }}</b>
                   <small class="truncate font-mono text-xs text-muted"><template v-if="device.label">{{ device.hostname }} · </template>{{ device.host }}:{{ device.port }}</small>
                   <StatusLine :status="statusInfo(device)" />
@@ -442,6 +465,6 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
           </div>
         </FormSection>
       </template>
-    </SettingsColumns>
+    </CardColumns>
   </template>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FormSection from '@renderer/components/ui/FormSection.vue'
 import { tryToySync } from '@renderer/composables/useToySync'
 import type { SyncMyToy, SyncWay } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
@@ -87,10 +88,10 @@ const add = (): void => {
 </script>
 
 <template>
-  <div class="grid gap-2">
-    <h3 class="text-sm font-medium text-highlighted">
-      Links
-    </h3>
+  <FormSection
+    title="Sync links"
+    description="Which toys copy each other right now."
+  >
     <p
       v-if="!links.length"
       class="text-[13px] text-muted"
@@ -102,7 +103,7 @@ const add = (): void => {
       :key="link.id"
       class="flex flex-wrap items-center gap-3 rounded-field well px-3 py-2"
     >
-      <div class="flex min-w-0 flex-1 items-center gap-3">
+      <div class="flex min-w-0 flex-1 basis-56 items-center gap-3">
         <div
           class="grid min-w-0"
           :class="{ 'opacity-55': !link.left.online }"
@@ -185,5 +186,5 @@ const add = (): void => {
     >
       {{ mine.length ? 'The others have no toys in the group yet.' : 'Connect a toy to link it.' }}
     </p>
-  </div>
+  </FormSection>
 </template>
