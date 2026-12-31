@@ -422,7 +422,9 @@ pub fn let_go(app: &AppHandle, control: &Value) {
 }
 
 fn drive(app: &AppHandle, control: &Value, level: f64) {
-    crate::controls::run(app, control, &live_command(level), None);
+    let command = live_command(level);
+    crate::toys::holds::claim_as_host(app, control, &command);
+    crate::controls::run(app, control, &command, None);
 }
 
 pub fn live_command(level: f64) -> Value {
@@ -439,7 +441,9 @@ pub fn play_recording(app: &AppHandle, group_id: &str, control_id: &str, samples
     let (Some(control), Some(samples)) = (unless_stopped(app, group_id, control_id, "intiface-pattern"), recording(samples)) else {
         return false;
     };
-    crate::controls::run(app, &control, &json!({ "type": "intiface-pattern", "value": HOST_PATTERN_ID, "samples": samples }), None);
+    let command = json!({ "type": "intiface-pattern", "value": HOST_PATTERN_ID, "samples": samples });
+    crate::toys::holds::claim_as_host(app, &control, &command);
+    crate::controls::run(app, &control, &command, None);
     true
 }
 
@@ -517,6 +521,7 @@ pub fn press(app: &AppHandle, group_id: &str, control_id: &str, level: Option<f6
         let before = panel.expected.remove(control_id).map_or(now, |(_, before)| before);
         panel.expected.insert(control_id.to_owned(), (shown, before));
     }
+    crate::toys::holds::claim_as_host(app, &control, &command);
     crate::controls::run(app, &control, &command, None);
 }
 

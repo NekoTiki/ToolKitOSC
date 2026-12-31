@@ -24,6 +24,7 @@ use tauri::{AppHandle, Emitter};
 use super::limits::{self, VIEWER_LIVE_ID, VIEWER_PATTERN_ID};
 use super::same_instance::{self, Access};
 use super::viewer;
+use crate::toys::holds;
 
 /// The same fixed window as the relay's: 20 commands a second, 50 when signed in. Only clears a
 /// dragged slider, which the share page already slows to about 10 a second.
@@ -138,6 +139,13 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
         return;
     }
 
+    if let (Some(control), Some(command)) = (&control, &command) {
+        if !holds::claim(app, &holds::Who::Viewer(viewer.key.clone()), &viewer.display_name, control, command) {
+            LIVE.lock().unwrap().remove(&live);
+            return;
+        }
+    }
+
     let viewer_name = policy.show_viewers.then(|| viewer.display_name.clone());
 
     // Live values while a viewer records only move the toy: nothing to log, announce or show.
@@ -200,6 +208,9 @@ pub fn assistant(app: &AppHandle, name: &str, message: &Value) -> Result<Value, 
     let control = limits::resolve_control_for_viewer(&control, &groups);
     let command = limits::sanitize_command(&control, message)
         .ok_or("Refused: the control is locked for assistants or unavailable, or the value isn't one it takes")?;
+    if !holds::claim(app, &holds::Who::Assistant(name.to_owned()), name, &control, &command) {
+        return Err("Someone else is using that toy right now: try again later".to_owned());
+    }
     let kind = text(&command, "type");
     let pattern_id = text(&command, "value");
     let viewer_pattern = kind == Some("intiface-pattern") && matches!(pattern_id, Some(VIEWER_PATTERN_ID | VIEWER_LIVE_ID));

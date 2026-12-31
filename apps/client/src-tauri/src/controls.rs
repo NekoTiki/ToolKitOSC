@@ -221,6 +221,7 @@ pub fn control_run(
     command: serde_json::Value,
     viewer_name: Option<String>
 ) -> ControlRunResult {
+    toys::holds::claim_as_host(&app, &control, &command);
     let outcome = run(&app, &control, &command, viewer_name);
     ControlRunResult { shock: outcome.shock, pattern_run: outcome.pattern_run }
 }

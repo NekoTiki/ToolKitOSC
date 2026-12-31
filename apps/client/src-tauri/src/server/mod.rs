@@ -178,8 +178,16 @@ pub fn url(app: &AppHandle) -> Option<String> {
 
 /// The webview's rules, for checking viewer commands.
 pub fn set_policy(app: &AppHandle, policy: policy::Policy) {
-    server(app).inner.lock().unwrap().policy = Some(policy);
+    let sharing = policy.toy_sharing.clone();
+    let before = server(app).inner.lock().unwrap().policy.replace(policy).map(|policy| policy.toy_sharing);
+    if !sharing.one_at_a_time && before.is_some_and(|before| before != sharing) {
+        crate::toys::holds::clear(app);
+    }
     same_instance::sync(app, false);
+}
+
+pub fn toy_sharing(app: &AppHandle) -> crate::toys::holds::Sharing {
+    server(app).inner.lock().unwrap().policy.as_ref().map(|policy| policy.toy_sharing.clone()).unwrap_or_default()
 }
 
 pub fn vrchat_id(app: &AppHandle) -> Option<String> {
@@ -216,7 +224,9 @@ fn online(app: &AppHandle) -> Vec<viewer::Online> {
 }
 
 fn emit_online(app: &AppHandle) {
-    let _ = app.emit("viewers-online", online(app));
+    let online = online(app);
+    crate::toys::holds::present(app, &online.iter().map(|viewer| viewer.key.clone()).collect());
+    let _ = app.emit("viewers-online", online);
 }
 
 /// The viewers on the share page now, each with the viewer groups they're in.

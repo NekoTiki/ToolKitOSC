@@ -153,6 +153,7 @@ pub fn report(app: &AppHandle, control_id: &str, value: &str) {
 
 fn emit_value(app: &AppHandle, control_id: &str, value: &str, info: Option<Info>) {
     patterns(app).values.lock().unwrap().insert(control_id.to_owned(), value.to_owned());
+    super::holds::changed(app);
     let _ = app.emit("pattern-value", PatternValue { control_id: control_id.to_owned(), value: value.to_owned(), info });
 }
 

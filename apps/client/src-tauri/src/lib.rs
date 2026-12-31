@@ -410,6 +410,7 @@ pub fn run() {
             instance::start(app.handle().clone());
             setup::stop::load(app.handle());
             tauri::async_runtime::spawn(toys::watch_levels(app.handle().clone()));
+            tauri::async_runtime::spawn(toys::holds::watch(app.handle().clone()));
             tauri::async_runtime::spawn(setup::viewers::watch_expiry(app.handle().clone()));
             // Tokens a launch with no password store had to put in a file go to the store first,
             // if there's one now, before anything reads them. Then the add-ons that are on start

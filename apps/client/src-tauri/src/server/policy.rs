@@ -17,7 +17,9 @@ pub struct Policy {
     #[serde(default)]
     pub remote_access: String,
     #[serde(default)]
-    pub same_instance: bool
+    pub same_instance: bool,
+    #[serde(default)]
+    pub toy_sharing: crate::toys::holds::Sharing
 }
 
 /// The widest limits any viewer gets on a control: the profile's, opened up by every group rule.

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import SameInstanceStatus from '@renderer/components/settings/SameInstanceStatus.vue'
 import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
+import ToySharingSettings from '@renderer/components/settings/ToySharingSettings.vue'
 import ChoiceCard from '@renderer/components/ui/ChoiceCard.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
+import { useAddons } from '@renderer/composables/useAddons'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useAuth } from '@renderer/composables/useAuth'
 import type { ClientType } from '@renderer/composables/useClientType'
@@ -18,6 +20,7 @@ import { ref, watch } from 'vue'
 const { loggedIn } = useAuth()
 const { clientType, setClient } = useClientType()
 const { showViewers, setShowViewers, showTopViewers, setShowTopViewers } = useShareSettings()
+const { isOn } = useAddons()
 const { sameInstance, setSameInstance } = useSameInstance()
 const toast = useToast()
 
@@ -220,6 +223,8 @@ const OPTIONS: { value: ClientType; label: string; description: string; icon: st
           :on="sameInstance"
         />
       </FormSection>
+
+      <ToySharingSettings v-if="isOn('intiface')" />
 
       <FormSection>
         <USwitch

@@ -1,6 +1,7 @@
 //! Everything that drives toys goes through here, so one place knows each actuator's level: the last
 //! writer wins, except that avatar touch comes first (see `arbiter`).
 mod arbiter;
+pub mod holds;
 pub mod patterns;
 pub mod saved;
 pub mod commands;

@@ -86,6 +86,7 @@ pub struct AppState {
     pub intiface: Intiface,
     /// What was last sent to each toy (see `toys`).
     pub toys: Toys,
+    pub toy_holds: crate::toys::holds::Holds,
     /// Patterns playing now (see `toys::patterns`).
     pub patterns: Patterns,
     /// The host's recorded patterns (see `toys::saved`).
@@ -133,6 +134,7 @@ impl Default for AppState {
             openshock: OpenShock::default(),
             intiface: Intiface::default(),
             toys: Toys::default(),
+            toy_holds: Default::default(),
             patterns: Patterns::default(),
             saved_patterns: Saved::default(),
             haptics: Haptics::default(),
