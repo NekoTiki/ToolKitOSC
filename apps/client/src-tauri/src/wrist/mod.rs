@@ -36,6 +36,7 @@ use ui::View;
 const SCALE: f32 = 2.0;
 const TICK: Duration = Duration::from_millis(11);
 const BATTERIES_EVERY: Duration = Duration::from_secs(10);
+const CHARGE_AGAIN_BELOW: u8 = 5;
 /// Redraws at most this often: about 60 a second while something moves. A frame takes 5 to 10 ms
 /// to draw on the CPU.
 const FRAME: Duration = Duration::from_millis(16);
@@ -294,6 +295,21 @@ impl HudLayout {
 enum Eyes {
     Unused,
     On(Option<Gaze>)
+}
+
+fn passed_charge(watch: &mut Option<(u8, bool)>, point: Option<u8>, level: Option<f64>) -> Option<u8> {
+    let Some(point) = point else {
+        *watch = None;
+        return None;
+    };
+    let level = level.map(|level| (level * 100.0).round() as u8).filter(|&level| level > 0)?;
+    let waiting = match *watch {
+        Some((known, waiting)) if known == point => waiting || level.saturating_add(CHARGE_AGAIN_BELOW) <= point,
+        _ => level < point
+    };
+    let passed = waiting && level >= point;
+    *watch = Some((point, waiting && !passed));
+    passed.then_some(level)
 }
 
 fn needs_you(state: &protocol::State, now: u64) -> Vec<Spot> {
@@ -583,6 +599,7 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
     let mut batteries = Vec::new();
     let mut batteries_shown = false;
     let mut batteries_read: Option<Instant> = None;
+    let mut charge_watch = None;
 
     loop {
         std::thread::sleep(TICK);
@@ -622,7 +639,13 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
         if batteries_shown != settings.vr_batteries || !batteries_read.is_some_and(|at| at.elapsed() < BATTERIES_EVERY) {
             batteries_shown = settings.vr_batteries;
             batteries_read = Some(Instant::now());
-            let now = if batteries_shown { vr.batteries() } else { Vec::new() };
+            let point = latest.notify.charge_point();
+            let read = if batteries_shown || point.is_some() { vr.batteries() } else { Vec::new() };
+            let headset = read.iter().find(|battery| battery.kind == protocol::BatteryKind::Headset).and_then(|battery| battery.level);
+            if let Some(level) = passed_charge(&mut charge_watch, point, headset) {
+                let _ = link.actions.send(protocol::ToApp::HeadsetCharged { level });
+            }
+            let now = if batteries_shown { read } else { Vec::new() };
             if now != batteries {
                 batteries.clone_from(&now);
                 let _ = to_render.send(ToRender::Batteries(now));
@@ -954,6 +977,22 @@ fn run(vr: &OpenVr, link: &link::Link, actions: &Actions, panel: &mut Pair, curs
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_charging_headset_says_so_once_per_charge() {
+        let mut watch = None;
+        let mut at = |point: u8, level: f64| passed_charge(&mut watch, Some(point), Some(level));
+        assert_eq!(at(80, 0.9), None, "already past it");
+        assert_eq!(at(80, 0.75), None);
+        assert_eq!(at(80, 0.0), None, "no reading yet");
+        assert_eq!(at(80, 0.81), Some(81));
+        assert_eq!([at(80, 0.79), at(80, 0.8)], [None, None], "wobbling around it");
+        assert_eq!([at(80, 0.75), at(80, 0.8)], [None, Some(80)], "the next charge");
+        assert_eq!([at(100, 0.8), at(70, 0.8)], [None, None], "moving the point");
+        assert_eq!([at(100, 0.99), at(100, 0.997)], [None, Some(100)]);
+        assert_eq!(passed_charge(&mut watch, None, Some(1.0)), None);
+        assert_eq!(watch, None);
+    }
 
     #[test]
     fn a_question_or_a_warning_stays_bright_where_its_card_is() {

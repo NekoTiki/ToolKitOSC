@@ -853,12 +853,12 @@ mod tests {
         let mut panel = on_page("Overlay");
         panel.state.hud.enabled = true;
         panel.state.panel.movable = true;
-        for (tab, last) in [("Wrist", "Reset on wrist"), ("HUD", "How fast it catches up"), ("Cards", "Voice commands"), ("Toasts", "Send a test toast")] {
+        for (tab, last) in [("Wrist", "Reset on wrist"), ("HUD", "How fast it catches up"), ("Cards", "Voice commands"), ("Toasts", "Headset charge")] {
             press(&ctx, &mut panel, tab);
             assert!(find(&ctx, &mut panel, last).bottom() <= PANE.y - MARGIN, "{tab} fits without scrolling");
         }
         assert_eq!(press(&ctx, &mut panel, "Off"), settings(&panel, |s| s.notify.to = crate::overlay::model::Target::Off));
-        assert_eq!(press(&ctx, &mut panel, "Send a test toast"), vec![ToApp::TestToast]);
+        assert_eq!(press(&ctx, &mut panel, "Test"), vec![ToApp::TestToast]);
     }
 
     #[test]
@@ -907,6 +907,23 @@ mod tests {
         let start = fader.left_center() + Vec2::new(2.0, 0.0);
         frame(&ctx, &mut panel, vec![egui::Event::PointerMoved(start)]);
         assert_eq!(frame(&ctx, &mut panel, vec![button(start, false)]), settings(&panel, |s| s.panel.opacity = 0.3));
+    }
+
+    #[test]
+    fn the_headset_charge_point_is_dragged_up_from_off() {
+        let ctx = context();
+        let mut panel = on_page("Overlay");
+        press(&ctx, &mut panel, "Toasts");
+        let fader = find(&ctx, &mut panel, "Headset charge");
+        let drag = |panel: &mut Panel, from: Pos2, to: Pos2| {
+            press_down(&ctx, panel, from);
+            frame(&ctx, panel, vec![egui::Event::PointerMoved(to)]);
+            frame(&ctx, panel, vec![button(to, false)])
+        };
+        let (off, full) = (fader.left_center() + Vec2::new(2.0, 0.0), fader.right_center() - Vec2::new(2.0, 0.0));
+        assert_eq!(drag(&mut panel, off, full), settings(&panel, |s| s.notify.headset_charge = Some(100)));
+        panel.state.notify.headset_charge = Some(100);
+        assert_eq!(drag(&mut panel, full, off), settings(&panel, |s| s.notify.headset_charge = None));
     }
 
     #[test]

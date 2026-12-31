@@ -15,7 +15,7 @@ pub enum Target {
 
 /// Which events send a toast.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct NotifySettings {
     pub to: Target,
     /// Shocks and OWO.
@@ -28,12 +28,19 @@ pub struct NotifySettings {
     /// Stop everything and resume.
     pub stop: bool,
     pub automations: bool,
-    pub requests: bool
+    pub requests: bool,
+    pub headset_charge: Option<u8>
+}
+
+impl NotifySettings {
+    pub fn charge_point(&self) -> Option<u8> {
+        self.headset_charge.filter(|_| self.to != Target::Off)
+    }
 }
 
 impl Default for NotifySettings {
     fn default() -> Self {
-        Self { to: Target::Auto, shocks: true, toys: false, controls: false, viewers: true, stop: true, automations: false, requests: true }
+        Self { to: Target::Auto, shocks: true, toys: false, controls: false, viewers: true, stop: true, automations: false, requests: true, headset_charge: None }
     }
 }
 

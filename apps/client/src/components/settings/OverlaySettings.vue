@@ -50,7 +50,7 @@ const FOLLOWS: { value: OverlayHud['follow']; label: string }[] = [
   { value: 'glued', label: 'Glued' }
 ]
 
-const EVENTS: { key: Exclude<keyof OverlayNotify, 'to'>; label: string; description: string }[] = [
+const EVENTS: { key: Exclude<keyof OverlayNotify, 'to' | 'headsetCharge'>; label: string; description: string }[] = [
   { key: 'shocks', label: 'Shocks and OWO', description: '"Sam fired Shocker · 40 % · 1s". Never merged with anything else.' },
   { key: 'toys', label: 'Toys', description: '"Sam set Lush to 80 %"' },
   { key: 'controls', label: 'Other controls', description: '"Alex turned on Ears"' },
@@ -514,6 +514,26 @@ const sendTest = (): void => {
             :description="event.description"
             @update:model-value="change((s) => (s.notify[event.key] = !!$event))"
           />
+          <USwitch
+            :model-value="settings.notify.headsetCharge !== null"
+            label="Headset charged"
+            description="&quot;Headset charged to 80 %&quot;, once each time it charges past the level you pick. Needs SteamVR and a headset that shares its battery."
+            @update:model-value="change((s) => (s.notify.headsetCharge = $event ? 80 : null))"
+          />
+          <UFormField
+            v-if="settings.notify.headsetCharge !== null"
+            :label="`Tell me at · ${settings.notify.headsetCharge} %`"
+          >
+            <USlider
+              :model-value="settings.notify.headsetCharge"
+              :min="70"
+              :max="100"
+              :step="5"
+              size="lg"
+              aria-label="Tell me at"
+              @update:model-value="change((s) => (s.notify.headsetCharge = slider($event, 80)))"
+            />
+          </UFormField>
         </FormSection>
       </template>
     </SettingsColumns>

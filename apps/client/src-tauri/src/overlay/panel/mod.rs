@@ -116,7 +116,7 @@ pub fn set_windows(app: &AppHandle, on: bool) -> Result<(), String> {
 pub fn supervise(app: &AppHandle, steamvr: bool) {
     let settings = store::get(app);
     let mut windows = in_windows(app);
-    let want = (steamvr || windows) && (settings.panel.enabled || settings.hud.enabled);
+    let want = (steamvr || windows) && (settings.panel.enabled || settings.hud.enabled || settings.notify.charge_point().is_some());
     let mut changed = false;
     {
         let mut panel = overlay(app).panel.lock().unwrap();

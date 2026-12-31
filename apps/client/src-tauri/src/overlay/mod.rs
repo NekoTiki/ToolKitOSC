@@ -183,6 +183,10 @@ pub fn paused(app: &AppHandle, paused: bool) {
     push(app, |n| n.stop, toast);
 }
 
+pub fn headset_charged(app: &AppHandle, level: u8) {
+    push(app, |n| n.headset_charge.is_some(), Toast { kind: Kind::Battery, who: None, what: format!("headset charged to {level} %"), detail: String::new() });
+}
+
 /// An automation ran.
 pub fn automation_ran(app: &AppHandle, name: &str) {
     push(app, |n| n.automations, Toast { kind: Kind::Automation, who: None, what: format!("automation {name} ran"), detail: String::new() });
