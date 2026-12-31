@@ -24,7 +24,7 @@ pub struct Playing {
 
 pub trait Live {
     fn value(&self, address: &str) -> Option<f64>;
-    fn toy(&self, id: &str) -> f64;
+    fn toy(&self, id: &str, control: &Value) -> f64;
     fn pattern(&self, id: &str) -> Playing;
     fn shape(&self, pattern: &str) -> Vec<u8>;
     fn longest_recording(&self, control: &Value) -> u64;
@@ -40,8 +40,8 @@ impl Live for Here<'_> {
         value(self.0, address)
     }
 
-    fn toy(&self, id: &str) -> f64 {
-        crate::controls::toy_level(id)
+    fn toy(&self, id: &str, control: &Value) -> f64 {
+        crate::toys::only_toy(self.0, &crate::controls::actuators(control)).unwrap_or_else(|| crate::controls::toy_level(id))
     }
 
     fn pattern(&self, id: &str) -> Playing {
@@ -290,7 +290,7 @@ pub fn kind(live: &dyn Live, control: &Value) -> Option<TileKind> {
             TileKind::Shock { mode: shock_mode(control), power: range("intensity"), time: range("duration"), wait: live.shock_wait(text(control, "id")?) }
         }
         "slider" => TileKind::Level { value: text(control, "inputAddress").and_then(|address| live.value(address)).unwrap_or(0.0) },
-        "intiface-toy" => TileKind::Level { value: live.toy(text(control, "id")?) },
+        "intiface-toy" => TileKind::Level { value: live.toy(text(control, "id")?, control) },
         "preset" | "button" => TileKind::Press,
         "open-shock-shocker" | "open-shock-fixed" => TileKind::Hold { mode: shock_mode(control), wait: live.shock_wait(text(control, "id")?) },
         "owo" => TileKind::Muscles {

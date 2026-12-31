@@ -44,6 +44,8 @@ export {
   NEUTRAL_COLOR_FAMILIES,
   SHADES
 } from './composables/useTheme'
+export type { ToyLevels } from './composables/useToyLevels'
+export { useToyLevels } from './composables/useToyLevels'
 export { useVoiceFxControl } from './composables/useVoiceFxControl'
 export * from './constants/controlIcons'
 export * from './types/controls'

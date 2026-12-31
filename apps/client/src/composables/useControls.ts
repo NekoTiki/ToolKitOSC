@@ -2,10 +2,12 @@
 import '@renderer/composables/useVoiceFx'
 
 import { useAddons } from '@renderer/composables/useAddons'
+import { motorLevels, onlineToys } from '@renderer/composables/useIntiface'
 import { setup } from '@renderer/composables/useSetup'
 import { api } from '@renderer/lib/tauri-bridge'
+import { controlToyLevels } from '@renderer/utils/toyLevels'
 import type { CommandWithoutIds, ControlGroup, ControlType, LastUser } from '@toolkitosc/shared-ui'
-import { useBhapticsControl, useIntifaceControl, useOpenShockControl, useOwoControl } from '@toolkitosc/shared-ui'
+import { useBhapticsControl, useIntifaceControl, useOpenShockControl, useOwoControl, useToyLevels } from '@toolkitosc/shared-ui'
 import type { ComputedRef } from 'vue'
 import { computed, ref, toRaw, watch } from 'vue'
 
@@ -22,6 +24,7 @@ api.onToyValue(({ controlId, value }) => useIntifaceControl().setValue(controlId
 api.onShockValue(({ controlId, value }) => useOpenShockControl().setValue(controlId, value))
 api.onBhapticsState(({ playing, touched }) => useBhapticsControl().setState({ playing, touched }))
 api.onOwoState(({ playing, touched }) => useOwoControl().setState({ playing, touched }))
+watch([controlsList, onlineToys, motorLevels], ([groups, online, motors]) => useToyLevels().setLevels(controlToyLevels(groups, online, motors)), { immediate: true, deep: true })
 const controlLastUser = ref<Map<string, Map<string, LastUser>>>(new Map())
 
 export function useControls(onControlsChange?: (controlGroups: ControlGroup[]) => void): {

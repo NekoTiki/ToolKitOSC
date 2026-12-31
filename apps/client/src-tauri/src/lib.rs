@@ -272,6 +272,7 @@ pub fn run() {
             haptics::commands::haptics_save,
             haptics::commands::haptics_state,
             haptics::commands::toys_touched,
+            toys::commands::toys_levels,
             // Avatar leash
             leash::commands::leash_settings,
             leash::commands::leash_save,
@@ -408,6 +409,7 @@ pub fn run() {
             automations::start(app.handle().clone());
             instance::start(app.handle().clone());
             setup::stop::load(app.handle());
+            tauri::async_runtime::spawn(toys::watch_levels(app.handle().clone()));
             tauri::async_runtime::spawn(setup::viewers::watch_expiry(app.handle().clone()));
             // Tokens a launch with no password store had to put in a file go to the store first,
             // if there's one now, before anything reads them. Then the add-ons that are on start

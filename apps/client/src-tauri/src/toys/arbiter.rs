@@ -10,7 +10,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::Notify;
 
 use crate::intiface::{self, protocol};
 use crate::state::AppState;
@@ -145,6 +146,10 @@ impl Arbiter {
         self.sent.clear();
     }
 
+    fn forget_gone(&mut self, online: impl Fn(&str, u32) -> bool) {
+        self.output.retain(|(server, device, _), _| online(server, *device));
+    }
+
     /// The actuators touch drives right now.
     pub(super) fn touched(&self) -> Vec<Key> {
         let mut keys: Vec<Key> = self.touch.iter().filter(|(_, slot)| slot.owns).map(|(key, _)| key.clone()).collect();
@@ -156,6 +161,26 @@ impl Arbiter {
         self.output.iter().filter(|((s, d, _), _)| s == server && *d == device).map(|(_, level)| *level).fold(0.0, f64::max)
     }
 
+    pub(super) fn levels(&self) -> Vec<Level> {
+        let mut levels: Vec<Level> = self
+            .output
+            .iter()
+            .filter(|(_, level)| **level > 0.0)
+            .map(|((server, device, actuator), level)| Level { server: server.clone(), device_index: *device, actuator_index: *actuator, level: (level * 100.0).round() / 100.0 })
+            .collect();
+        levels.sort_by(|a, b| (&a.server, a.device_index, a.actuator_index).cmp(&(&b.server, b.device_index, b.actuator_index)));
+        levels
+    }
+
+    pub(super) fn only_toy(&self, actuators: &[ActuatorRef], online: impl Fn(&str, u32) -> bool) -> Option<f64> {
+        let mut here = actuators.iter().filter(|actuator| online(&actuator.server, actuator.device_index)).peekable();
+        let first = *here.peek()?;
+        here.try_fold(0.0, |level: f64, actuator| {
+            let same = actuator.server == first.server && actuator.device_index == first.device_index;
+            same.then(|| level.max(self.output.get(&actuator.key()).copied().unwrap_or(0.0)))
+        })
+    }
+
     fn actuator_type(&self, key: &Key) -> String {
         self.types.get(key).cloned().unwrap_or_default()
     }
@@ -163,7 +188,8 @@ impl Arbiter {
 
 #[derive(Default)]
 pub struct Toys {
-    arbiter: Mutex<Arbiter>
+    arbiter: Mutex<Arbiter>,
+    changed: Notify
 }
 
 fn toys(app: &AppHandle) -> &Toys {
@@ -171,7 +197,42 @@ fn toys(app: &AppHandle) -> &Toys {
 }
 
 pub(super) fn forget_sent(app: &AppHandle) {
-    toys(app).arbiter.lock().unwrap().forget_sent();
+    let mut arbiter = toys(app).arbiter.lock().unwrap();
+    arbiter.forget_sent();
+    arbiter.forget_gone(|server, device| intiface::has_device(app, server, device));
+    toys(app).changed.notify_one();
+}
+
+const LEVELS_EVERY: Duration = Duration::from_millis(100);
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Level {
+    pub server: String,
+    pub device_index: u32,
+    pub actuator_index: u32,
+    pub level: f64
+}
+
+pub fn levels(app: &AppHandle) -> Vec<Level> {
+    toys(app).arbiter.lock().unwrap().levels()
+}
+
+pub fn only_toy(app: &AppHandle, actuators: &[ActuatorRef]) -> Option<f64> {
+    toys(app).arbiter.lock().unwrap().only_toy(actuators, |server, device| intiface::has_device(app, server, device))
+}
+
+pub async fn watch_levels(app: AppHandle) {
+    let mut sent = Vec::new();
+    loop {
+        toys(&app).changed.notified().await;
+        let now = levels(&app);
+        if now != sent {
+            let _ = app.emit("toy-levels", &now);
+            sent = now;
+        }
+        tokio::time::sleep(LEVELS_EVERY).await;
+    }
 }
 
 /// One toy's motors to set: motor, level, actuator type.
@@ -179,6 +240,9 @@ type Scalars = Vec<(u32, f64, String)>;
 
 /// Sends these levels: one batch per server, one ScalarCmd per toy.
 fn send(app: &AppHandle, arbiter: &Arbiter, sends: Vec<Send>) {
+    if !sends.is_empty() {
+        toys(app).changed.notify_one();
+    }
     let mut by_device: BTreeMap<(String, u32), Scalars> = BTreeMap::new();
     for (key, level) in sends {
         let actuator_type = arbiter.actuator_type(&key);
@@ -248,6 +312,7 @@ pub fn power(app: &AppHandle, server: &str, device: u32) -> f64 {
 /// Stops every connected toy, not only the ones a control drives.
 pub fn stop_all(app: &AppHandle) {
     toys(app).arbiter.lock().unwrap().stop_all();
+    toys(app).changed.notify_one();
     intiface::send_all(app, vec![protocol::message("StopAllDevices", serde_json::json!({}))]);
 }
 
@@ -358,6 +423,37 @@ mod tests {
         assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.9);
         arbiter.stop_all();
         assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.0);
+    }
+
+    #[test]
+    fn levels_follow_what_is_sent_until_the_toy_is_gone() {
+        let mut arbiter = Arbiter::default();
+        arbiter.request(&edge(), 0.0);
+        arbiter.request(&lush(), 0.333);
+        let lush_at = |level| vec![Level { server: intiface::THIS_PC.into(), device_index: 0, actuator_index: 0, level }];
+        assert_eq!(arbiter.levels(), lush_at(0.33), "whole percents, idle motors left out");
+        arbiter.touch(&touch(0.8), PRIORITY, Instant::now());
+        arbiter.request(&lush(), 0.1);
+        assert_eq!(arbiter.levels(), lush_at(0.8));
+        arbiter.forget_sent();
+        arbiter.forget_gone(|_, device| device == 0);
+        assert_eq!(arbiter.levels(), lush_at(0.8), "still here");
+        arbiter.forget_gone(|_, device| device == 1);
+        assert!(arbiter.levels().is_empty());
+    }
+
+    #[test]
+    fn only_toy_needs_exactly_one_online() {
+        let mut arbiter = Arbiter::default();
+        let second = ActuatorRef { actuator_index: 1, ..lush() };
+        let control = [lush(), second.clone(), edge()];
+        assert_eq!(arbiter.only_toy(&control, |_, device| device == 0), Some(0.0));
+        arbiter.request(&lush(), 0.3);
+        arbiter.request(&second, 0.5);
+        arbiter.request(&edge(), 0.9);
+        assert_eq!(arbiter.only_toy(&control, |_, device| device == 0), Some(0.5));
+        assert_eq!(arbiter.only_toy(&control, |_, _| true), None);
+        assert_eq!(arbiter.only_toy(&control, |_, _| false), None);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import type { IntifaceDevice, IntifaceFound, IntifaceNetworkDevice, IntifaceServer, IntifaceState, ToyActuatorRef, ToyTouched } from '@renderer/lib/tauri-bridge'
+import type { IntifaceDevice, IntifaceFound, IntifaceNetworkDevice, IntifaceServer, IntifaceState, ToyActuatorRef, ToyLevel, ToyTouched } from '@renderer/lib/tauri-bridge'
 import { api, THIS_PC } from '@renderer/lib/tauri-bridge'
 import { intifaceLaunch } from '@renderer/utils/intifaceLaunch'
 import { useLocalStorage } from '@vueuse/core'
@@ -51,6 +51,18 @@ void api.toysTouched().then(setTouched)
 export const isTouched = (actuators: ToyActuatorRef[]): boolean =>
   actuators.some((actuator) => touched.value.has(touchKey(actuator.server, actuator.deviceIndex, actuator.actuatorIndex)))
 
+export const motorLevels = ref<ToyLevel[]>([])
+
+let levelsHeard = false
+
+api.onToyLevels((levels) => {
+  levelsHeard = true
+  motorLevels.value = levels
+})
+void api.toysLevels().then((levels) => {
+  if (!levelsHeard) motorLevels.value = levels
+})
+
 const legacyUrl = localStorage.getItem(LEGACY_URL_KEY)
 const legacyEnabled = localStorage.getItem(LEGACY_ENABLED_KEY)
 const legacyAutoLaunch = localStorage.getItem(LEGACY_AUTO_LAUNCH_KEY)
@@ -86,6 +98,7 @@ const devices = computed(
   () =>
     new Map(connections.value.flatMap((server) => (server.status === 'connected' ? server.devices : [])).map((device) => [toyKey(device.server, device.index), device] as const))
 )
+export const onlineToys = computed(() => new Set(devices.value.keys()))
 const knownDevices = computed(() => state.value?.knownDevices ?? [])
 const installed = computed(() => state.value?.installed ?? false)
 const autoLaunch = computed(() => state.value?.autoLaunch ?? false)

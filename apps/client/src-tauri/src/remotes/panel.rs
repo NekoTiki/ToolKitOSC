@@ -73,7 +73,7 @@ impl Live for Room<'_> {
         value.as_f64().or_else(|| value.as_bool().map(|on| if on { 1.0 } else { 0.0 }))
     }
 
-    fn toy(&self, id: &str) -> f64 {
+    fn toy(&self, id: &str, _control: &Value) -> f64 {
         self.devices.toys.get(id).copied().unwrap_or(0.0)
     }
 

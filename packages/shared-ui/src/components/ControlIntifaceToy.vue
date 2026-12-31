@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import { useIntifaceControl } from '../composables/useIntifaceControl'
+import { useToyLevels } from '../composables/useToyLevels'
 import type { ControlLimits } from '../types/controls'
 import { limitRange } from '../utils/controlLimits'
 import ControlSliderBase from './ControlSliderBase.vue'
@@ -21,6 +22,13 @@ const props = defineProps<{
 const emit = defineEmits<{ (e: 'update:value', value: number): void }>()
 
 const { controlValue } = useIntifaceControl()
+const { levels } = useToyLevels()
+
+const value = computed(() => {
+  const online = levels.value[props.controlId]
+
+  return (online?.length === 1 ? online[0]! : (controlValue.value.get(props.controlId) ?? 0)) * 100
+})
 
 const range = computed(() => {
   const { min, max } = limitRange(props.limits)
@@ -34,7 +42,7 @@ const range = computed(() => {
   <ControlSliderBase
     :title="title"
     :icon="icon"
-    :model-value="(controlValue.get(controlId) ?? 0) * 100"
+    :model-value="value"
     :debounce-ms="debounceMs"
     :min="range.min"
     :max="range.max"

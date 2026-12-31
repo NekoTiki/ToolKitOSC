@@ -10,6 +10,11 @@ pub fn toys_set(app: AppHandle, actuators: Vec<super::ActuatorRef>, level: f64) 
     Ok(())
 }
 
+#[tauri::command]
+pub fn toys_levels(app: AppHandle) -> Vec<super::Level> {
+    super::levels(&app)
+}
+
 /// Stops every connected toy.
 #[tauri::command]
 pub fn toys_stop_all(app: AppHandle) {
