@@ -141,6 +141,13 @@
       "when": 1798304369264,
       "tag": "0019_last_seen_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798650773402,
+      "tag": "0020_vrchat_accounts",
+      "breakpoints": true
     }
   ]
 }

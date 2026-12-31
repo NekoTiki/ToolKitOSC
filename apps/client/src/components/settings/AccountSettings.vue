@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
+import VrchatAccountSettings from '@renderer/components/settings/VrchatAccountSettings.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import { useAuth } from '@renderer/composables/useAuth'
@@ -34,7 +35,7 @@ const toast = useToast()
 const deleteData = async (): Promise<void> => {
   const ok = await confirm({
     title: 'Delete your data on this server?',
-    message: 'The server forgets your account: your share link and custom name **stop working**, and your AI access, credits and stats are deleted. Your controls and viewers in this app stay. You can sign in again later as a new account.',
+    message: 'The server forgets your account: your share link and custom name **stop working**, and your linked VRChat account, AI access, credits and stats are deleted. Your controls and viewers in this app stay. You can sign in again later as a new account.',
     confirmText: 'Delete my data'
   })
 
@@ -203,6 +204,11 @@ const status = computed<StatusInfo>(() => {
       </UButton>
     </div>
   </FormSection>
+
+  <VrchatAccountSettings
+    v-if="loggedIn && user"
+    :key="`${serverWsUrl} ${user.discord.id}`"
+  />
 
   <FormSection title="Server">
     <UFormField

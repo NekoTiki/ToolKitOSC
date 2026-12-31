@@ -152,6 +152,7 @@ pub fn run() {
             steamvr::commands::steamvr_available,
             steamvr::commands::steamvr_set_auto_launch,
             steamvr::commands::steamvr_get_auto_launch,
+            instance::commands::vrchat_identity,
             vrcx::commands::vrcx_available,
             vrcx::commands::vrcx_set_auto_launch,
             vrcx::commands::vrcx_get_auto_launch,

@@ -76,7 +76,11 @@ export default defineNuxtConfig({
     // mounts a host volume at this same path so it survives image rebuilds).
     sqlitePath: './data/app.db',
     // Optional Discord webhook for admin alerts (see server/utils/alerts.ts).
-    alertDiscordWebhook: ''
+    alertDiscordWebhook: '',
+    vrchatUsername: '',
+    vrchatPassword: '',
+    vrchatTotpSecret: '',
+    vrchatContact: ''
   },
   devServer: {
     port: 3000,

@@ -1,7 +1,9 @@
 // The app itself: opening links, the tray, and the SteamVR and VRCX auto-launch integrations -
 // src-tauri/src/app.rs, steamvr/ and vrcx/.
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import type { Update } from '@tauri-apps/plugin-updater'
+import type { VrchatIdentity } from '@toolkitosc/shared-ui'
 
 // Whether an optional integration (SteamVR, VRCX) can be offered here - mirrors `Availability` in
 // src-tauri/src/app.rs. 'unsupported' means it can't work on this OS at all, 'not-installed'
@@ -21,6 +23,10 @@ export const appApi = {
   vrcxGetAutoLaunch: (): Promise<boolean> => invoke('vrcx_get_auto_launch'),
   vrcxGetReadData: (): Promise<boolean | null> => invoke('vrcx_get_read_data'),
   vrcxSetReadData: (allow: boolean): Promise<void> => invoke('vrcx_set_read_data', { allow }),
+  vrchatIdentity: (): Promise<VrchatIdentity | null> => invoke('vrchat_identity'),
+  onVrchatIdentity: (callback: (identity: VrchatIdentity) => void): void => {
+    void listen<VrchatIdentity>('vrchat-identity', (event) => callback(event.payload))
+  },
   setMinimizeToTray: (enabled: boolean): void => {
     void invoke('set_minimize_to_tray', { enabled })
   },

@@ -11,7 +11,8 @@ import {
   controlActivationDaily,
   controlInventory,
   shareLinks,
-  users
+  users,
+  vrchatAccounts
 } from './schema'
 
 // Suspensions and "sign out everywhere", checked wherever a Discord account signs in: the desktop
@@ -83,6 +84,7 @@ export async function deleteAccountData(discordId: string): Promise<void> {
     db.delete(aiGenerationLog).where(eq(aiGenerationLog.discordId, discordId)),
     db.delete(controlInventory).where(eq(controlInventory.discordId, discordId)),
     db.delete(controlActivationDaily).where(eq(controlActivationDaily.discordId, discordId)),
+    db.delete(vrchatAccounts).where(eq(vrchatAccounts.discordId, discordId)),
     db.delete(addonUsage).where(eq(addonUsage.discordId, discordId)),
     // Last: the rows above point at it.
     db.delete(users).where(eq(users.discordId, discordId))
