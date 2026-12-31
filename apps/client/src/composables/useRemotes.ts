@@ -35,7 +35,7 @@ const upsert = (remote: Remote): void => {
   if (!remote.hostOnline) {
     withControlScope(scopeOf(remote.id), () => {
       useToyLevels().setLevels({})
-      useToyHolds().setHolds({})
+      useToyHolds().setMessage({ controls: {} })
     })
   }
   const index = remotes.value.findIndex((r) => r.id === remote.id)
@@ -50,7 +50,7 @@ const applyMessage = (id: string, data: ServerToViewerMessage): void =>
     if (data.type === 'open-shock-value-update') useOpenShockControl().setValue(data.message.controlId, data.message.value)
     else if (data.type === 'intiface-value-update') useIntifaceControl().setValue(data.message.controlId, data.message.value)
     else if (data.type === 'toy-levels-update') useToyLevels().setLevels(data.message.controls ?? {})
-    else if (data.type === 'toy-holds') useToyHolds().setHolds(data.message.controls ?? {})
+    else if (data.type === 'toy-holds') useToyHolds().setMessage(data.message)
     else if (data.type === 'intiface-pattern-value-update') {
       const { controlId, value, by, endsAt } = data.message
 

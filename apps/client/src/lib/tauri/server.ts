@@ -47,6 +47,7 @@ export interface ToySharing {
   oneAtATime: boolean
   idleSecs: number
   patternSecs: number | null
+  asks: boolean
 }
 
 export interface CommandExecuted {

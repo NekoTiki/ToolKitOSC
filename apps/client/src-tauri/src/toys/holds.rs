@@ -9,11 +9,17 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use crate::server::limits::{HOST_PATTERN_ID, OFF_ID, VIEWER_LIVE_ID, VIEWER_PATTERN_ID};
+use crate::server::viewer::Viewer;
 use crate::state::AppState;
+use crate::wrist::protocol::ToyAsk;
 
 const LEFT: Duration = Duration::from_secs(10);
 const BARRED: Duration = Duration::from_secs(15);
 const STARTING: Duration = Duration::from_secs(1);
+const TURN: Duration = Duration::from_secs(15);
+const ASKING: Duration = Duration::from_secs(60);
+const REFUSED: Duration = Duration::from_secs(60);
+const MAX_ASKS: usize = 10;
 const PAUSE: Duration = Duration::from_millis(50);
 
 type Toy = (String, u32);
@@ -23,12 +29,13 @@ type Toy = (String, u32);
 pub struct Sharing {
     pub one_at_a_time: bool,
     pub idle_secs: u64,
-    pub pattern_secs: Option<u64>
+    pub pattern_secs: Option<u64>,
+    pub asks: bool
 }
 
 impl Default for Sharing {
     fn default() -> Self {
-        Self { one_at_a_time: true, idle_secs: 30, pattern_secs: Some(120) }
+        Self { one_at_a_time: true, idle_secs: 30, pattern_secs: Some(120), asks: true }
     }
 }
 
@@ -63,10 +70,22 @@ impl Hold {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct Asking {
+    ask: ToyAsk,
+    key: String,
+    control_id: String,
+    toys: Vec<Toy>,
+    until: Instant
+}
+
 #[derive(Debug, Clone, Default)]
 struct Table {
     held: HashMap<Toy, Hold>,
-    barred: HashMap<(Toy, Who), Instant>
+    barred: HashMap<(Toy, Who), Instant>,
+    asks: Vec<Asking>,
+    refused: HashMap<String, Instant>,
+    last_ask: u64
 }
 
 impl Table {
@@ -76,11 +95,45 @@ impl Table {
             !stopped && hold.ends().is_none_or(|at| at > now)
         });
         self.barred.retain(|_, until| *until > now);
+        self.refused.retain(|_, until| *until > now);
+        let held = &self.held;
+        self.asks.retain(|asking| asking.until > now && in_the_way(held, &asking.key, &asking.toys));
+    }
+
+    fn ask(&mut self, viewer: &Viewer, control_id: &str, control: &str, toys: Vec<Toy>, now: Instant) -> bool {
+        let busy = self.asks.len() >= MAX_ASKS || self.refused.contains_key(&viewer.key) || self.asks.iter().any(|asking| asking.key == viewer.key);
+        if busy || !in_the_way(&self.held, &viewer.key, &toys) {
+            return false;
+        }
+        self.last_ask += 1;
+        let ask = ToyAsk { id: self.last_ask, name: viewer.display_name.clone(), avatar: viewer.avatar.clone(), control: control.to_owned() };
+        self.asks.push(Asking { ask, key: viewer.key.clone(), control_id: control_id.to_owned(), toys, until: now + ASKING });
+        true
+    }
+
+    fn answer(&mut self, id: u64, yes: bool, now: Instant) -> bool {
+        let Some(at) = self.asks.iter().position(|asking| asking.ask.id == id) else {
+            return false;
+        };
+        let Asking { ask, key, toys, .. } = self.asks.remove(at);
+        if !yes {
+            self.refused.insert(key, now + REFUSED);
+            return true;
+        }
+        let who = Who::Viewer(key);
+        for toy in toys {
+            if self.held.get(&toy).is_some_and(|hold| hold.who != who) {
+                self.free(&toy, now);
+            }
+            self.barred.remove(&(toy.clone(), who.clone()));
+            self.held.insert(toy, Hold { who: who.clone(), name: ask.name.clone(), since: now, until: Some(now + TURN), pattern: None, gone: None });
+        }
+        true
     }
 
     fn next(&self, now: Instant) -> Option<Instant> {
         let started = |hold: &Hold| hold.pattern.as_ref().map(|_| hold.since + STARTING).filter(|at| *at > now);
-        self.held.values().flat_map(|hold| hold.ends().into_iter().chain(started(hold))).chain(self.barred.values().copied()).min()
+        self.held.values().flat_map(|hold| hold.ends().into_iter().chain(started(hold))).chain(self.barred.values().copied()).chain(self.asks.iter().map(|asking| asking.until)).chain(self.refused.values().copied()).min()
     }
 
     fn take(&mut self, who: &Who, name: &str, control_id: &str, toys: &[Toy], used: Use, now: Instant) -> bool {
@@ -117,12 +170,17 @@ impl Table {
     }
 
     fn present(&mut self, online: &HashSet<String>, now: Instant) {
+        self.asks.retain(|asking| online.contains(&asking.key));
         for hold in self.held.values_mut() {
             if let Who::Viewer(key) = &hold.who {
                 hold.gone = if online.contains(key) { None } else { hold.gone.or(Some(now + LEFT)) };
             }
         }
     }
+}
+
+fn in_the_way(held: &HashMap<Toy, Hold>, key: &str, toys: &[Toy]) -> bool {
+    toys.iter().any(|toy| held.get(toy).is_some_and(|hold| !matches!(&hold.who, Who::Viewer(holder) if holder == key)))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -136,10 +194,18 @@ struct Entry {
     barred: bool
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Asks {
+    allowed: bool,
+    open: Vec<(String, Vec<String>)>,
+    refused: Vec<(Vec<String>, Instant)>
+}
+
 #[derive(Debug, Default, PartialEq)]
 struct Told {
-    server: Option<(Vec<Entry>, bool)>,
-    host: Value
+    server: Option<(Vec<Entry>, bool, Asks)>,
+    host: Value,
+    asks: Vec<ToyAsk>
 }
 
 #[derive(Default)]
@@ -247,6 +313,37 @@ pub fn told_host(app: &AppHandle) -> Value {
     holds(app).told.lock().unwrap().host.clone()
 }
 
+pub fn ask(app: &AppHandle, viewer: &Viewer, control: &Value) {
+    let sharing = crate::server::toy_sharing(app);
+    let (Some(control_id), true) = (control.get("id").and_then(Value::as_str), sharing.one_at_a_time && sharing.asks) else {
+        return;
+    };
+    let toys = toys_of(app, control);
+    let name = control.get("name").and_then(Value::as_str).unwrap_or_default();
+    let now = Instant::now();
+    {
+        let mut table = holds(app).table.lock().unwrap();
+        table.prune(now, |control| playing(app, control));
+        table.ask(viewer, control_id, name, toys, now);
+    }
+    changed(app);
+}
+
+pub fn answer(app: &AppHandle, id: u64, yes: bool) -> Result<(), String> {
+    let now = Instant::now();
+    let answered = {
+        let mut table = holds(app).table.lock().unwrap();
+        table.prune(now, |control| playing(app, control));
+        table.answer(id, yes, now)
+    };
+    changed(app);
+    if answered { Ok(()) } else { Err("They're not asking any more".to_owned()) }
+}
+
+pub fn asks(app: &AppHandle) -> Vec<ToyAsk> {
+    holds(app).told.lock().unwrap().asks.clone()
+}
+
 fn controls(groups: &[Value]) -> impl Iterator<Item = (bool, &str, &Value)> {
     groups.iter().flat_map(|group| {
         let hidden = group.get("hidden").and_then(Value::as_bool).unwrap_or(false);
@@ -277,7 +374,8 @@ fn entries(table: &Table, controls: &[(bool, &str, Vec<Toy>)], peers: &HashMap<S
     entries
 }
 
-fn for_server(entries: &[Entry], show_names: bool, now: Instant) -> Value {
+fn for_server(entries: &[Entry], show_names: bool, asks: &Asks, now: Instant) -> Value {
+    let left = |until: Instant| until.saturating_duration_since(now).as_millis() as u64;
     let mut controls: Map<String, Value> = Map::new();
     for entry in entries.iter().filter(|entry| !entry.hidden) {
         let by = match &entry.who {
@@ -286,7 +384,7 @@ fn for_server(entries: &[Entry], show_names: bool, now: Instant) -> Value {
         };
         let mut hold = json!({ "by": by, "peerIds": entry.peer_ids });
         if let Some(until) = entry.until {
-            hold["leftMs"] = json!(until.saturating_duration_since(now).as_millis() as u64);
+            hold["leftMs"] = json!(left(until));
         }
         if entry.barred {
             hold["barred"] = json!(true);
@@ -295,7 +393,12 @@ fn for_server(entries: &[Entry], show_names: bool, now: Instant) -> Value {
             list.push(hold);
         }
     }
-    json!({ "controls": controls })
+    json!({
+        "controls": controls,
+        "canAsk": asks.allowed,
+        "asking": asks.open.iter().map(|(control_id, peer_ids)| json!({ "controlId": control_id, "peerIds": peer_ids })).collect::<Vec<_>>(),
+        "refused": asks.refused.iter().map(|(peer_ids, until)| json!({ "peerIds": peer_ids, "leftMs": left(*until) })).collect::<Vec<_>>()
+    })
 }
 
 fn for_host(entries: &[Entry]) -> Value {
@@ -309,24 +412,32 @@ fn for_host(entries: &[Entry]) -> Value {
 fn tell(app: &AppHandle, table: &Table) {
     let groups = if table.held.is_empty() && table.barred.is_empty() { Vec::new() } else { crate::setup::snapshot(app).groups };
     let on_toys: Vec<_> = controls(&groups).map(|(hidden, id, control)| (hidden, id, toys_of(app, control))).filter(|(_, _, toys)| !toys.is_empty()).collect();
-    let peers = crate::server::online(app).into_iter().map(|viewer| (viewer.key, viewer.peer_ids)).collect();
+    let peers: HashMap<_, _> = crate::server::online(app).into_iter().map(|viewer| (viewer.key, viewer.peer_ids)).collect();
+    let peers_of = |key: &String| peers.get(key).cloned().unwrap_or_default();
+    let mut refused: Vec<_> = table.refused.iter().map(|(key, until)| (peers_of(key), *until)).collect();
+    refused.sort();
+    let asks = Asks { allowed: crate::server::toy_sharing(app).asks, open: table.asks.iter().map(|asking| (asking.control_id.clone(), peers_of(&asking.key))).collect(), refused };
+    let asking: Vec<ToyAsk> = table.asks.iter().map(|asking| asking.ask.clone()).collect();
     let entries = entries(table, &on_toys, &peers);
     let show_names = crate::server::show_viewers(app);
     let host = for_host(&entries);
     let online = crate::server::authed(app);
 
-    let (tell_server, tell_host) = {
+    let (tell_server, tell_host, tell_asks) = {
         let mut told = holds(app).told.lock().unwrap();
-        let server = online.then(|| (entries.clone(), show_names));
-        let tell = (server.is_some() && told.server != server, told.host != host);
-        *told = Told { server, host: host.clone() };
+        let server = online.then(|| (entries.clone(), show_names, asks.clone()));
+        let tell = (server.is_some() && told.server != server, told.host != host, told.asks != asking);
+        *told = Told { server, host: host.clone(), asks: asking.clone() };
         tell
     };
     if tell_server {
-        crate::server::send_message(app, "toy-holds", for_server(&entries, show_names, Instant::now()));
+        crate::server::send_message(app, "toy-holds", for_server(&entries, show_names, &asks, Instant::now()));
     }
     if tell_host {
         let _ = app.emit("toy-holds", host);
+    }
+    if tell_asks {
+        let _ = app.emit("toy-asks", asking);
     }
 }
 
@@ -464,6 +575,63 @@ mod tests {
         assert!(!take(&mut table, &viewer("kim"), &lush(), resting, clock.at(4)), "it's Alex's now");
     }
 
+    fn someone(id: &str) -> Viewer {
+        crate::server::viewer::describe(&json!({ "peerId": id, "ip": "10.0.0.1", "user": { "userDefinedDisplayName": id } })).unwrap()
+    }
+
+    #[test]
+    fn a_yes_hands_it_over_and_a_no_means_wait() {
+        let (mut table, clock) = start();
+        let (kim, alex) = (someone("kim"), someone("alex"));
+        let who = |viewer: &Viewer| Who::Viewer(viewer.key.clone());
+        assert!(!table.ask(&alex, "c", "Lush", lush(), clock.at(0)), "nobody has it");
+        assert!(take(&mut table, &who(&kim), &lush(), Use::Pattern(None), clock.at(0)));
+        assert!(!table.ask(&kim, "c", "Lush", lush(), clock.at(0)), "it's theirs already");
+        assert!(table.ask(&alex, "c", "Lush", lush(), clock.at(1)));
+        assert!(!table.ask(&alex, "d", "Both", both(), clock.at(1)), "one at a time");
+        let id = table.asks[0].ask.id;
+        assert!(table.answer(id, false, clock.at(2)));
+        table.prune(clock.at(61), |_| true);
+        assert!(!table.ask(&alex, "c", "Lush", lush(), clock.at(61)));
+        table.prune(clock.at(62), |_| true);
+        assert!(table.ask(&alex, "c", "Lush", lush(), clock.at(62)));
+        assert!(!table.answer(id, true, clock.at(63)), "that one was answered");
+        assert!(table.answer(id + 1, true, clock.at(63)));
+        assert!(!take(&mut table, &who(&kim), &lush(), IDLE, clock.at(64)));
+        assert!(take(&mut table, &who(&alex), &lush(), IDLE, clock.at(77)));
+        assert!(!take(&mut table, &who(&kim), &lush(), IDLE, clock.at(106)));
+    }
+
+    #[test]
+    fn an_accepted_turn_nobody_starts_is_free_again() {
+        let (mut table, clock) = start();
+        let alex = someone("alex");
+        assert!(take(&mut table, &viewer("kim"), &lush(), Use::Pattern(None), clock.at(0)));
+        assert!(table.ask(&alex, "c", "Lush", lush(), clock.at(1)));
+        assert!(table.answer(1, true, clock.at(1)));
+        assert!(!take(&mut table, &viewer("sam"), &lush(), IDLE, clock.at(15)));
+        assert!(take(&mut table, &viewer("sam"), &lush(), IDLE, clock.at(16)));
+    }
+
+    #[test]
+    fn a_request_goes_away_by_itself() {
+        let (mut table, clock) = start();
+        let alex = someone("alex");
+        let ask = |table: &mut Table, at| {
+            assert!(take(table, &viewer("kim"), &lush(), Use::Pattern(None), clock.at(at)));
+            assert!(table.ask(&alex, "c", "Lush", lush(), clock.at(at)));
+        };
+        ask(&mut table, 0);
+        table.prune(clock.at(60), |_| true);
+        assert!(table.asks.is_empty(), "no answer");
+        ask(&mut table, 100);
+        table.prune(clock.at(105), |_| false);
+        assert!(table.asks.is_empty(), "it's free");
+        ask(&mut table, 200);
+        table.present(&HashSet::from(["kim".to_owned()]), clock.at(201));
+        assert!(table.asks.is_empty(), "they left");
+    }
+
     #[test]
     fn leaving_frees_it_after_a_moment_and_a_reload_keeps_it() {
         let (mut table, clock) = start();
@@ -486,8 +654,12 @@ mod tests {
         let peers = HashMap::from([("kim".to_owned(), vec!["k1".to_owned(), "k2".to_owned()]), ("alex".to_owned(), vec!["a".to_owned()])]);
         let entries = entries(&table, &controls, &peers);
         let held = |by: Value| json!([{ "by": by, "peerIds": ["k1", "k2"], "leftMs": 120_000 }, { "by": null, "peerIds": ["a"], "leftMs": 15_000, "barred": true }]);
-        assert_eq!(for_server(&entries, true, clock.at(0)), json!({ "controls": { "slider": held(json!("Kim")), "both": held(json!("Kim")) } }));
-        assert_eq!(for_server(&entries, false, clock.at(0)), json!({ "controls": { "slider": held(Value::Null), "both": held(Value::Null) } }));
+        let asks = Asks { allowed: true, open: vec![("both".to_owned(), vec!["b".to_owned()])], refused: vec![(vec!["a".to_owned()], clock.at(60))] };
+        let told = for_server(&entries, true, &asks, clock.at(0));
+        assert_eq!(told["controls"], json!({ "slider": held(json!("Kim")), "both": held(json!("Kim")) }));
+        assert_eq!(told["asking"], json!([{ "controlId": "both", "peerIds": ["b"] }]));
+        assert_eq!(told["refused"], json!([{ "peerIds": ["a"], "leftMs": 60_000 }]));
+        assert_eq!(for_server(&entries, false, &asks, clock.at(0))["controls"], json!({ "slider": held(Value::Null), "both": held(Value::Null) }));
         assert_eq!(for_host(&entries)["secret"], json!({ "by": "Kim", "canFree": true }));
     }
 

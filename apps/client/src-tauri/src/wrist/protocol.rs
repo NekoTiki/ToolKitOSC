@@ -345,6 +345,16 @@ pub struct Ask {
     pub app: bool
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToyAsk {
+    pub id: u64,
+    pub name: String,
+    #[serde(default)]
+    pub avatar: String,
+    pub control: String
+}
+
 impl Ask {
     pub fn wants(&self) -> &'static str {
         if self.app { "wants to control you" } else { "wants to join" }

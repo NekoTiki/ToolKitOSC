@@ -102,6 +102,13 @@ export interface ToyTouched {
   actuatorIndex: number
 }
 
+export interface ToyAsk {
+  id: number
+  name: string
+  avatar: string
+  control: string
+}
+
 export interface HostHold {
   by: string
   canFree: true
@@ -189,6 +196,11 @@ export const toysApi = {
   toyHoldFree: (controlId: string): Promise<void> => invoke('toy_hold_free', { controlId }),
   onToyHolds: (callback: (holds: Record<string, HostHold>) => void): void => {
     void listen<Record<string, HostHold>>('toy-holds', (event) => callback(event.payload))
+  },
+  toyAsks: (): Promise<ToyAsk[]> => invoke('toy_asks'),
+  toyAskAnswer: (id: number, yes: boolean): Promise<void> => invoke('toy_ask_answer', { id, yes }),
+  onToyAsks: (callback: (asks: ToyAsk[]) => void): void => {
+    void listen<ToyAsk[]>('toy-asks', (event) => callback(event.payload))
   },
   onToysState: (callback: (state: { touched: ToyTouched[] }) => void): void => {
     void listen<{ touched: ToyTouched[] }>('toys-state', (event) => callback(event.payload))

@@ -26,7 +26,7 @@ export function useWebsocketClient(roomId: string) {
   const { setValue } = useOpenShockControl()
   const { setValue: setIntifaceValue } = useIntifaceControl()
   const { setLevels: setToyLevels } = useToyLevels()
-  const { setHolds: setToyHolds } = useToyHolds()
+  const { asking, setMessage: setToyHolds } = useToyHolds()
   const { setState: setBhapticsState } = useBhapticsControl()
   const { setState: setOwoState } = useOwoControl()
   const { setControls: setVoiceFxControls } = useVoiceFxControl()
@@ -86,7 +86,7 @@ export function useWebsocketClient(roomId: string) {
         hostStatus.value = data.message
         if (data.message === 'offline') {
           setToyLevels({})
-          setToyHolds({})
+          setToyHolds({ controls: {} })
         }
       } else if (data.type === 'open-shock-value-update') {
         setValue(data.message.controlId, data.message.value)
@@ -95,7 +95,15 @@ export function useWebsocketClient(roomId: string) {
       } else if (data.type === 'toy-levels-update') {
         setToyLevels(data.message.controls ?? {})
       } else if (data.type === 'toy-holds') {
-        setToyHolds(data.message.controls ?? {})
+        const { asked, refused } = asking.value
+
+        setToyHolds(data.message)
+        if (asking.value.refused && !refused) useToast().add({ title: 'Not this time', description: 'You can ask again in a minute.', icon: 'i-lucide-hand', color: 'warning' })
+        else if (asked && !data.message.asked && !data.message.controls[asked]) {
+          const name = controlGroups.value.flatMap((group) => group.controls).find((control) => control.id === asked)?.name
+
+          useToast().add({ title: `You can use ${name ?? 'it'} now`, description: 'Go ahead before someone else does.', icon: 'i-lucide-check', color: 'success' })
+        }
       } else if (data.type === 'intiface-pattern-value-update') {
         const { controlId, value, by, endsAt } = data.message
 

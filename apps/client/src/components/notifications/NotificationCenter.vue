@@ -2,8 +2,10 @@
 import AssistantRequest from '@renderer/components/notifications/AssistantRequest.vue'
 import JoinRequest from '@renderer/components/notifications/JoinRequest.vue'
 import NoticeRow from '@renderer/components/notifications/NoticeRow.vue'
+import ToyRequest from '@renderer/components/notifications/ToyRequest.vue'
 import { useMcpApprovals } from '@renderer/composables/useMcpBridge'
 import { centerOpen, notices, unread } from '@renderer/composables/useNotifications'
+import { toyAsks } from '@renderer/composables/useToyAsks'
 import { waitingViewers } from '@renderer/composables/useWebsocketHost'
 import type { RequestAnswer } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
@@ -18,7 +20,7 @@ const router = useRouter()
 const toast = useToast()
 const now = useNow({ interval: 30_000 })
 
-const pending = computed(() => approvals.value.length + waitingViewers.value.length)
+const pending = computed(() => approvals.value.length + waitingViewers.value.length + toyAsks.value.length)
 
 const title = computed(() => (pending.value ? `Notifications, ${pending.value} waiting for you` : 'Notifications'))
 
@@ -61,6 +63,44 @@ watch(
   { immediate: true }
 )
 
+const toyPopupId = (id: number): string => `toy-ask-${id}`
+
+const answerToy = async (id: number, yes: boolean): Promise<void> => {
+  try {
+    await api.toyAskAnswer(id, yes)
+  } catch (error) {
+    toast.add({ title: 'Could not answer them', description: String(error), color: 'error' })
+  }
+}
+
+watch(
+  toyAsks,
+  (list, before) => {
+    const old = new Set(before?.map((ask) => ask.id))
+    const current = new Set(list.map((ask) => ask.id))
+
+    old.forEach((id) => !current.has(id) && toast.remove(toyPopupId(id)))
+    if (centerOpen.value) return
+
+    for (const ask of list.filter((ask) => !old.has(ask.id))) {
+      toast.add({
+        id: toyPopupId(ask.id),
+        title: `${ask.name} wants a turn on ${ask.control}`,
+        avatar: ask.avatar ? { src: ask.avatar } : undefined,
+        icon: ask.avatar ? undefined : 'i-lucide-hand',
+        duration: POPUP_MS,
+        ui: { title: 'wrap-anywhere pr-6' },
+        actions: [
+          { label: 'Let them', icon: 'i-lucide-check', onClick: () => void answerToy(ask.id, true) },
+          { label: 'Not this time', color: 'neutral', variant: 'subtle', onClick: () => void answerToy(ask.id, false) }
+        ]
+      })
+    }
+  },
+  { immediate: true }
+)
+
+watch(centerOpen, (open) => open && toyAsks.value.forEach((ask) => toast.remove(toyPopupId(ask.id))))
 watch(centerOpen, (open) => open && waitingViewers.value.forEach((viewer) => toast.remove(popupId(viewer.peerId))))
 
 watch(
@@ -105,6 +145,12 @@ const go = (to: string): void => {
             :key="approval.id"
             :approval="approval"
             @answer="answerApproval(approval.id, $event)"
+          />
+          <ToyRequest
+            v-for="ask in toyAsks"
+            :key="ask.id"
+            :ask="ask"
+            @answer="answerToy(ask.id, $event)"
           />
           <JoinRequest
             v-for="viewer in waitingViewers"

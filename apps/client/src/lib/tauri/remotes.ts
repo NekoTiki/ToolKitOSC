@@ -56,6 +56,7 @@ export const remotesApi = {
   remotesAdd: (link: string): Promise<Remote> => invoke('remotes_add', { link }),
   remotesRemove: (id: string): Promise<void> => invoke('remotes_remove', { id }),
   remotesReconnect: (id: string): Promise<void> => invoke('remotes_reconnect', { id }),
+  remotesAsk: (id: string, groupId: string, controlId: string): Promise<void> => invoke('remotes_ask', { id, groupId, controlId }),
   remotesCommand: (id: string, command: Record<string, unknown>): Promise<void> => invoke('remotes_command', { id, command }),
   remotesRadial: (): Promise<RadialView> => invoke('remotes_radial'),
   remotesRadialBind: (slot: string, groupId: string | null, controlId: string | null): Promise<void> => invoke('remotes_radial_bind', { slot, groupId, controlId }),

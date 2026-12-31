@@ -25,6 +25,16 @@ pub fn toy_hold_free(app: AppHandle, control_id: String) {
     super::holds::free(&app, &control_id);
 }
 
+#[tauri::command]
+pub fn toy_asks(app: AppHandle) -> Vec<crate::wrist::protocol::ToyAsk> {
+    super::holds::asks(&app)
+}
+
+#[tauri::command]
+pub fn toy_ask_answer(app: AppHandle, id: u64, yes: bool) -> Result<(), String> {
+    super::holds::answer(&app, id, yes)
+}
+
 /// Stops every connected toy.
 #[tauri::command]
 pub fn toys_stop_all(app: AppHandle) {

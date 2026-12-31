@@ -490,6 +490,7 @@ const pageState = computed<'vrchat-signin' | 'vrchat-verify' | 'refused' | 'decl
                 :mine-pattern="minePatterns.has(control.id)"
                 :signed-out="!(loggedIn && user?.discord)"
                 @command="sendCommand(groupId, control, $event)"
+                @ask="sendMessage('toy-ask', { groupId, controlId: control.id })"
                 @make-pattern="recorderFor = { groupId, controlId: control.id }"
               />
             </div>

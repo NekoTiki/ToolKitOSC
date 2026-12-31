@@ -320,7 +320,7 @@ export default defineWebSocketHandler({
     } else if (data.type === 'toy-levels-update') {
       sendToEveryoneInRoom(roomId!, message.text())
     } else if (data.type === 'toy-holds') {
-      hostToyHolds.set(roomId, { controls: data.message?.controls ?? {}, at: Date.now() })
+      hostToyHolds.set(roomId, { ...data.message, at: Date.now() })
       sendToyHolds(roomId)
     } else if (data.type === 'intiface-pattern-value-update') {
       sendToEveryoneInRoom(roomId!, message.text())

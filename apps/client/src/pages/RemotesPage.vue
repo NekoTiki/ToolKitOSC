@@ -33,6 +33,12 @@ const away = computed(() => (selected.value ? remoteAway(selected.value) : null)
 const accountUrl = computed(() => `${selected.value?.server.replace(/^ws/, 'http').replace(/\/+$/, '')}/account`)
 const lastAction = computed(() => (selected.value ? lastActions.value[selected.value.id] : undefined))
 
+const ask = (control: ControlType): void => {
+  if (!selected.value || !group.value) return
+
+  api.remotesAsk(selected.value.id, group.value.id, control.id).catch((error) => toast.add({ title: "Couldn't ask", description: String(error), color: 'error' }))
+}
+
 const send = (control: ControlType, command: CommandWithoutIds): void => {
   if (!selected.value || !group.value) return
 
@@ -251,6 +257,7 @@ const toneClass: Record<string, string> = { success: 'bg-success', warning: 'bg-
               :offline="!selected.hostOnline"
               :blocked="away?.tile"
               @command="send(control, $event)"
+              @ask="ask(control)"
             />
           </div>
         </div>

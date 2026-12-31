@@ -379,7 +379,11 @@ pub fn send_command(app: &AppHandle, id: &str, command: Value) -> Result<(), Str
 }
 
 pub fn send_release(app: &AppHandle, id: &str, command: Value) -> Result<(), String> {
-    let text = json!({ "type": "command", "message": command }).to_string();
+    send(app, id, "command", command)
+}
+
+pub fn send(app: &AppHandle, id: &str, kind: &str, message: Value) -> Result<(), String> {
+    let text = json!({ "type": kind, "message": message }).to_string();
     with(app, |remotes| {
         let live = remotes.live.get(id).ok_or("Not connected")?;
         if live.status != Some(Status::Online) {

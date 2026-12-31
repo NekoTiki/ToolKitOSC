@@ -275,6 +275,8 @@ pub fn run() {
             toys::commands::toys_levels,
             toys::commands::toy_holds,
             toys::commands::toy_hold_free,
+            toys::commands::toy_asks,
+            toys::commands::toy_ask_answer,
             // Avatar leash
             leash::commands::leash_settings,
             leash::commands::leash_save,
@@ -339,6 +341,7 @@ pub fn run() {
             remotes::commands::remotes_remove,
             remotes::commands::remotes_reconnect,
             remotes::commands::remotes_command,
+            remotes::commands::remotes_ask,
             remotes::commands::remotes_radial,
             remotes::commands::remotes_radial_bind,
             remotes::commands::remotes_radial_person,
