@@ -38,6 +38,31 @@ pub fn sync_answer(app: AppHandle, id: String, yes: bool) -> Result<(), String> 
 }
 
 #[tauri::command]
+pub fn sync_trust(app: AppHandle, on: bool) -> Result<(), String> {
+    super::set_trust(&app, on)
+}
+
+#[tauri::command]
+pub fn sync_max(app: AppHandle, toy: String, level: f64) -> Result<(), String> {
+    super::set_max(&app, toy, level)
+}
+
+#[tauri::command]
+pub fn sync_link(app: AppHandle, mine: String, member: String, toy: String, way: super::Way) -> Result<(), String> {
+    super::link(&app, &mine, member, toy, way)
+}
+
+#[tauri::command]
+pub fn sync_unlink(app: AppHandle, id: String) -> Result<(), String> {
+    super::send(&app, "unlink", serde_json::json!({ "id": id }))
+}
+
+#[tauri::command]
+pub fn sync_resume(app: AppHandle) -> Result<(), String> {
+    super::resume(&app)
+}
+
+#[tauri::command]
 pub fn sync_share_all(app: AppHandle, on: bool) -> Result<(), String> {
     super::share_all(&app, on)
 }

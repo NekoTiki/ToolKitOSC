@@ -33,7 +33,11 @@ label { display: inline-flex; gap: 5px; align-items: center; }
   <small id="server"></small>
   <button id="add">Add a person</button>
 </header>
-<section id="toys"></section>
+<article style="margin-bottom:14px">
+  <h2>Your app's fake toys</h2>
+  <p class="muted" id="toys-help"></p>
+  <div id="toys"></div>
+</article>
 <main id="people"></main>
 <script>
 const socket = new WebSocket(`ws://${location.host}`)
@@ -86,8 +90,23 @@ const card = (p) => `<article><div class="row"><h2 class="grow">${escape(p.name)
 let shape = ''
 let dragging = false
 
+const showToys = ({ port, connected, list }) => {
+  document.querySelector('#toys-help').textContent = connected ? 'Your app is connected.' : `In the app, go to Settings > Intiface > Add a server: address localhost, port ${port}.`
+  const root = document.querySelector('#toys')
+  const next = JSON.stringify(list.map((toy) => toy.on))
+  if (root.dataset.shape !== next) {
+    root.dataset.shape = next
+    root.innerHTML = list.map((toy) => `<div class="row"><b style="width:110px">${escape(toy.name)}</b>${meters(toy.output)}<small data-level style="width:90px"></small>${button(toy.on ? 'Turn off' : 'Turn on', '', 'toggle-toy', toy.index)}</div>`).join('')
+  }
+  root.querySelectorAll('.row').forEach((row, index) => {
+    row.querySelector('[data-level]').textContent = list[index].output.map(percent).join(' ')
+    row.querySelectorAll('[data-meter] i').forEach((bar, motor) => (bar.style.width = `${list[index].output[motor] * 100}%`))
+  })
+}
+
 const render = (data) => {
   document.querySelector('#server').textContent = data.server
+  showToys(data.toys)
   const html = data.people.map(card).join('')
   const next = html.replace(/width:[^"]*/g, '')
   const root = document.querySelector('#people')
