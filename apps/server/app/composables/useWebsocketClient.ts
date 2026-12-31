@@ -1,4 +1,4 @@
-import type { ControlGroup, PresenceEntry, ServerNotice, ServerToViewerMessage, TopViewer, ViewerActionMessage } from '@toolkitosc/shared-ui'
+import type { ControlGroup, PresenceEntry, ServerNotice, ServerToViewerMessage, TopViewer, ViewerAccessMessage, ViewerActionMessage } from '@toolkitosc/shared-ui'
 
 import { useBhapticsControl } from '~/composables/useBhapticsControl'
 import { useClientTheme } from '~/composables/useClientTheme'
@@ -49,6 +49,7 @@ export function useWebsocketClient(roomId: string) {
   // Most actions this stream, when the host shows it.
   const topViewers = ref<TopViewer[] | null>(null)
   const declined = ref(false)
+  const access = ref<ViewerAccessMessage | null>(null)
 
   const { status, data, send, open, close } = useWebSocket(`/ws/${roomId}`, {
     heartbeat: {
@@ -117,6 +118,8 @@ export function useWebsocketClient(roomId: string) {
         // A guest is asked to sign in first; approval is by Discord account.
         if (data.message.signedIn) waiting.value = true
         else authRequired.value = 'discord'
+      } else if (data.type === 'viewer-access') {
+        access.value = data.message
       } else if (data.type === 'top-viewers') {
         topViewers.value = data.message
       } else if (data.type === 'access-declined') {
@@ -150,6 +153,7 @@ export function useWebsocketClient(roomId: string) {
     refused,
     waiting,
     declined,
+    access,
     topViewers,
     status,
     hostStatus,

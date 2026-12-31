@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { ControlGroup, OSCArg, ServerToViewerMessage, ThemeUpdateMessage } from '@toolkitosc/shared-ui'
+import type { ControlGroup, OSCArg, ServerToViewerMessage, ThemeUpdateMessage, ViewerAccessMessage } from '@toolkitosc/shared-ui'
 
 export type RemoteStatus = 'off' | 'signed-out' | 'connecting' | 'waiting' | 'online' | 'lost' | 'refused' | 'declined' | 'rejected' | 'full' | 'outdated'
 
@@ -13,6 +13,7 @@ export interface Remote {
   status: RemoteStatus
   hostOnline: boolean
   paused: boolean
+  access: ViewerAccessMessage | null
   controls: ControlGroup[] | null
   args: Record<string, OSCArg[]>
   theme: ThemeUpdateMessage | null

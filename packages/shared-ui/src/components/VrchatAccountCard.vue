@@ -241,6 +241,13 @@ onBeforeUnmount(() => window.removeEventListener('focus', refresh))
       </form>
     </template>
 
+    <p
+      v-if="state"
+      class="text-[13px] text-muted"
+    >
+      Some people only share their controls with their VRChat instance. While they do, their app sees your verified VRChat name when you open their share link.
+    </p>
+
     <div
       v-if="error"
       role="alert"

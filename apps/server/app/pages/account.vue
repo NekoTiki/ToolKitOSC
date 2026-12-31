@@ -7,6 +7,9 @@ const toast = useToast()
 
 useHead({ title: 'Your account' })
 
+const route = useRoute()
+const from = computed(() => (typeof route.query.from === 'string' && /^[\w-]{1,64}$/.test(route.query.from) ? route.query.from : null))
+
 const messageOf = (error: unknown): string => {
   const { data, message } = error as { data?: { statusMessage?: string }; message: string }
 
@@ -51,6 +54,17 @@ const deleteData = async (): Promise<void> => {
 
 <template>
   <div class="mx-auto grid w-full max-w-3xl gap-4 px-4 py-8 sm:px-7">
+    <UButton
+      v-if="from"
+      :to="`/share/${from}`"
+      icon="i-lucide-arrow-left"
+      color="neutral"
+      variant="subtle"
+      size="lg"
+      class="justify-self-start"
+    >
+      Back to the controls
+    </UButton>
     <div
       v-if="!loggedIn || !user?.discord"
       class="mx-auto mt-10 grid w-full max-w-md justify-items-center gap-3.5 rounded-panel glass-strong p-7 text-center"
