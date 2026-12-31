@@ -30,7 +30,7 @@
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -40,6 +40,72 @@ use super::udp::{flatten_packet, handle_message, Origin};
 use super::codec;
 use crate::state::AppState;
 use crate::types::OscMessage;
+
+#[derive(Default)]
+struct Clients {
+    found: Vec<Client>,
+    followed: Option<String>,
+    polled: Option<SocketAddr>
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Client {
+    name: String,
+    osc: Option<SocketAddr>,
+    http: Option<SocketAddr>
+}
+
+impl Clients {
+    fn found(&mut self, service: &str, osc: Option<SocketAddr>, http: Option<SocketAddr>) {
+        let name = service.split('.').next().unwrap_or_default().to_owned();
+        let known = self.found.iter().position(|client| client.name == name).map(|at| self.found.remove(at));
+        let known = known.unwrap_or(Client { name, osc: None, http: None });
+        self.found.push(Client { osc: osc.or(known.osc), http: http.or(known.http), ..known });
+    }
+
+    fn current(&self) -> Option<&Client> {
+        self.found.iter().find(|client| Some(&client.name) == self.followed.as_ref()).or(self.found.last())
+    }
+}
+
+static CLIENTS: Mutex<Clients> = Mutex::new(Clients { found: Vec::new(), followed: None, polled: None });
+
+pub fn follow(app: &AppHandle, client: Option<String>) {
+    {
+        let mut clients = CLIENTS.lock().unwrap();
+        if clients.followed == client {
+            return;
+        }
+        clients.followed = client;
+    }
+    use_current(app);
+}
+
+fn use_current(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Some(vrchat_osc) = state.oscquery.lock().unwrap().clone() else {
+        return;
+    };
+    let mut clients = CLIENTS.lock().unwrap();
+    let Some(client) = clients.current().cloned() else {
+        return;
+    };
+    *state.oscquery_target.lock().unwrap() = client.osc;
+    *state.oscquery_http_target.lock().unwrap() = client.http;
+    if clients.polled == client.http {
+        return;
+    }
+    clients.polled = client.http;
+    tracing::info!("Following {}", client.name);
+    let task = client.http.map(|addr| {
+        let tauri::async_runtime::JoinHandle::Tokio(task) = tauri::async_runtime::spawn(poll_avatar_changes(app.clone(), vrchat_osc, addr));
+        task
+    });
+    let previous = std::mem::replace(&mut *state.avatar_poll_task.lock().unwrap(), task);
+    if let Some(old) = previous {
+        old.abort();
+    }
+}
 
 const SERVICE_NAME: &str = "toolkitosc";
 const VRCHAT_SERVICE_PREFIX: &str = "VRChat-Client-";
@@ -90,32 +156,17 @@ pub async fn run(app: AppHandle) -> anyhow::Result<()> {
     let vrchat_osc = Arc::new(VRChatOsc::new(None).await?);
 
     let discovery_app = app.clone();
-    let discovery_vrchat_osc = Arc::downgrade(&vrchat_osc);
     vrchat_osc
         .on_connect(move |service| match service {
             ServiceType::Osc(service) if service.name().starts_with(VRCHAT_SERVICE_PREFIX) => {
                 tracing::info!("Discovered VRChat OSC target via OSCQuery: {service}");
-                let state = discovery_app.state::<AppState>();
-                *state.oscquery_target.lock().unwrap() = Some(service.addr());
+                CLIENTS.lock().unwrap().found(service.name(), Some(service.addr()), None);
+                use_current(&discovery_app);
             }
             ServiceType::OscQuery(service) if service.name().starts_with(VRCHAT_SERVICE_PREFIX) => {
                 tracing::info!("Discovered VRChat OSCQuery service: {service}");
-                let state = discovery_app.state::<AppState>();
-                *state.oscquery_http_target.lock().unwrap() = Some(service.addr());
-
-                let app = discovery_app.clone();
-                let Some(vrchat_osc) = discovery_vrchat_osc.upgrade() else {
-                    return;
-                };
-                let task = tokio::spawn(async move { poll_avatar_changes(app, vrchat_osc, service.addr()).await });
-
-                // Replace, not just set: a rediscovery (VRChat restarted its OSCQuery service at a
-                // new address) must stop the old poll rather than leaving it running forever
-                // against a dead address alongside the new one.
-                let previous = state.avatar_poll_task.lock().unwrap().replace(task);
-                if let Some(old) = previous {
-                    old.abort();
-                }
+                CLIENTS.lock().unwrap().found(service.name(), None, Some(service.addr()));
+                use_current(&discovery_app);
             }
             _ => {}
         })
@@ -137,6 +188,7 @@ pub async fn run(app: AppHandle) -> anyhow::Result<()> {
     // Kept alive for the app's lifetime - dropping it would tear down the mDNS advertisement and
     // OSCQuery HTTP server it owns.
     *app.state::<AppState>().oscquery.lock().unwrap() = Some(vrchat_osc);
+    use_current(&app);
 
     Ok(())
 }
@@ -332,5 +384,28 @@ async fn load_values(app: &AppHandle, avatar_id: &str) {
     let _ = app.emit("vrc-osc-message-merge", &changed);
     for message in &changed {
         crate::server::on_parameter(app, message);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_vrchat_does_not_take_over() {
+        let addr = |port: u16| Some(SocketAddr::from(([127, 0, 0, 1], port)));
+        let mut clients = Clients::default();
+        clients.found("VRChat-Client-A._osc._udp.local.", addr(9000), None);
+        clients.found("VRChat-Client-A._oscjson._tcp.local.", None, addr(1));
+        assert_eq!(clients.current(), Some(&Client { name: "VRChat-Client-A".into(), osc: addr(9000), http: addr(1) }));
+
+        clients.followed = Some("VRChat-Client-A".into());
+        clients.found("VRChat-Client-B._oscjson._tcp.local.", None, addr(2));
+        assert_eq!(clients.current().unwrap().http, addr(1));
+
+        clients.followed = Some("VRChat-Client-B".into());
+        assert_eq!(clients.current().unwrap().http, addr(2));
+        clients.followed = Some("VRChat-Client-Gone".into());
+        assert_eq!(clients.current().unwrap().http, addr(2), "the latest one found, as with no log to go by");
     }
 }

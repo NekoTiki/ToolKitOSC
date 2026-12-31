@@ -182,6 +182,10 @@ pub fn set_policy(app: &AppHandle, policy: policy::Policy) {
     same_instance::sync(app, false);
 }
 
+pub fn vrchat_id(app: &AppHandle) -> Option<String> {
+    server(app).inner.lock().unwrap().vrchat_account.as_ref()?.get("id")?.as_str().map(str::to_owned)
+}
+
 /// Whether the server signed us in, so it takes more than `auth-token`.
 pub fn authed(app: &AppHandle) -> bool {
     server(app).inner.lock().unwrap().authed
