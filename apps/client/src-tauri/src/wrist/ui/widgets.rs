@@ -450,18 +450,20 @@ pub fn scroll_row(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, chips: &[(&str,
     picked
 }
 
-pub fn battery_row(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, area: Rect, batteries: &[(&Battery, f64)]) {
+pub fn battery_row(ui: &mut Ui, cx: &mut Cx, scroll: &mut Scroll, area: Rect, batteries: &[&Battery]) {
     let content = battery_row_width(batteries.len());
     drag_scroll(ui, cx, scroll, area, (content - area.width()).max(0.0), |pos| pos.x);
     let mut row = ui.new_child(UiBuilder::new().max_rect(area));
     row.set_clip_rect(area.intersect(ui.clip_rect()));
-    for (i, (battery, level)) in batteries.iter().enumerate() {
+    for (i, battery) in batteries.iter().enumerate() {
         let left = area.left() - scroll.offset + i as f32 * (BATTERY_WIDTH + GAP);
         let rect = Rect::from_min_size(Pos2::new(left, area.top()), Vec2::new(BATTERY_WIDTH, area.height()));
         battery_icon(&row, rect.center_top() + Vec2::new(0.0, 15.0), battery, 28.0, cx.theme.fg);
         let level_bar = Rect::from_center_size(rect.center_bottom() - Vec2::new(0.0, 19.0), Vec2::new(BATTERY_WIDTH, 5.0));
-        bar(&row, cx, level_bar, *level, battery_color(cx.theme, *level));
-        text(&row, rect.center_bottom() - Vec2::new(0.0, 7.0), Align2::CENTER_CENTER, &format!("{} %", (level * 100.0).round()), 11.5, cx.theme.fg, BATTERY_WIDTH);
+        let level = battery.level.unwrap_or(0.0);
+        let amount = battery.level.map_or_else(|| "–".to_owned(), |level| format!("{} %", (level * 100.0).round()));
+        bar(&row, cx, level_bar, level, battery_color(cx.theme, level));
+        text(&row, rect.center_bottom() - Vec2::new(0.0, 7.0), Align2::CENTER_CENTER, &amount, 11.5, cx.theme.fg, BATTERY_WIDTH);
         cx.mark(&format!("{} battery", battery.name), rect);
     }
 }

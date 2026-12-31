@@ -272,7 +272,7 @@ impl Panel {
     fn merge_batteries(&mut self) {
         let mut all: Vec<Battery> = self.toy_batteries.iter().chain(&self.vr_batteries).cloned().collect();
         all.sort_by(|a, b| a.level.unwrap_or(f64::MAX).total_cmp(&b.level.unwrap_or(f64::MAX)).then_with(|| a.name.cmp(&b.name)));
-        if all.iter().any(|battery| battery.level.is_some()) {
+        if !all.is_empty() {
             self.strip.clone_from(&all);
         }
         self.state.batteries = all;
@@ -326,7 +326,7 @@ impl Panel {
                     pages[*page].leave();
                     *page = picked;
                 }
-                strip(ui, &mut cx, strip_card, state.batteries.iter().any(|battery| battery.level.is_some()), strip_shown, battery_scroll);
+                strip(ui, &mut cx, strip_card, !state.batteries.is_empty(), strip_shown, battery_scroll);
                 let main = card.shrink(MARGIN);
                 let mut ui = ui.new_child(UiBuilder::new().max_rect(main).layout(Layout::top_down(Align::Min)));
                 // A little past the page, so the outlines on its edges aren't cut in half.
@@ -416,9 +416,9 @@ const STRIP_INSET: f32 = 28.0;
 const STRIP_PADDING: f32 = 20.0;
 const STRIP_SLIDE: f32 = 0.25;
 
-fn strip_batteries(batteries: &[Battery]) -> Vec<(&Battery, f64)> {
-    let mut shown: Vec<_> = batteries.iter().filter_map(|battery| Some((battery, battery.level?))).collect();
-    shown.sort_by_key(|(battery, _)| (battery.kind as u8, &battery.name));
+fn strip_batteries(batteries: &[Battery]) -> Vec<&Battery> {
+    let mut shown: Vec<_> = batteries.iter().collect();
+    shown.sort_by_key(|battery| (battery.kind as u8, &battery.name));
     shown
 }
 
@@ -1150,11 +1150,21 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_shows_every_known_battery_in_a_set_order() {
+    fn the_strip_shows_every_device_in_a_set_order() {
         use crate::wrist::protocol::BatteryKind::*;
         let all = [battery("Lush", Toy, 0.3), battery("Waist", Tracker, 0.5), battery("Right", Controller, 0.1), battery("Left", Controller, 0.9), battery("Headset", Headset, 0.6), Battery { level: None, ..battery("Foot", Tracker, 0.0) }];
-        let names: Vec<_> = strip_batteries(&all).iter().map(|(b, _)| b.name.as_str()).collect();
-        assert_eq!(names, ["Headset", "Left", "Right", "Waist", "Lush"]);
+        let names: Vec<_> = strip_batteries(&all).iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["Headset", "Left", "Right", "Foot", "Waist", "Lush"]);
+    }
+
+    #[test]
+    fn a_tracker_that_reports_no_battery_yet_is_on_the_strip() {
+        let ctx = context();
+        let mut panel = on_page("Devices");
+        panel.set_batteries(vec![Battery { level: None, ..battery("Waist", crate::wrist::protocol::BatteryKind::Tracker, 0.0) }]);
+        let waiting = find(&ctx, &mut panel, "Waist battery");
+        panel.set_batteries(vec![battery("Waist", crate::wrist::protocol::BatteryKind::Tracker, 0.99)]);
+        assert_eq!(find(&ctx, &mut panel, "Waist battery").left(), waiting.left(), "it stays in its place");
     }
 
     #[test]
