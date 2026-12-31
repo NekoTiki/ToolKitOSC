@@ -15,6 +15,16 @@ pub fn toys_levels(app: AppHandle) -> Vec<super::Level> {
     super::levels(&app)
 }
 
+#[tauri::command]
+pub fn toy_holds(app: AppHandle) -> serde_json::Value {
+    super::holds::told_host(&app)
+}
+
+#[tauri::command]
+pub fn toy_hold_free(app: AppHandle, control_id: String) {
+    super::holds::free(&app, &control_id);
+}
+
 /// Stops every connected toy.
 #[tauri::command]
 pub fn toys_stop_all(app: AppHandle) {

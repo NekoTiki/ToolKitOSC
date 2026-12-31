@@ -424,6 +424,7 @@ pub fn refresh(app: &AppHandle) {
 
     let _ = app.emit("setup-controls", &snapshot);
     sync(app, false);
+    crate::toys::holds::changed(app);
     crate::server::same_instance::sync(app, false);
     crate::automations::set_profile(app, snapshot.active_profile.clone());
     crate::overlay::setup_changed(app);

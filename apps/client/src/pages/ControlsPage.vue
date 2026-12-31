@@ -23,11 +23,12 @@ import { useLockedControls } from '@renderer/composables/useLockedControls'
 import { useOscConnection } from '@renderer/composables/useOscConnection'
 import { ORIGINAL_STATE_ID, usePresets } from '@renderer/composables/usePresets'
 import { useWristPins } from '@renderer/composables/useVrOverlay'
+import { api } from '@renderer/lib/tauri-bridge'
 import { aiMarkOf, keptControl } from '@renderer/utils/aiMark'
 import { withControlsMoved, withControlsRestored, withoutControls } from '@renderer/utils/groupEdits'
 import { getUUID } from '@renderer/utils/uuid'
 import type { CommandWithoutIds, ControlGroup, ControlType, PresetControl } from '@toolkitosc/shared-ui'
-import { Control, controlTileSpan, hasUnnamed } from '@toolkitosc/shared-ui'
+import { Control, controlTileSpan, hasUnnamed, useToyHolds } from '@toolkitosc/shared-ui'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import { useRoute, useRouter } from 'vue-router'
@@ -542,11 +543,14 @@ const pickGroup = (event: MouseEvent): void => {
   menuGroup.value = controls.value.find((group) => group.id === id) ?? null
 }
 
+const { holds } = useToyHolds()
+
 const contextItems = (item: ShownControl): ContextMenuItem[][] => [
   [
     { label: 'Edit', icon: 'i-lucide-pen', onSelect: () => void editControl(item.control.id) },
     { label: 'Activity', icon: 'i-lucide-history', onSelect: () => openActivity(item.control.id) },
     pinItem(item),
+    ...(holds.value[item.control.id] ? [{ label: `Free it from ${holds.value[item.control.id]!.by}`, icon: 'i-lucide-hand', onSelect: () => void api.toyHoldFree(item.control.id) }] : []),
     { label: 'Move to', icon: 'i-lucide-folder-input', disabled: controls.value.length < 2, children: moveItems(item) }
   ],
   [{ label: 'Delete', icon: 'i-lucide-trash-2', color: 'error', onSelect: () => deleteItems([item]) }]
@@ -958,6 +962,7 @@ const mode = computed<'use' | 'edit'>({
                   show-unnamed
                   :class="offAddonForControlType(item.control.type) && 'opacity-55 saturate-50'"
                   @command="onCommand(item, $event)"
+                  @free="api.toyHoldFree(item.control.id)"
                 />
                 <template v-if="editMode">
                   <button

@@ -163,6 +163,19 @@ export interface ToyLevelsUpdateMessage {
   controls: Record<string, number[]>
 }
 
+export interface HostToyHold {
+  by: string | null
+  peerIds: string[]
+  leftMs?: number
+  barred?: boolean
+}
+
+export interface ToyHoldState {
+  by: string | null
+  leftMs?: number
+  barred?: boolean
+}
+
 // Broadcasts the pattern id (or 'off') currently playing for an 'intiface-pattern' control, purely
 // so every viewer's chip picker (and the host's own) highlights the same choice - mirrors
 // IntifaceValueUpdateMessage, but the value is a pattern id string instead of a raw slider value.
@@ -417,6 +430,7 @@ export type HostToServerMessage =
   | WsEnvelope<'client-invalid', ClientInvalidMessage>
   | WsEnvelope<'client-banned', ClientBannedMessage>
   | WsEnvelope<'rate-limited', RateLimitedMessage>
+  | WsEnvelope<'toy-holds', { controls: Record<string, HostToyHold[]> }>
   | WsEnvelope<'share-settings', ShareSettingsMessage>
   | WsEnvelope<'command-accepted', CommandAcceptedMessage>
   | WsEnvelope<'pause-state', PauseStateMessage>
@@ -463,6 +477,7 @@ export type ServerToViewerMessage =
   | WsEnvelope<'client-banned', ClientBannedMessage>
   | WsEnvelope<'rate-limited', RateLimitedMessage>
   | WsEnvelope<'theme-update', ThemeUpdateMessage>
+  | WsEnvelope<'toy-holds', { controls: Record<string, ToyHoldState> }>
   | WsEnvelope<'welcome', string>
   | WsEnvelope<'presence', PresenceMessage>
   | WsEnvelope<'viewer-action', ViewerActionMessage>

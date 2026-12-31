@@ -56,12 +56,19 @@ const badges = inject(
         :title="title"
       >{{ title }}</span>
       <slot name="badge" />
-      <span
+      <component
+        :is="badge.action ? 'button' : 'span'"
         v-for="badge in badges"
         :key="badge.key"
-        class="grid size-5 shrink-0 place-items-center overflow-hidden rounded-full bg-(--aurora-well)"
-        :class="badge.tone === 'warning' ? 'text-warning' : badge.tone === 'info' ? 'text-info' : 'text-muted'"
+        :type="badge.action && 'button'"
+        class="grid shrink-0 place-items-center overflow-hidden rounded-full bg-(--aurora-well)"
+        :class="[
+          badge.tone === 'warning' ? 'text-warning' : badge.tone === 'info' ? 'text-info' : 'text-muted',
+          badge.action ? '-my-1 size-8 cursor-pointer ring-1 ring-current/40 hover:bg-info/20' : 'size-5'
+        ]"
         :title="badge.label"
+        :aria-label="badge.action && badge.label"
+        @click="badge.action && ($event.stopPropagation(), badge.action())"
       >
         <img
           v-if="badge.avatar"
@@ -77,9 +84,9 @@ const badges = inject(
         <UIcon
           v-else-if="badge.icon"
           :name="badge.icon"
-          class="size-3"
+          :class="badge.action ? 'size-4' : 'size-3'"
         />
-      </span>
+      </component>
     </div>
 
     <div

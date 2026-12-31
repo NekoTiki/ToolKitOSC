@@ -21,6 +21,7 @@ import {
   hostPaused,
   hostShareSettings,
   hostTheme,
+  hostToyHolds,
   hostViewerAccess,
   hostViewerGroups,
   sendClientListToHost,
@@ -35,6 +36,7 @@ import { currentNotice } from '~~/server/utils/serverNotice'
 import { getSettings } from '~~/server/utils/serverSettings'
 import { accessDecision, remoteDecision } from '~~/server/utils/shareAccess'
 import { noteViewerCount, topViewers } from '~~/server/utils/streamRecap'
+import { toyHoldsFor } from '~~/server/utils/toyHolds'
 import { useWsIp } from '~~/server/utils/useWsIp'
 import { accessMessageFor } from '~~/server/utils/viewerAccess'
 
@@ -201,6 +203,17 @@ const removeClient = (roomId: RoomId, peerId: PeerId, peer: Pick<Peer, 'id'>) =>
 export const sendToEveryoneInRoom = (roomId: RoomId, data: unknown) => {
   for (const { peers } of clientList.get(roomId)?.values() ?? []) {
     for (const peer of peers.values()) peer.send(data)
+  }
+}
+
+const toyHoldsMessage = (roomId: RoomId, sessionId: string) => ({
+  type: 'toy-holds',
+  message: { controls: toyHoldsFor(hostToyHolds.get(roomId), sessionId) }
+})
+
+export const sendToyHolds = (roomId: RoomId) => {
+  for (const client of clientList.get(roomId)?.values() ?? []) {
+    for (const peer of client.peers.values()) peer.send(toyHoldsMessage(roomId, client.sessionId))
   }
 }
 
@@ -434,6 +447,7 @@ const join = async (peer: Peer, roomId: RoomId, identity: Identity) => {
 
   peer.send({ type: 'host-status', message: hostList.has(roomId) ? 'online' : 'offline' })
   peer.send({ type: 'host-paused', message: hostPaused.has(roomId) })
+  peer.send(toyHoldsMessage(roomId, sessionId))
 
   peer.send({
     type: 'welcome',

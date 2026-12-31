@@ -273,6 +273,8 @@ pub fn run() {
             haptics::commands::haptics_state,
             haptics::commands::toys_touched,
             toys::commands::toys_levels,
+            toys::commands::toy_holds,
+            toys::commands::toy_hold_free,
             // Avatar leash
             leash::commands::leash_settings,
             leash::commands::leash_save,

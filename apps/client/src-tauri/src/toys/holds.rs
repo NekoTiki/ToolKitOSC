@@ -3,8 +3,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Deserialize;
-use serde_json::Value;
-use tauri::{AppHandle, Manager};
+use serde_json::{json, Map, Value};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
@@ -14,6 +14,7 @@ use crate::state::AppState;
 const LEFT: Duration = Duration::from_secs(10);
 const BARRED: Duration = Duration::from_secs(15);
 const STARTING: Duration = Duration::from_secs(1);
+const PAUSE: Duration = Duration::from_millis(50);
 
 type Toy = (String, u32);
 
@@ -42,6 +43,7 @@ pub enum Who {
 enum Use {
     Off,
     Moving(Duration),
+    Resting(Duration),
     Pattern(Option<Duration>)
 }
 
@@ -61,7 +63,7 @@ impl Hold {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct Table {
     held: HashMap<Toy, Hold>,
     barred: HashMap<(Toy, Who), Instant>
@@ -82,9 +84,14 @@ impl Table {
     }
 
     fn take(&mut self, who: &Who, name: &str, control_id: &str, toys: &[Toy], used: Use, now: Instant) -> bool {
-        let others = |toy: &Toy| self.held.get(toy).is_some_and(|hold| hold.who != *who) || self.barred.contains_key(&(toy.clone(), who.clone()));
-        if *who != Who::Host && toys.iter().any(others) {
+        let taken = |toy: &Toy| self.held.get(toy).is_some_and(|hold| hold.who != *who);
+        let barred = toys.iter().any(|toy| self.barred.contains_key(&(toy.clone(), who.clone())));
+        let quiet = matches!(used, Use::Off | Use::Resting(_));
+        if *who != Who::Host && (toys.iter().any(taken) || (barred && !quiet)) {
             return false;
+        }
+        if barred {
+            return true;
         }
         for toy in toys {
             if *who == Who::Host {
@@ -95,7 +102,7 @@ impl Table {
                     self.held.remove(toy);
                     continue;
                 }
-                Use::Moving(idle) => (Some(now + idle), None),
+                Use::Moving(idle) | Use::Resting(idle) => (Some(now + idle), None),
                 Use::Pattern(ends) => (ends.map(|ends| now + ends), Some(control_id.to_owned()))
             };
             self.held.insert(toy.clone(), Hold { who: who.clone(), name: name.to_owned(), since: now, until, pattern, gone: None });
@@ -118,9 +125,27 @@ impl Table {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct Entry {
+    control_id: String,
+    hidden: bool,
+    who: Who,
+    name: String,
+    peer_ids: Vec<String>,
+    until: Option<Instant>,
+    barred: bool
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Told {
+    server: Option<(Vec<Entry>, bool)>,
+    host: Value
+}
+
 #[derive(Default)]
 pub struct Holds {
     table: Mutex<Table>,
+    told: Mutex<Told>,
     changed: Notify
 }
 
@@ -140,7 +165,8 @@ fn toys_of(app: &AppHandle, control: &Value) -> Vec<Toy> {
 }
 
 fn use_of(control: &Value, command: &Value, sharing: &Sharing) -> Option<Use> {
-    let moving = Use::Moving(Duration::from_secs(sharing.idle_secs));
+    let idle = Duration::from_secs(sharing.idle_secs);
+    let moving = Use::Moving(idle);
     let pattern = Use::Pattern(sharing.pattern_secs.map(Duration::from_secs));
     let value = command.get("value");
     match command.get("type").and_then(Value::as_str)? {
@@ -148,6 +174,7 @@ fn use_of(control: &Value, command: &Value, sharing: &Sharing) -> Option<Use> {
         "intiface-pattern" => Some(match value.and_then(Value::as_str)? {
             OFF_ID => Use::Off,
             HOST_PATTERN_ID if command.get("samples").is_none() => Use::Off,
+            VIEWER_LIVE_ID if command.get("level").and_then(Value::as_f64).unwrap_or(0.0) <= 0.0 => Use::Resting(idle),
             VIEWER_LIVE_ID => moving,
             VIEWER_PATTERN_ID => match control.pointer("/viewerPatterns/stopsAfterMs").and_then(Value::as_f64) {
                 Some(ms) => Use::Pattern(Some(Duration::from_millis(ms.max(0.0) as u64))),
@@ -201,17 +228,120 @@ pub fn changed(app: &AppHandle) {
     holds(app).changed.notify_one();
 }
 
+pub fn free(app: &AppHandle, control_id: &str) {
+    let groups = crate::setup::snapshot(app).groups;
+    let toys = controls(&groups).find(|(_, id, _)| *id == control_id).map(|(_, _, control)| toys_of(app, control)).unwrap_or_default();
+    {
+        let mut table = holds(app).table.lock().unwrap();
+        toys.iter().for_each(|toy| table.free(toy, Instant::now()));
+    }
+    changed(app);
+}
+
+pub fn tell_server_again(app: &AppHandle) {
+    holds(app).told.lock().unwrap().server = None;
+    changed(app);
+}
+
+pub fn told_host(app: &AppHandle) -> Value {
+    holds(app).told.lock().unwrap().host.clone()
+}
+
+fn controls(groups: &[Value]) -> impl Iterator<Item = (bool, &str, &Value)> {
+    groups.iter().flat_map(|group| {
+        let hidden = group.get("hidden").and_then(Value::as_bool).unwrap_or(false);
+        let controls = group.get("controls").and_then(Value::as_array).into_iter().flatten();
+        controls.filter_map(move |control| Some((hidden, control.get("id")?.as_str()?, control)))
+    })
+}
+
+fn entries(table: &Table, controls: &[(bool, &str, Vec<Toy>)], peers: &HashMap<String, Vec<String>>) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = Vec::new();
+    for (hidden, control_id, toys) in controls {
+        for toy in toys {
+            let held = table.held.get(toy).map(|hold| (&hold.who, hold.name.as_str(), hold.until.filter(|_| hold.pattern.is_some()), false));
+            let barred = table.barred.iter().filter(|((barred, _), _)| barred == toy).map(|((_, who), until)| (who, "", Some(*until), true));
+            for (who, name, until, barred) in held.into_iter().chain(barred) {
+                let peer_ids = match who {
+                    Who::Viewer(key) => peers.get(key).cloned().unwrap_or_default(),
+                    _ => Vec::new()
+                };
+                let entry = Entry { control_id: (*control_id).to_owned(), hidden: *hidden, who: who.clone(), name: name.to_owned(), peer_ids, until, barred };
+                if !entries.contains(&entry) {
+                    entries.push(entry);
+                }
+            }
+        }
+    }
+    entries.sort_by(|a, b| (&a.control_id, a.barred, &a.name, &a.peer_ids).cmp(&(&b.control_id, b.barred, &b.name, &b.peer_ids)));
+    entries
+}
+
+fn for_server(entries: &[Entry], show_names: bool, now: Instant) -> Value {
+    let mut controls: Map<String, Value> = Map::new();
+    for entry in entries.iter().filter(|entry| !entry.hidden) {
+        let by = match &entry.who {
+            Who::Host => Some("The host"),
+            _ => Some(entry.name.as_str()).filter(|_| show_names && !entry.barred)
+        };
+        let mut hold = json!({ "by": by, "peerIds": entry.peer_ids });
+        if let Some(until) = entry.until {
+            hold["leftMs"] = json!(until.saturating_duration_since(now).as_millis() as u64);
+        }
+        if entry.barred {
+            hold["barred"] = json!(true);
+        }
+        if let Some(list) = controls.entry(entry.control_id.clone()).or_insert_with(|| json!([])).as_array_mut() {
+            list.push(hold);
+        }
+    }
+    json!({ "controls": controls })
+}
+
+fn for_host(entries: &[Entry]) -> Value {
+    let mut names: HashMap<&str, Vec<&str>> = HashMap::new();
+    for entry in entries.iter().filter(|entry| !entry.barred && entry.who != Who::Host) {
+        names.entry(&entry.control_id).or_default().push(&entry.name);
+    }
+    names.into_iter().map(|(id, names)| (id.to_owned(), json!({ "by": names.join(", "), "canFree": true }))).collect::<Map<_, _>>().into()
+}
+
+fn tell(app: &AppHandle, table: &Table) {
+    let groups = if table.held.is_empty() && table.barred.is_empty() { Vec::new() } else { crate::setup::snapshot(app).groups };
+    let on_toys: Vec<_> = controls(&groups).map(|(hidden, id, control)| (hidden, id, toys_of(app, control))).filter(|(_, _, toys)| !toys.is_empty()).collect();
+    let peers = crate::server::online(app).into_iter().map(|viewer| (viewer.key, viewer.peer_ids)).collect();
+    let entries = entries(table, &on_toys, &peers);
+    let show_names = crate::server::show_viewers(app);
+    let host = for_host(&entries);
+    let online = crate::server::authed(app);
+
+    let (tell_server, tell_host) = {
+        let mut told = holds(app).told.lock().unwrap();
+        let server = online.then(|| (entries.clone(), show_names));
+        let tell = (server.is_some() && told.server != server, told.host != host);
+        *told = Told { server, host: host.clone() };
+        tell
+    };
+    if tell_server {
+        crate::server::send_message(app, "toy-holds", for_server(&entries, show_names, Instant::now()));
+    }
+    if tell_host {
+        let _ = app.emit("toy-holds", host);
+    }
+}
+
 pub async fn watch(app: AppHandle) {
     loop {
-        let next = {
+        let (next, table) = {
             let mut table = holds(&app).table.lock().unwrap();
             let now = Instant::now();
             table.prune(now, |control| playing(&app, control));
-            table.next(now)
+            (table.next(now), table.clone())
         };
+        tell(&app, &table);
         let wait = async {
             match next {
-                Some(at) => tokio::time::sleep_until(at.max(Instant::now() + Duration::from_millis(50))).await,
+                Some(at) => tokio::time::sleep_until(at).await,
                 None => std::future::pending().await
             }
         };
@@ -219,6 +349,7 @@ pub async fn watch(app: AppHandle) {
             _ = wait => {}
             _ = holds(&app).changed.notified() => {}
         }
+        tokio::time::sleep(PAUSE).await;
     }
 }
 
@@ -321,6 +452,19 @@ mod tests {
     }
 
     #[test]
+    fn letting_go_of_a_freed_toy_still_quiets_it() {
+        let (mut table, clock) = start();
+        let resting = Use::Resting(Duration::from_secs(30));
+        assert!(take(&mut table, &viewer("kim"), &lush(), IDLE, clock.at(0)));
+        table.free(&lush()[0], clock.at(1));
+        assert!(!take(&mut table, &viewer("kim"), &lush(), IDLE, clock.at(2)));
+        assert!(take(&mut table, &viewer("kim"), &lush(), resting, clock.at(2)));
+        assert!(table.held.is_empty());
+        assert!(take(&mut table, &viewer("alex"), &lush(), IDLE, clock.at(3)));
+        assert!(!take(&mut table, &viewer("kim"), &lush(), resting, clock.at(4)), "it's Alex's now");
+    }
+
+    #[test]
     fn leaving_frees_it_after_a_moment_and_a_reload_keeps_it() {
         let (mut table, clock) = start();
         let here = HashSet::from(["kim".to_owned()]);
@@ -334,6 +478,20 @@ mod tests {
     }
 
     #[test]
+    fn everyone_hears_who_has_what_without_names_they_should_not_see() {
+        let (mut table, clock) = start();
+        table.take(&viewer("kim"), "Kim", "c", &lush(), Use::Pattern(Some(Duration::from_secs(120))), clock.at(0));
+        table.barred.insert((lush()[0].clone(), viewer("alex")), clock.at(15));
+        let controls = [(false, "slider", lush()), (false, "both", both()), (false, "other", vec![("pc".into(), 1)]), (true, "secret", lush())];
+        let peers = HashMap::from([("kim".to_owned(), vec!["k1".to_owned(), "k2".to_owned()]), ("alex".to_owned(), vec!["a".to_owned()])]);
+        let entries = entries(&table, &controls, &peers);
+        let held = |by: Value| json!([{ "by": by, "peerIds": ["k1", "k2"], "leftMs": 120_000 }, { "by": null, "peerIds": ["a"], "leftMs": 15_000, "barred": true }]);
+        assert_eq!(for_server(&entries, true, clock.at(0)), json!({ "controls": { "slider": held(json!("Kim")), "both": held(json!("Kim")) } }));
+        assert_eq!(for_server(&entries, false, clock.at(0)), json!({ "controls": { "slider": held(Value::Null), "both": held(Value::Null) } }));
+        assert_eq!(for_host(&entries)["secret"], json!({ "by": "Kim", "canFree": true }));
+    }
+
+    #[test]
     fn what_each_command_counts_as() {
         let sharing = Sharing::default();
         let recorded = json!({ "viewerPatterns": { "stopsAfterMs": 300_000 } });
@@ -344,7 +502,7 @@ mod tests {
         assert_eq!(used(&recorded, pattern("viewer")), Some(Use::Pattern(Some(Duration::from_secs(300)))));
         assert_eq!(used(&json!({ "viewerPatterns": { "stopsAfterMs": null } }), pattern("viewer")), Some(Use::Pattern(Some(Duration::from_secs(120)))));
         assert_eq!(used(&recorded, pattern("wave")), Some(Use::Pattern(Some(Duration::from_secs(120)))));
-        assert_eq!(used(&recorded, json!({ "type": "intiface-pattern", "value": "viewer-live", "level": 0.0 })), Some(IDLE), "a recording can touch 0");
+        assert_eq!(used(&recorded, json!({ "type": "intiface-pattern", "value": "viewer-live", "level": 0.0 })), Some(Use::Resting(Duration::from_secs(30))), "a recording can touch 0");
         assert_eq!(used(&recorded, pattern("off")), Some(Use::Off));
         assert_eq!(used(&recorded, pattern("host")), Some(Use::Off));
         assert_eq!(used(&json!({}), json!({ "type": "boolean", "value": true })), None);

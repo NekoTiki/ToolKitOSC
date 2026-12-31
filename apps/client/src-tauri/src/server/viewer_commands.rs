@@ -141,7 +141,9 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
 
     if let (Some(control), Some(command)) = (&control, &command) {
         if !holds::claim(app, &holds::Who::Viewer(viewer.key.clone()), &viewer.display_name, control, command) {
-            LIVE.lock().unwrap().remove(&live);
+            if letting_go {
+                LIVE.lock().unwrap().remove(&live);
+            }
             return;
         }
     }
