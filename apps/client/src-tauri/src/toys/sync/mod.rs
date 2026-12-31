@@ -4,7 +4,7 @@ mod link;
 mod model;
 mod store;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -62,6 +62,8 @@ struct Session {
     heard_levels: HashMap<String, Heard>,
     sent_levels: Option<(Levels, Instant)>,
     halted: bool,
+    driven_at: HashMap<String, Instant>,
+    locked: HashSet<(String, u32)>,
     tx: mpsc::UnboundedSender<LinkCommand>
 }
 
@@ -230,6 +232,8 @@ fn start(app: &AppHandle, server: String, entry: Entry) -> Result<(), String> {
             accepted: Vec::new(),
             heard_levels: HashMap::new(),
             sent_levels: None,
+            driven_at: HashMap::new(),
+            locked: HashSet::new(),
             halted: false,
             tx
         });
@@ -435,13 +439,18 @@ fn actuators(device: &Device) -> Vec<super::ActuatorRef> {
         .collect()
 }
 
+pub fn locked(app: &AppHandle) -> HashSet<(String, u32)> {
+    with(app, |inner| inner.session.as_ref().map(|session| session.locked.clone())).unwrap_or_default()
+}
+
 async fn play(app: AppHandle, generation: u64) {
     let mut ticker = interval(TICK);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         ticker.tick().await;
         if !step(&app, generation) {
-            super::arbiter::set_synced(&app, Vec::new());
+            super::arbiter::set_synced(&app, Vec::new(), &[]);
+            super::holds::changed(&app);
             return;
         }
     }
@@ -451,14 +460,21 @@ fn step(app: &AppHandle, generation: u64) -> bool {
     let settings = settings(app);
     let paused = crate::automations::is_paused(app);
     let devices = crate::intiface::devices(app);
+    let asked: HashSet<String> = devices.iter().filter(|device| super::viewer_asks(app, &actuators(device))).map(model::key).collect();
     let now = Instant::now();
 
-    let Some((synced, sources)) = with(app, |inner| {
+    let Some((synced, held, sources, lock_changed)) = with(app, |inner| {
         let session = inner.current(generation)?;
         let Some(state) = session.state.as_ref().filter(|_| session.phase == Phase::In && !session.halted && !paused) else {
-            return Some((Vec::new(), Vec::new()));
+            session.driven_at.clear();
+            let unlocked = !std::mem::take(&mut session.locked).is_empty();
+            return Some((Vec::new(), Vec::new(), Vec::new(), unlocked));
         };
         let incoming = levels::incoming(state, &session.accepted, &session.heard_levels, now);
+        let viewer_asks: BTreeSet<String> = session.ids.iter().filter(|(key, _)| asked.contains(*key)).map(|(_, id)| id.clone()).collect();
+        let locked_ids = levels::lock(&state.you, &incoming, &viewer_asks, &mut session.driven_at, now);
+        let mut locked = HashSet::new();
+        let mut held = Vec::new();
         let outgoing = levels::outgoing(state, &session.accepted);
         let mut synced = Vec::new();
         let mut sources = Vec::new();
@@ -468,21 +484,33 @@ fn step(app: &AppHandle, generation: u64) -> bool {
                 continue;
             };
             let max = settings.max(&key);
-            let motors = incoming.get(id).into_iter().flatten();
+            if locked_ids.contains(id) {
+                locked.insert((device.server.clone(), device.index));
+                held.extend(actuators(device));
+            }
+            let motors = incoming.get(id).into_iter().flat_map(|driven| &driven.motors);
             synced.extend(actuators(device).into_iter().zip(motors).map(|(actuator, level)| super::Touch { actuator, level: level.min(max) }));
             if outgoing.contains(id) {
                 sources.push((id.clone(), actuators(device)));
             }
         }
-        Some((synced, sources))
+        let lock_changed = session.locked != locked;
+        session.locked = locked;
+        Some((synced, held, sources, lock_changed))
     }) else {
         return false;
     };
 
-    super::arbiter::set_synced(app, synced);
+    super::arbiter::set_synced(app, synced, &held);
+    if lock_changed {
+        super::holds::changed(app);
+    }
     let own: Levels = sources
         .into_iter()
-        .map(|(id, actuators)| (id, ToyLevel { motors: super::arbiter::own_levels(app, &actuators) }))
+        .map(|(id, actuators)| {
+            let (motors, viewer) = super::arbiter::own_levels(app, &actuators);
+            (id, ToyLevel { motors, viewer })
+        })
         .filter(|(_, level)| level.motors.iter().any(|motor| *motor > 0.0))
         .collect();
 

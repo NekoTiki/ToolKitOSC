@@ -125,7 +125,7 @@ const blocker = computed<{ icon: string; label: string; held?: boolean } | null>
 })
 
 const askLabel = computed(() => {
-  if (!blocker.value?.held || hold.value?.barred || !asking.value.allowed) return ''
+  if (!blocker.value?.held || hold.value?.barred || hold.value?.sync || !asking.value.allowed) return ''
   if (asking.value.asked === props.control.id) return 'Asked the host'
   if (asking.value.asked) return ''
 

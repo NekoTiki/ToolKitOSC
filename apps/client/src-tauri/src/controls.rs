@@ -78,9 +78,16 @@ fn report_toy(app: &AppHandle, control_id: &str, level: f64) {
     let _ = app.emit("toy-value", json!({ "controlId": control_id, "value": level }));
 }
 
-/// Runs `command` on `control`. `viewer_name` is who it's for when that may be shown: the OpenShock
-/// log and a viewer's pattern on the share page say it.
-pub fn run(app: &AppHandle, control: &Value, command: &Value, viewer_name: Option<String>) -> Outcome {
+#[derive(Debug, Default)]
+pub struct ByViewer {
+    pub name: Option<String>
+}
+
+/// Runs `command` on `control`. `by` is set for a viewer or an assistant, with their name when that
+/// may be shown: the OpenShock log and a viewer's pattern on the share page say it.
+pub fn run(app: &AppHandle, control: &Value, command: &Value, by: Option<ByViewer>) -> Outcome {
+    let by_viewer = by.is_some();
+    let viewer_name = by.and_then(|by| by.name);
     let mut outcome = Outcome::default();
     let (Some(kind), Some(control_kind)) = (text(command, "type"), text(control, "type")) else {
         return outcome;
@@ -113,10 +120,10 @@ pub fn run(app: &AppHandle, control: &Value, command: &Value, viewer_name: Optio
             // Driving these directly wins over any pattern on them. Released first, or a pattern
             // tick could land after the new level.
             patterns::release(app, &actuators, None);
-            toys::set(app, &actuators, level);
+            toys::set(app, &actuators, level, by_viewer);
         }
         "intiface-pattern" if crate::intiface::connected(app) => {
-            outcome.pattern_run = run_pattern(app, control, command, control_id, viewer_name);
+            outcome.pattern_run = run_pattern(app, control, command, control_id, by_viewer, viewer_name);
         }
         "bhaptics" => outcome.live = crate::bhaptics::control::run(app, control, command),
         "owo" => outcome.live = crate::owo::control::run(app, control, command),
@@ -153,7 +160,7 @@ pub fn write(app: &AppHandle, writes: &[(String, Value)]) {
     }
 }
 
-fn run_pattern(app: &AppHandle, control: &Value, command: &Value, control_id: &str, viewer_name: Option<String>) -> Option<u64> {
+fn run_pattern(app: &AppHandle, control: &Value, command: &Value, control_id: &str, by_viewer: bool, viewer_name: Option<String>) -> Option<u64> {
     let actuators = actuators(control);
     let id = text(command, "value")?;
 
@@ -165,23 +172,23 @@ fn run_pattern(app: &AppHandle, control: &Value, command: &Value, control_id: &s
                 patterns::report(app, control_id, OFF_ID);
             }
             patterns::release(app, &actuators, None);
-            toys::set(app, &actuators, command.get("level").and_then(Value::as_f64).unwrap_or(0.0));
+            toys::set(app, &actuators, command.get("level").and_then(Value::as_f64).unwrap_or(0.0), by_viewer);
             None
         }
         VIEWER_PATTERN_ID => {
             let samples: Vec<f64> = command.get("samples").cloned().and_then(|s| serde_json::from_value(s).ok()).unwrap_or_default();
             let stop_after = control.pointer("/viewerPatterns/stopsAfterMs").and_then(Value::as_f64).map(|ms| ms.max(0.0) as u64);
             let source = patterns::Source { id: VIEWER_PATTERN_ID.to_owned(), samples: Some(samples) };
-            patterns::play(app, control_id, source, actuators, stop_after, viewer_name)
+            patterns::play(app, control_id, source, actuators, stop_after, viewer_name, by_viewer)
         }
         HOST_PATTERN_ID => match command.get("samples").cloned().and_then(|s| serde_json::from_value(s).ok()) {
-            Some(samples) => patterns::play(app, control_id, patterns::Source { id: id.to_owned(), samples: Some(samples) }, actuators, None, None),
+            Some(samples) => patterns::play(app, control_id, patterns::Source { id: id.to_owned(), samples: Some(samples) }, actuators, None, None, by_viewer),
             None => {
                 patterns::off(app, control_id, &actuators);
                 None
             }
         },
-        _ => patterns::play(app, control_id, patterns::Source { id: id.to_owned(), samples: None }, actuators, None, None)
+        _ => patterns::play(app, control_id, patterns::Source { id: id.to_owned(), samples: None }, actuators, None, None, by_viewer)
     }
 }
 
@@ -218,10 +225,9 @@ pub struct ControlRunResult {
 pub fn control_run(
     app: AppHandle,
     control: serde_json::Value,
-    command: serde_json::Value,
-    viewer_name: Option<String>
+    command: serde_json::Value
 ) -> ControlRunResult {
     toys::holds::claim_as_host(&app, &control, &command);
-    let outcome = run(&app, &control, &command, viewer_name);
+    let outcome = run(&app, &control, &command, None);
     ControlRunResult { shock: outcome.shock, pattern_run: outcome.pattern_run }
 }

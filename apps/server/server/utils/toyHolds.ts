@@ -19,7 +19,8 @@ export const toyHoldsFor = (stored: StoredHolds | undefined, peerId: string, now
     mine[controlId] = {
       by: shown.every((hold) => hold.by) ? shown.map((hold) => hold.by).join(', ') : null,
       ...(lefts.every((left) => left !== undefined) && { leftMs: Math.max(0, Math.max(...lefts) - (now - stored!.at)) }),
-      ...(!others.length && { barred: true })
+      ...(!others.length && { barred: true }),
+      ...(shown.some((hold) => hold.sync) && { sync: true })
     }
   }
 

@@ -6,7 +6,7 @@ use tauri::AppHandle;
 #[tauri::command]
 pub fn toys_set(app: AppHandle, actuators: Vec<super::ActuatorRef>, level: f64) -> Result<(), String> {
     crate::addons::require(&app, "intiface")?;
-    super::set(&app, &actuators, level);
+    super::set(&app, &actuators, level, false);
     Ok(())
 }
 
@@ -53,7 +53,7 @@ pub fn patterns_play(
     by: Option<String>
 ) -> Result<Option<u64>, String> {
     crate::addons::require(&app, "intiface")?;
-    Ok(super::patterns::play(&app, &control_id, source, actuators, stop_after_ms, by))
+    Ok(super::patterns::play(&app, &control_id, source, actuators, stop_after_ms, by, false))
 }
 
 /// Stops this control's pattern and zeroes its toys.

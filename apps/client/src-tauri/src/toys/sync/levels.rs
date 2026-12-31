@@ -7,10 +7,20 @@ use tokio::time::Instant;
 use super::model::{End, Link, State, Toy};
 
 pub const SILENT: Duration = Duration::from_secs(3);
+const GRACE: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToyLevel {
-    pub motors: Vec<f64>
+    pub motors: Vec<f64>,
+    #[serde(default)]
+    pub viewer: bool
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Driven {
+    pub motors: Vec<f64>,
+    viewers: bool,
+    first: String
 }
 
 pub type Levels = BTreeMap<String, ToyLevel>;
@@ -97,20 +107,38 @@ pub fn map_motors(from: &[String], to: &[String], levels: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-pub fn incoming(state: &State, accepted: &[Link], heard: &HashMap<String, Heard>, now: Instant) -> BTreeMap<String, Vec<f64>> {
-    let mut synced: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+pub fn incoming(state: &State, accepted: &[Link], heard: &HashMap<String, Heard>, now: Instant) -> BTreeMap<String, Driven> {
+    let mut synced: BTreeMap<String, Driven> = BTreeMap::new();
     for (from, to) in playing(state, accepted).filter(|(_, to)| to.member == state.you) {
         let level = heard.get(&from.member).filter(|heard| now.duration_since(heard.at) < SILENT).and_then(|heard| heard.toys.get(&from.toy));
         let (Some(level), Some(source), Some(mine)) = (level, toy(state, from), toy(state, to)) else {
             continue;
         };
+        if level.motors.iter().all(|motor| *motor <= 0.0) {
+            continue;
+        }
         let motors = map_motors(&source.motors, &mine.motors, &level.motors);
-        let so_far = synced.entry(to.toy.clone()).or_insert_with(|| vec![0.0; motors.len()]);
-        for (so_far, level) in so_far.iter_mut().zip(motors) {
+        let so_far = synced.entry(to.toy.clone()).or_insert_with(|| Driven { motors: vec![0.0; motors.len()], viewers: true, first: from.member.clone() });
+        so_far.viewers &= level.viewer;
+        if from.member < so_far.first {
+            so_far.first.clone_from(&from.member);
+        }
+        for (so_far, level) in so_far.motors.iter_mut().zip(motors) {
             *so_far = so_far.max(level.clamp(0.0, 1.0));
         }
     }
     synced
+}
+
+pub fn lock(you: &str, driven: &BTreeMap<String, Driven>, viewer_asks: &BTreeSet<String>, last: &mut HashMap<String, Instant>, now: Instant) -> BTreeSet<String> {
+    for (toy, driven) in driven {
+        let keeps_playing = driven.viewers && viewer_asks.contains(toy) && you < driven.first.as_str();
+        if !keeps_playing {
+            last.insert(toy.clone(), now);
+        }
+    }
+    last.retain(|_, at| now.duration_since(*at) < GRACE);
+    last.keys().cloned().collect()
 }
 
 #[cfg(test)]
@@ -148,7 +176,7 @@ mod tests {
     fn heard(entries: &[(&str, f64)], at: Instant) -> HashMap<String, Heard> {
         entries
             .iter()
-            .map(|(member, level)| ((*member).to_owned(), Heard { toys: BTreeMap::from([(format!("{member}-toy"), ToyLevel { motors: vec![*level] })]), at }))
+            .map(|(member, level)| ((*member).to_owned(), Heard { toys: BTreeMap::from([(format!("{member}-toy"), ToyLevel { motors: vec![*level], viewer: false })]), at }))
             .collect()
     }
 
@@ -160,7 +188,7 @@ mod tests {
         assert!(outgoing(&state, &[]).is_empty());
         let other_toy = Link { to: End { member: "me".into(), toy: "another".into() }, ..state.links[0].clone() };
         assert!(incoming(&state, &[other_toy], &heard(&[("kim", 1.0)], now), now).is_empty(), "changed after you accepted it");
-        assert_eq!(incoming(&state, &state.links, &heard(&[("kim", 1.0)], now), now)["me-toy"], [1.0]);
+        assert_eq!(incoming(&state, &state.links, &heard(&[("kim", 1.0)], now), now)["me-toy"].motors, [1.0]);
     }
 
     #[test]
@@ -197,9 +225,33 @@ mod tests {
         let state = state(vec![link("1", "kim", "me", true, true), link("2", "sam", "me", true, true)]);
         let start = Instant::now();
         let mut heard = heard(&[("kim", 0.4), ("sam", 0.7)], start);
-        assert_eq!(incoming(&state, &state.links, &heard, start)["me-toy"], [0.7]);
+        assert_eq!(incoming(&state, &state.links, &heard, start)["me-toy"].motors, [0.7]);
         heard.get_mut("kim").unwrap().at = start + Duration::from_secs(2);
-        assert_eq!(incoming(&state, &state.links, &heard, start + SILENT)["me-toy"], [0.4]);
+        assert_eq!(incoming(&state, &state.links, &heard, start + SILENT)["me-toy"].motors, [0.4]);
+    }
+
+    #[test]
+    fn viewers_wait_while_the_sync_plays_and_a_moment_after() {
+        let state = state(vec![link("1", "kim", "me", true, true)]);
+        let start = Instant::now();
+        let mut last = HashMap::new();
+        let on = incoming(&state, &state.links, &heard(&[("kim", 0.5)], start), start);
+        let asks = BTreeSet::from(["me-toy".to_owned()]);
+        assert_eq!(lock("a", &on, &asks, &mut last, start).len(), 1, "the other side isn't a viewer");
+        let off = incoming(&state, &state.links, &heard(&[("kim", 0.0)], start), start);
+        assert!(off.is_empty());
+        assert_eq!(lock("a", &off, &asks, &mut last, start + Duration::from_secs(1)).len(), 1);
+        assert!(lock("a", &off, &asks, &mut last, start + GRACE).is_empty());
+    }
+
+    #[test]
+    fn of_two_viewers_exactly_one_side_keeps_playing() {
+        let driven = |first: &str| BTreeMap::from([("toy".to_owned(), Driven { motors: vec![0.5], viewers: true, first: first.into() })]);
+        let asks = BTreeSet::from(["toy".to_owned()]);
+        let locked = |you: &str, other: &str, asks: &BTreeSet<String>| !lock(you, &driven(other), asks, &mut HashMap::new(), Instant::now()).is_empty();
+        assert!(!locked("1", "2", &asks));
+        assert!(locked("2", "1", &asks));
+        assert!(locked("1", "2", &BTreeSet::new()), "a viewer who comes later waits");
     }
 
     #[test]
