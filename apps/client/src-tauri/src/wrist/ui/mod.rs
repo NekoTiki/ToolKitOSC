@@ -512,6 +512,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_turn_on_a_toy_is_given_on_the_users_page() {
+        for (label, yes) in [("Let them", true), ("Not now", false)] {
+            let ctx = context();
+            let mut panel = on_page("Users");
+            panel.state.toy_asks = vec![crate::wrist::protocol::ToyAsk { id: 7, name: "Kim".into(), avatar: String::new(), control: "Lush".into() }];
+            assert_eq!(press(&ctx, &mut panel, label), vec![ToApp::AnswerToy { id: 7, yes }]);
+        }
+    }
+
     fn tile(id: &str, kind: TileKind, locked: bool) -> Tile {
         Tile { group_id: "g".into(), control_id: id.into(), name: id.into(), kind, locked, blocked: Vec::new(), range: None }
     }

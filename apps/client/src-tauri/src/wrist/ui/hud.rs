@@ -128,7 +128,8 @@ impl Hud {
                     let away = state.remote.folders.iter().filter(|folder| folder.who.is_some() && !folder.online);
                     rows.extend(away.take(MAX_REMOTE_LINES).map(|folder| (ROW, 1.0, Row::RemoteAway(folder))));
                 }
-                HudCard::ControlledBy => rows.extend(state.asking.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(ask)))),
+                HudCard::ControlledBy => rows.extend(state.asking.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(&ask.name, ask.wants().to_owned(), true)))
+                    .chain(state.toy_asks.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(&ask.name, ask.wants(), false))))),
                 HudCard::Leash => rows.extend(state.leash.is_some().then_some((ROW, 1.0, Row::Leash))),
                 HudCard::Toys => rows.extend((!toys.is_empty()).then_some((TOYS_ROW, 1.0, Row::Toys(&toys)))),
                 HudCard::VoiceCommands => {
@@ -183,7 +184,7 @@ enum Row<'a> {
     Warning(&'a str, &'a str, bool),
     Radial(&'a RemoteFolder, &'a RemoteSlot, &'a RemoteLast),
     RemoteAway(&'a RemoteFolder),
-    Asking(&'a Ask),
+    Asking(&'a str, String, bool),
     Listening,
     Voice(&'a VoiceAnswer, f32)
 }
@@ -282,11 +283,13 @@ impl Row<'_> {
                 label(ui, &format!("P{} {}", folder.person, folder.who.as_deref().unwrap_or("")), TEXT, theme.fg, true, 130.0);
                 label(ui, &folder.status, SMALL, theme.muted, false, 150.0);
             }
-            Row::Asking(ask) => {
+            Row::Asking(name, wants, hint) => {
                 let disc = ui.allocate_exact_size(Vec2::splat(DISC), Sense::hover()).0;
-                widgets::initial(ui, disc.center(), DISC / 2.0, &ask.name);
-                who_did(ui, theme, &ask.name, ask.wants(), 160.0);
-                label(ui, "Answer on your wrist", SMALL, theme.muted, false, 120.0);
+                widgets::initial(ui, disc.center(), DISC / 2.0, name);
+                who_did(ui, theme, name, wants, if *hint { 160.0 } else { 270.0 });
+                if *hint {
+                    label(ui, "Answer on your wrist", SMALL, theme.muted, false, 120.0);
+                }
             }
             Row::Listening => {
                 let disc = ui.allocate_exact_size(Vec2::splat(DISC), Sense::hover()).0;
@@ -600,6 +603,10 @@ mod tests {
         assert!(draw(&mut hud).is_empty());
         hud.state.hud.controlled_by = true;
         assert!(!draw(&mut hud).is_empty());
+        hud.state.asking.clear();
+        assert!(draw(&mut hud).is_empty());
+        hud.state.toy_asks = vec![crate::wrist::protocol::ToyAsk { id: 1, name: "Kim".into(), avatar: String::new(), control: "Lush".into() }];
+        assert!(!draw(&mut hud).is_empty());
     }
 
     #[test]
@@ -676,6 +683,7 @@ mod tests {
             HudCard::ALL.into_iter().for_each(|other| *hud.state.hud.on(other) = other == card);
             hud.state.hud.put(card, Spot::TopLeft);
             hud.state.asking = vec![Ask { peer_id: "1".into(), discord_id: "1".into(), name: name.into(), avatar: String::new(), app: true }];
+            hud.state.toy_asks = vec![crate::wrist::protocol::ToyAsk { id: 1, name: name.into(), avatar: String::new(), control: name.into() }];
             hud.state.activity = vec![Entry { at: now_ms(), who: name.into(), what: "turned on Ears".into() }];
             hud.state.leash = Some(Pull { who: name.into(), stretch: 0.5, right: 0.0, forward: 1.0 });
             hud.state.toys = (1..=4).map(|i| ToyRow { name: format!("Lovense Gemini {i}"), level: 0.5, touched: false, battery: None }).collect();

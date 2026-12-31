@@ -27,12 +27,13 @@ pub struct NotifySettings {
     pub viewers: bool,
     /// Stop everything and resume.
     pub stop: bool,
-    pub automations: bool
+    pub automations: bool,
+    pub requests: bool
 }
 
 impl Default for NotifySettings {
     fn default() -> Self {
-        Self { to: Target::Auto, shocks: true, toys: false, controls: false, viewers: true, stop: true, automations: false }
+        Self { to: Target::Auto, shocks: true, toys: false, controls: false, viewers: true, stop: true, automations: false, requests: true }
     }
 }
 

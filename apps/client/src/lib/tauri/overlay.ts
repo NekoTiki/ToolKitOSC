@@ -14,6 +14,7 @@ export interface OverlayNotify {
   viewers: boolean
   stop: boolean
   automations: boolean
+  requests: boolean
 }
 
 export interface OverlayPanel {
