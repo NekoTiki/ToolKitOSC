@@ -15,7 +15,9 @@ pub struct Policy {
     pub show_viewers: bool,
     /// Who may control you from their app: `off`, `discord` or `ask`.
     #[serde(default)]
-    pub remote_access: String
+    pub remote_access: String,
+    #[serde(default)]
+    pub same_instance: bool
 }
 
 /// The widest limits any viewer gets on a control: the profile's, opened up by every group rule.

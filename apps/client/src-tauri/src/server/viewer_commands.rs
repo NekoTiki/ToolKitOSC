@@ -14,7 +14,7 @@
 //!
 //! An AI assistant's command (see `crate::mcp`) goes through `assistant`: the same steps, as a
 //! viewer in the built-in Assistants group, minus what only makes sense for the share page.
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter};
 
 use super::limits::{self, VIEWER_LIVE_ID, VIEWER_PATTERN_ID};
+use super::same_instance::{self, Access};
 use super::viewer;
 
 /// The same fixed window as the relay's: 20 commands a second, 50 when signed in. Only clears a
@@ -30,6 +31,7 @@ const RATE_WINDOW: Duration = Duration::from_secs(1);
 const RATE_MAX: u32 = 20;
 const RATE_MAX_SIGNED_IN: u32 = 50;
 
+static LIVE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 static RATE: Mutex<Option<HashMap<String, (u32, Instant)>>> = Mutex::new(None);
 
 fn rate_limited(peer_id: &str, max: u32) -> bool {
@@ -47,6 +49,16 @@ fn rate_limited(peer_id: &str, max: u32) -> bool {
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
+}
+
+fn lets_go(command: &Value, was_live: bool) -> bool {
+    let value = command.get("value");
+    match text(command, "type") {
+        Some(crate::openshock::HOLD_TYPE) => value == Some(&json!(false)),
+        Some("bhaptics") => value == Some(&json!("hold")) && command.get("motors").and_then(Value::as_array).is_some_and(Vec::is_empty),
+        Some("intiface-pattern") => was_live && value == Some(&json!(VIEWER_LIVE_ID)) && command.get("level").and_then(Value::as_f64) == Some(0.0),
+        _ => false
+    }
 }
 
 /// One `{type: 'command', from, message}` from the server.
@@ -113,6 +125,11 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
         );
         return;
     }
+    let live = format!("{peer_id}:{control_id}");
+    let letting_go = command.as_ref().is_some_and(|command| lets_go(command, LIVE.lock().unwrap().contains(&live)));
+    if !letting_go && same_instance::check(app).is_some_and(|check| check.access(&viewer) != Access::Ok) {
+        return;
+    }
     // Deliberately no delay before this: a dragged slider's position on the share page waits for
     // this round trip.
     let max = if viewer.discord_id.is_some() { RATE_MAX_SIGNED_IN } else { RATE_MAX };
@@ -126,6 +143,11 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
     // Live values while a viewer records only move the toy: nothing to log, announce or show.
     if kind == Some("intiface-pattern") && pattern_id == Some(VIEWER_LIVE_ID) {
         if let (Some(control), Some(command)) = (&control, &command) {
+            if command.get("level").and_then(Value::as_f64) == Some(0.0) {
+                LIVE.lock().unwrap().remove(&live);
+            } else {
+                LIVE.lock().unwrap().insert(live);
+            }
             crate::controls::run(app, control, command, viewer_name);
         }
         return;
@@ -269,6 +291,19 @@ fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_letting_go_gets_past_the_instance_check() {
+        assert!(lets_go(&json!({ "type": "open-shock-hold", "value": false, "holdId": 1.0 }), true));
+        assert!(lets_go(&json!({ "type": "bhaptics", "value": "hold", "motors": [] }), true));
+        assert!(lets_go(&json!({ "type": "intiface-pattern", "value": "viewer-live", "level": 0.0 }), true));
+        assert!(!lets_go(&json!({ "type": "open-shock-hold", "value": true, "holdId": 1.0, "level": 0.1 }), true));
+        assert!(!lets_go(&json!({ "type": "bhaptics", "value": "hold", "motors": [1] }), true));
+        assert!(!lets_go(&json!({ "type": "bhaptics", "value": "tap", "motors": [] }), true));
+        assert!(!lets_go(&json!({ "type": "intiface-pattern", "value": "viewer-live", "level": 0.2 }), true));
+        assert!(!lets_go(&json!({ "type": "intiface-pattern", "value": "viewer-live", "level": 0.0 }), false));
+        assert!(!lets_go(&json!({ "type": "boolean", "value": false }), true));
+    }
 
     #[test]
     fn rate_limit_counts_per_peer_and_window() {

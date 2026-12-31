@@ -11,6 +11,7 @@ pub mod viewer_commands;
 pub mod limits;
 mod link;
 pub mod policy;
+pub mod same_instance;
 pub mod viewer;
 pub mod commands;
 
@@ -66,12 +67,24 @@ struct Inner {
     /// that's already up (a reload), so it learns what it missed.
     auth_success: Option<String>,
     client_list: Option<String>,
+    vrchat_account: Option<serde_json::Value>,
     /// The viewers connected now, from the last `client-list`, with names kept up to date.
     clients: Vec<serde_json::Value>,
     waiting: Vec<serde_json::Value>,
     /// The rules viewer commands are checked against (see `policy`). Kept across
     /// reconnects and webview reloads.
     policy: Option<policy::Policy>
+}
+
+impl Inner {
+    fn forget_session(&mut self) {
+        self.authed = false;
+        self.auth_success = None;
+        self.client_list = None;
+        self.vrchat_account = None;
+        self.clients.clear();
+        self.waiting.clear();
+    }
 }
 
 #[derive(Default)]
@@ -93,17 +106,16 @@ pub fn connect(app: &AppHandle, url: String, protocol_version: u32) {
         let same = inner.link.as_ref().is_some_and(|link| link.url == url && link.token == token);
 
         if same {
-            Some((inner.status, inner.auth_success.clone(), inner.client_list.clone()))
+            {
+            let account = inner.vrchat_account.as_ref().map(|account| serde_json::json!({ "type": "vrchat-account", "message": account }).to_string());
+            Some((inner.status, [inner.auth_success.clone(), account, inner.client_list.clone()]))
+        }
         } else {
             if let Some(old) = inner.link.take() {
                 let _ = old.tx.send(LinkCommand::Shutdown);
             }
             inner.next_id += 1;
-            inner.authed = false;
-            inner.auth_success = None;
-            inner.client_list = None;
-            inner.clients.clear();
-            inner.waiting.clear();
+            inner.forget_session();
 
             let id = inner.next_id;
             let app_version = app.package_info().version.to_string();
@@ -114,12 +126,12 @@ pub fn connect(app: &AppHandle, url: String, protocol_version: u32) {
         }
     };
 
-    if let Some((status, auth_success, client_list)) = replay {
+    if let Some((status, missed)) = replay {
         if let Some(status) = status {
             let _ = app.emit("server-status", status);
         }
         if status == Some(Status::Open) {
-            for text in [auth_success, client_list].into_iter().flatten() {
+            for text in missed.into_iter().flatten() {
                 let _ = app.emit("server-message", text);
             }
             emit_online(app);
@@ -142,11 +154,7 @@ pub fn refresh(app: &AppHandle) {
 pub fn disconnect(app: &AppHandle) {
     let link = {
         let mut inner = server(app).inner.lock().unwrap();
-        inner.authed = false;
-        inner.auth_success = None;
-        inner.client_list = None;
-        inner.clients.clear();
-        inner.waiting.clear();
+        inner.forget_session();
         inner.link.take()
     };
 
@@ -171,6 +179,7 @@ pub fn url(app: &AppHandle) -> Option<String> {
 /// The webview's rules, for checking viewer commands.
 pub fn set_policy(app: &AppHandle, policy: policy::Policy) {
     server(app).inner.lock().unwrap().policy = Some(policy);
+    same_instance::sync(app, false);
 }
 
 /// Whether the server signed us in, so it takes more than `auth-token`.
@@ -190,7 +199,16 @@ pub fn viewer_counts(app: &AppHandle) -> (usize, usize) {
 }
 
 fn online(app: &AppHandle) -> Vec<viewer::Online> {
-    viewer::online(&server(app).inner.lock().unwrap().clients)
+    let clients = server(app).inner.lock().unwrap().clients.clone();
+    let mut online = viewer::online(&clients);
+    if let Some(check) = same_instance::check(app) {
+        for client in clients.iter().filter_map(viewer::describe) {
+            if let Some(person) = online.iter_mut().find(|person| person.key == client.key) {
+                person.access = Some(check.access(&client));
+            }
+        }
+    }
+    online
 }
 
 fn emit_online(app: &AppHandle) {
@@ -311,11 +329,7 @@ fn set_status(app: &AppHandle, id: u64, status: Status) {
             return;
         }
         if status != Status::Open {
-            inner.authed = false;
-            inner.auth_success = None;
-            inner.client_list = None;
-            inner.clients.clear();
-            inner.waiting.clear();
+            inner.forget_session();
         }
         if inner.status == Some(status) {
             return;
@@ -365,6 +379,7 @@ fn on_message(app: &AppHandle, id: u64, text: String) -> After {
                 }
                 inner.clients = clients;
             }
+            Some("vrchat-account") => inner.vrchat_account = value.get("message").cloned(),
             Some("viewers-waiting") => {
                 let list = value.get("message").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
                 inner.waiting = list;
@@ -409,7 +424,12 @@ fn on_message(app: &AppHandle, id: u64, text: String) -> After {
     }
     if kind.as_deref() == Some("auth-success") {
         crate::setup::sync(app, true);
+        same_instance::sync(app, true);
         crate::addons::send_stats(app, true);
+    }
+
+    if matches!(kind.as_deref(), Some("client-list" | "vrchat-account")) {
+        same_instance::sync(app, false);
     }
 
     if kind.as_deref() == Some("command") {

@@ -8,6 +8,7 @@ import { useClientType } from '@renderer/composables/useClientType'
 import { useControls } from '@renderer/composables/useControls'
 import { notify } from '@renderer/composables/useNotifications'
 import { useRemoteAccess } from '@renderer/composables/useRemoteAccess'
+import { hostVrchat, useSameInstance } from '@renderer/composables/useSameInstance'
 import { useShareSettings } from '@renderer/composables/useShareSettings'
 import { useTheme } from '@renderer/composables/useTheme'
 import { serverWsUrl } from '@renderer/composables/useWebsocketSettings'
@@ -118,6 +119,7 @@ export function useWebsocketHost(): {
   const { controls: voiceFxControls } = useVoiceFxControl()
   const { clientType } = useClientType()
   const { remoteAccess } = useRemoteAccess()
+  const { sameInstance } = useSameInstance()
   const { shareSettings, showViewers } = useShareSettings()
   const { announceAction } = useChatbox()
   const { selectedPrimary, selectedSecondary } = useTheme()
@@ -162,7 +164,8 @@ export function useWebsocketHost(): {
   const policy = computed<ServerPolicy>(() => ({
     clientType: clientType.value,
     showViewers: showViewers.value,
-    remoteAccess: remoteAccess.value
+    remoteAccess: remoteAccess.value,
+    sameInstance: sameInstance.value
   }))
 
   watch(policy, (value) => void api.serverSetPolicy(JSON.parse(JSON.stringify(value))), { deep: true, immediate: true })
@@ -236,6 +239,8 @@ export function useWebsocketHost(): {
       useAiGenerationStatus().applyError(data.message)
     } else if (data.type === 'room-stats') {
       roomStats.value = data.message
+    } else if (data.type === 'vrchat-account') {
+      hostVrchat.value = data.message
     } else if (data.type === 'viewers-waiting') {
       waitingViewers.value = data.message
     } else if (data.type === 'server-notice') {
@@ -255,7 +260,10 @@ export function useWebsocketHost(): {
     status,
     (value) => {
       hostStatus.value = value
-      if (value !== 'OPEN') waitingViewers.value = []
+      if (value === 'OPEN') return
+
+      waitingViewers.value = []
+      hostVrchat.value = undefined
     },
     { immediate: true }
   )

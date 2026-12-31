@@ -51,7 +51,7 @@ const route = useRoute()
 const assistants = useAssistants()
 const router = useRouter()
 const toast = useToast()
-const { isOnline, sourcesOf, clearViewerActivity, deleteViewer } = useClientsDb()
+const { onlineClients, isOnline, sourcesOf, clearViewerActivity, deleteViewer } = useClientsDb()
 const { isBanned, ban, unban } = useBannedClientsDb()
 const { openModal: openBanModal } = useBanViewerModal()
 const { openModal: confirm } = useAreYouSureModal()
@@ -118,6 +118,13 @@ watch(
   },
   { immediate: true }
 )
+
+const selectedOnline = computed(() => (selected.value ? onlineClients.value.get(selected.value.key) : undefined))
+const placeOf = (client: Client): 'here' | 'elsewhere' | null => {
+  const access = onlineClients.value.get(client.key)?.access
+
+  return access === 'ok' ? 'here' : access === 'elsewhere' ? 'elsewhere' : null
+}
 
 const banned = computed(() => (selected.value ? isBanned(selected.value.ip, selected.value.discordId) : undefined))
 
@@ -431,6 +438,13 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
                   />
                   <span class="sr-only @[14rem]:not-sr-only">{{ SOURCES[source].label }}</span>
                 </span>
+                <UIcon
+                  v-if="placeOf(client)"
+                  :name="placeOf(client) === 'here' ? 'i-lucide-map-pin' : 'i-lucide-map-pin-off'"
+                  class="size-3.5 shrink-0"
+                  :class="placeOf(client) === 'here' ? 'text-success' : 'text-warning'"
+                  :title="placeOf(client) === 'here' ? 'In your instance' : 'Not in your instance'"
+                />
               </small>
             </RouterLink>
           </UContextMenu>
@@ -520,6 +534,11 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
               />
               <span class="max-lg:sr-only">{{ SOURCES[source].label }}</span>
             </span>
+            <span
+              v-if="placeOf(selected)"
+              class="rounded-full px-2.5 py-0.5"
+              :class="placeOf(selected) === 'here' ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'"
+            >{{ placeOf(selected) === 'here' ? 'In your instance' : 'Not in your instance' }}</span>
           </div>
         </div>
       </div>
@@ -590,6 +609,30 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
               <dd class="truncate font-mono">
                 {{ selected.discordId ?? '—' }}
               </dd>
+              <template v-if="selectedOnline?.access">
+                <dt class="text-muted">
+                  VRChat
+                </dt>
+                <dd class="min-w-0">
+                  <UButton
+                    v-if="selectedOnline.vrchat"
+                    size="sm"
+                    color="neutral"
+                    variant="subtle"
+                    icon="i-lucide-badge-check"
+                    trailing-icon="i-lucide-external-link"
+                    class="max-w-full"
+                    :aria-label="`${selectedOnline.vrchat.name}, verified. Open their VRChat profile`"
+                    :label="selectedOnline.vrchat.name"
+                    :ui="{ leadingIcon: 'text-success' }"
+                    @click="api.openUrl(`https://vrchat.com/home/user/${selectedOnline.vrchat.id}`)"
+                  />
+                  <span
+                    v-else
+                    class="text-muted"
+                  >No verified account</span>
+                </dd>
+              </template>
               <dt class="self-start pt-1 text-muted">
                 {{ maskedIps.length > 1 ? `IP addresses (${maskedIps.length})` : 'IP address' }}
               </dt>
