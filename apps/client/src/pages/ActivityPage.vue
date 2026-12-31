@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import ActivityStats from '@renderer/components/activity/ActivityStats.vue'
-import ViewerPatternValue, { stopViewerPatternPreview } from '@renderer/components/patterns/ViewerPatternValue.vue'
+import ViewerPatternDialog from '@renderer/components/patterns/ViewerPatternDialog.vue'
+import ViewerPatternValue from '@renderer/components/patterns/ViewerPatternValue.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import SegmentedControl from '@renderer/components/ui/SegmentedControl.vue'
 import { logRetentionDays, useActivityQuery } from '@renderer/composables/useActivity'
 import { useControls } from '@renderer/composables/useControls'
 import { useLiveQuery } from '@renderer/composables/useLiveQuery'
+import type { PatternCommand } from '@renderer/composables/useViewerPattern'
+import { stopViewerPatternPreview, withSamples } from '@renderer/composables/useViewerPattern'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
 import type { Command } from '@renderer/lib/tauri-bridge'
@@ -15,7 +18,7 @@ import { assistantName, commandOwner, viewerLookup } from '@renderer/utils/viewe
 import type { ControlTypes } from '@toolkitosc/shared-ui'
 import { isOpenShockCommandValue } from '@toolkitosc/shared-ui'
 import { CONTROL_TYPE_LABELS } from '@toolkitosc/shared-ui'
-import { computed, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 // Every command viewers sent, newest first, in one log with filters for time, viewer, control
@@ -103,8 +106,7 @@ const controlName = computed(() => {
 
 const TYPES: ControlTypes[] = ['boolean', 'button', 'slider', 'enum', 'open-shock-shocker', 'open-shock-fixed', 'open-shock-choice', 'open-shock-hold', 'intiface-toy', 'intiface-pattern', 'preset']
 
-// A viewer's own pattern carries its recording (see ViewerPatternValue.vue).
-const withSamples = (command: Command): (Command & { samples: number[] }) | null => (command.samples?.length ? (command as Command & { samples: number[] }) : null)
+const opened = ref<PatternCommand | null>(null)
 
 onBeforeUnmount(stopViewerPatternPreview)
 
@@ -315,6 +317,7 @@ const COLUMNS = 'grid-cols-[6.5rem_minmax(0,11rem)_minmax(0,1fr)_7.5rem_minmax(0
               v-if="withSamples(command)"
               :command="withSamples(command)!"
               :viewer-name="clientFor(command)?.displayName"
+              @open="opened = withSamples(command)"
             />
             <span
               v-else
@@ -330,6 +333,11 @@ const COLUMNS = 'grid-cols-[6.5rem_minmax(0,11rem)_minmax(0,1fr)_7.5rem_minmax(0
       icon="i-lucide-history"
       title="No activity"
       :description="query.range === 'all' && !query.control && !viewer && !query.type ? 'Nothing has been logged yet. Commands from viewers show up here.' : 'Nothing matches these filters.'"
+    />
+
+    <ViewerPatternDialog
+      v-model="opened"
+      :viewer-name="opened ? (clientFor(opened)?.displayName ?? assistantName(opened.peerId) ?? undefined) : undefined"
     />
   </PageLayout>
 </template>

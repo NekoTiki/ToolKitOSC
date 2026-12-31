@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
 import AssistantHistory from '@renderer/components/AssistantHistory.vue'
-import ViewerPatternValue, { stopViewerPatternPreview } from '@renderer/components/patterns/ViewerPatternValue.vue'
+import ViewerPatternDialog from '@renderer/components/patterns/ViewerPatternDialog.vue'
+import ViewerPatternValue from '@renderer/components/patterns/ViewerPatternValue.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useActivityQuery } from '@renderer/composables/useActivity'
@@ -15,6 +16,8 @@ import { useLiveQuery } from '@renderer/composables/useLiveQuery'
 import { centerOpen } from '@renderer/composables/useNotifications'
 import { viewersSetup } from '@renderer/composables/useSetup'
 import { MEMBERSHIP_DURATIONS, useViewerGroups } from '@renderer/composables/useViewerGroups'
+import type { PatternCommand } from '@renderer/composables/useViewerPattern'
+import { stopViewerPatternPreview, withSamples } from '@renderer/composables/useViewerPattern'
 import { shareWaiting } from '@renderer/composables/useWebsocketHost'
 import type { Client } from '@renderer/db/clients.db'
 import { db as clientsDb } from '@renderer/db/clients.db'
@@ -107,6 +110,8 @@ const assistantOnline = computed(() => assistants.value.some((assistant) => assi
 const selected = computed(() => clients.value.find((client) => client.id === selectedId.value) ?? null)
 
 onBeforeUnmount(stopViewerPatternPreview)
+
+const openedPattern = ref<PatternCommand | null>(null)
 
 // /viewers alone opens the first viewer (online ones first). One that a filter hides stays open.
 watch(
@@ -776,10 +781,11 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
             >
               <b class="min-w-0 flex-1 truncate font-medium text-highlighted">{{ command.controlName }}</b>
               <ViewerPatternValue
-                v-if="command.samples?.length"
-                :command="command as typeof command & { samples: number[] }"
+                v-if="withSamples(command)"
+                :command="withSamples(command)!"
                 :viewer-name="selected?.displayName"
                 class="max-w-[60%]"
+                @open="openedPattern = withSamples(command)"
               />
               <span
                 v-else
@@ -803,6 +809,11 @@ const formatDate = (timestamp: number): string => new Date(timestamp).toLocaleDa
       icon="i-lucide-users"
       title="No viewers yet"
       description="People who open your share link show up here, with what they used and ban controls."
+    />
+
+    <ViewerPatternDialog
+      v-model="openedPattern"
+      :viewer-name="selected?.displayName"
     />
   </PageLayout>
 </template>
