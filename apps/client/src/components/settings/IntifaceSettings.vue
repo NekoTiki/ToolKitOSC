@@ -3,6 +3,7 @@ import IntifaceServerForm from '@renderer/components/settings/IntifaceServerForm
 import SettingsColumns from '@renderer/components/settings/SettingsColumns.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
+import ToySyncSettings from '@renderer/components/settings/ToySyncSettings.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
 import { useAreYouSureModal } from '@renderer/composables/useAreYouSureModal'
 import type { IntifaceNetworkDevice, IntifaceServer } from '@renderer/composables/useIntiface'
@@ -303,6 +304,8 @@ const batteryTone = (level: number): string => (level <= 15 ? 'bg-error/15 text-
         </FormSection>
       </template>
       <template #right>
+        <ToySyncSettings />
+
         <FormSection
           title="Devices"
           description="Phones and PCs running Intiface that announce themselves on your network (mDNS broadcast, in Intiface Central's settings). Each is known by its name, so it's found again when its address changes."

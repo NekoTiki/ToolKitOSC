@@ -314,6 +314,7 @@ fn start(app: &AppHandle) {
 
 /// The add-on was turned off: patterns and toys stop first, then the connections close.
 fn stop(app: &AppHandle) {
+    crate::toys::sync::leave(app);
     crate::toys::patterns::stop_all(app);
     crate::toys::stop_all(app);
     let daemon = {

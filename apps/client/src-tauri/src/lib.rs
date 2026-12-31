@@ -22,6 +22,7 @@ mod owo;
 mod overlay;
 mod osc;
 mod presets;
+mod relay;
 mod remotes;
 mod secrets;
 mod server;
@@ -277,6 +278,15 @@ pub fn run() {
             toys::commands::toy_hold_free,
             toys::commands::toy_asks,
             toys::commands::toy_ask_answer,
+            toys::sync::commands::sync_view,
+            toys::sync::commands::sync_create,
+            toys::sync::commands::sync_join,
+            toys::sync::commands::sync_leave,
+            toys::sync::commands::sync_extend,
+            toys::sync::commands::sync_remove,
+            toys::sync::commands::sync_answer,
+            toys::sync::commands::sync_share_all,
+            toys::sync::commands::sync_share,
             // Avatar leash
             leash::commands::leash_settings,
             leash::commands::leash_save,

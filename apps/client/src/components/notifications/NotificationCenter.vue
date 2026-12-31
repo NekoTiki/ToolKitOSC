@@ -2,10 +2,12 @@
 import AssistantRequest from '@renderer/components/notifications/AssistantRequest.vue'
 import JoinRequest from '@renderer/components/notifications/JoinRequest.vue'
 import NoticeRow from '@renderer/components/notifications/NoticeRow.vue'
+import SyncRequest from '@renderer/components/notifications/SyncRequest.vue'
 import ToyRequest from '@renderer/components/notifications/ToyRequest.vue'
 import { useMcpApprovals } from '@renderer/composables/useMcpBridge'
 import { centerOpen, notices, unread } from '@renderer/composables/useNotifications'
 import { toyAsks } from '@renderer/composables/useToyAsks'
+import { syncRequests, tryToySync } from '@renderer/composables/useToySync'
 import { waitingViewers } from '@renderer/composables/useWebsocketHost'
 import type { RequestAnswer } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
@@ -20,7 +22,7 @@ const router = useRouter()
 const toast = useToast()
 const now = useNow({ interval: 30_000 })
 
-const pending = computed(() => approvals.value.length + waitingViewers.value.length + toyAsks.value.length)
+const pending = computed(() => approvals.value.length + waitingViewers.value.length + toyAsks.value.length + syncRequests.value.length)
 
 const title = computed(() => (pending.value ? `Notifications, ${pending.value} waiting for you` : 'Notifications'))
 
@@ -100,6 +102,39 @@ watch(
   { immediate: true }
 )
 
+const syncPopupId = (id: string): string => `sync-${id}`
+
+const answerSync = (id: string, yes: boolean): Promise<boolean> => tryToySync(api.syncAnswer(id, yes))
+
+watch(
+  syncRequests,
+  (list, before) => {
+    const old = new Set(before?.map((request) => request.id))
+    const current = new Set(list.map((request) => request.id))
+
+    old.forEach((id) => !current.has(id) && toast.remove(syncPopupId(id)))
+    if (centerOpen.value) return
+
+    for (const request of list.filter((request) => !old.has(request.id))) {
+      toast.add({
+        id: syncPopupId(request.id),
+        title: request.name,
+        description: request.wants,
+        avatar: request.avatar ? { src: request.avatar } : undefined,
+        icon: request.avatar ? undefined : 'i-lucide-link-2',
+        duration: POPUP_MS,
+        ui: { title: 'wrap-anywhere pr-6' },
+        actions: [
+          { label: request.yes, icon: 'i-lucide-check', onClick: () => void answerSync(request.id, true) },
+          { label: request.no, color: 'neutral', variant: 'subtle', onClick: () => void answerSync(request.id, false) }
+        ]
+      })
+    }
+  },
+  { immediate: true }
+)
+
+watch(centerOpen, (open) => open && syncRequests.value.forEach((request) => toast.remove(syncPopupId(request.id))))
 watch(centerOpen, (open) => open && toyAsks.value.forEach((ask) => toast.remove(toyPopupId(ask.id))))
 watch(centerOpen, (open) => open && waitingViewers.value.forEach((viewer) => toast.remove(popupId(viewer.peerId))))
 
@@ -151,6 +186,12 @@ const go = (to: string): void => {
             :key="ask.id"
             :ask="ask"
             @answer="answerToy(ask.id, $event)"
+          />
+          <SyncRequest
+            v-for="request in syncRequests"
+            :key="request.id"
+            :request="request"
+            @answer="answerSync(request.id, $event)"
           />
           <JoinRequest
             v-for="viewer in waitingViewers"

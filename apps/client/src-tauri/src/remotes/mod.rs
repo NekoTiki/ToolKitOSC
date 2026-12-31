@@ -397,24 +397,28 @@ pub fn send(app: &AppHandle, id: &str, kind: &str, message: Value) -> Result<(),
 }
 
 pub fn parse_link(input: &str, default_server: Option<&str>) -> Result<(String, String), String> {
+    parse_code_link(input, default_server, &["s", "share"], "That's not a share link")
+}
+
+pub fn parse_code_link(input: &str, default_server: Option<&str>, pages: &[&str], wrong: &str) -> Result<(String, String), String> {
     let input = input.trim().trim_end_matches('/');
     let valid = |code: &str| !code.is_empty() && code.len() <= 64 && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     let Some((scheme, rest)) = input.split_once("://") else {
         let server = default_server.ok_or("Paste the whole link")?;
-        return if valid(input) { Ok((server.trim_end_matches('/').to_owned(), input.to_owned())) } else { Err("That's not a share link".to_owned()) };
+        return if valid(input) { Ok((server.trim_end_matches('/').to_owned(), input.to_owned())) } else { Err(wrong.to_owned()) };
     };
     let scheme = match scheme.to_ascii_lowercase().as_str() {
         "https" | "wss" => "wss",
         "http" | "ws" => "ws",
-        _ => return Err("That's not a share link".to_owned())
+        _ => return Err(wrong.to_owned())
     };
     let rest = rest.split(['?', '#']).next().unwrap_or_default().trim_end_matches('/');
     let mut parts = rest.split('/');
-    let host = parts.next().filter(|host| !host.is_empty()).ok_or("That's not a share link")?;
+    let host = parts.next().filter(|host| !host.is_empty()).ok_or(wrong)?;
     let path: Vec<&str> = parts.collect();
     let code = match path.as_slice() {
-        ["s" | "share", code] if valid(code) => *code,
-        _ => return Err("That's not a share link".to_owned())
+        [page, code] if pages.contains(page) && valid(code) => *code,
+        _ => return Err(wrong.to_owned())
     };
     Ok((format!("{scheme}://{host}"), code.to_owned()))
 }
