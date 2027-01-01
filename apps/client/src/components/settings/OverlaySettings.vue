@@ -55,6 +55,7 @@ const EVENTS: { key: Exclude<keyof OverlayNotify, 'to'>; label: string; descript
   { key: 'toys', label: 'Toys', description: '"Sam set Lush to 80 %"' },
   { key: 'controls', label: 'Other controls', description: '"Alex turned on Ears"' },
   { key: 'viewers', label: 'Viewers joining', description: '"Mika joined · 4 watching"' },
+  { key: 'requests', label: 'Toy requests', description: '"Kim wants a turn on Lush". Never merged with anything else.' },
   { key: 'stop', label: 'Stop everything', description: '"Everything stopped" and "Controls resumed"' },
   { key: 'automations', label: 'Automations', description: '"Automation Headpat ran"' }
 ]

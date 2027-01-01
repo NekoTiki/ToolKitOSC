@@ -54,7 +54,7 @@ fn card_name(card: HudCard) -> (&'static str, &'static str) {
         HudCard::LastAction => ("Last action", "\"Sam set Lush to 60 %\" for a few seconds"),
         HudCard::RadialHelper => ("Radial helper", "The radial slot you touched and what it does"),
         HudCard::Remotes => ("Remotes", "A person in your radial who isn't connected"),
-        HudCard::ControlledBy => ("Requests", "Who asks to join or to control you"),
+        HudCard::ControlledBy => ("Requests", "Who asks to join, to control you or for a toy"),
         HudCard::Leash => ("Leash", "Who pulls, where and how hard"),
         HudCard::Toys => ("Toys", "Each toy's level"),
         HudCard::Warnings => ("Warnings", "An add-on that needs you"),
@@ -169,7 +169,8 @@ fn toasts(ui: &mut Ui, cx: &mut Cx, notify: &mut NotifySettings) {
     let [stop, automations] = widgets::columns(ui, ROW_HEIGHT);
     switch(ui, cx, stop, "Stop everything", "\"Everything stopped\"", &mut notify.stop);
     switch(ui, cx, automations, "Automations", "\"Headpat ran\"", &mut notify.automations);
-    let [test] = widgets::columns(ui, LINE_HEIGHT);
+    let [requests, test] = widgets::columns(ui, ROW_HEIGHT);
+    switch(ui, cx, requests, "Toy requests", "\"Kim wants a turn on Lush\"", &mut notify.requests);
     if widgets::action(ui, cx, test, "Send a test toast", "", false, true) {
         cx.actions.push(ToApp::TestToast);
     }

@@ -27,13 +27,14 @@ pub enum Kind {
     Viewer,
     Stop,
     Automation,
+    Request,
     Voice
 }
 
 impl Kind {
     /// Never merged with anything.
     fn alone(self) -> bool {
-        matches!(self, Kind::Shock | Kind::Stop | Kind::Voice)
+        matches!(self, Kind::Shock | Kind::Stop | Kind::Request | Kind::Voice)
     }
 }
 

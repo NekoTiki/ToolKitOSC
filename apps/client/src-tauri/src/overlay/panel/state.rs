@@ -38,6 +38,7 @@ pub fn build(app: &AppHandle) -> State {
         location: crate::instance::current(),
         remote: crate::remotes::avatar::panel(app),
         asking: crate::server::waiting(app),
+        toy_asks: crate::toys::holds::asks(app),
         avatars: crate::wardrobe::panel::view(app),
         voice: crate::voice_commands::hud(app),
         calibrations: panel.calibrations,

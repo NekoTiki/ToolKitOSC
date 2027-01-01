@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::state::AppState;
 use crate::types::{OscArg, OscMessage};
-use crate::wrist::protocol::Theme;
+use crate::wrist::protocol::{Theme, ToyAsk};
 use model::{NotifySettings, Target};
 use notify::{Kind, Toast};
 
@@ -133,6 +133,13 @@ pub fn viewer_command(app: &AppHandle, who: &str, control: Option<&serde_json::V
 pub fn viewers_joined(app: &AppHandle, names: Vec<String>, watching: usize) {
     for name in names {
         push(app, |n| n.viewers, Toast { kind: Kind::Viewer, who: Some(name), what: "joined".into(), detail: format!("{watching} watching") });
+    }
+}
+
+pub fn toy_asks_changed(app: &AppHandle, new: Vec<ToyAsk>) {
+    panel::refresh(app);
+    for ask in new {
+        push(app, |n| n.requests, Toast { kind: Kind::Request, what: ask.wants(), who: Some(ask.name), detail: "Answer on your wrist or in the app".into() });
     }
 }
 

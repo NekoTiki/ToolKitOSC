@@ -218,6 +218,8 @@ pub struct State {
     #[serde(default)]
     pub asking: Vec<Ask>,
     #[serde(default)]
+    pub toy_asks: Vec<ToyAsk>,
+    #[serde(default)]
     pub avatars: Option<Avatars>,
     #[serde(default)]
     pub voice: Voice,
@@ -355,6 +357,12 @@ pub struct ToyAsk {
     pub control: String
 }
 
+impl ToyAsk {
+    pub fn wants(&self) -> String {
+        format!("wants a turn on {}", self.control)
+    }
+}
+
 impl Ask {
     pub fn wants(&self) -> &'static str {
         if self.app { "wants to control you" } else { "wants to join" }
@@ -400,6 +408,7 @@ pub enum ToApp {
     Remote { id: String, action: Box<ToApp> },
     #[serde(rename_all = "camelCase")]
     Answer { peer_id: String, answer: Answer },
+    AnswerToy { id: u64, yes: bool },
     Stop,
     /// Only after the hold on Resume.
     Resume,

@@ -423,10 +423,10 @@ fn tell(app: &AppHandle, table: &Table) {
     let host = for_host(&entries);
     let online = crate::server::authed(app);
 
-    let (tell_server, tell_host, tell_asks) = {
+    let (tell_server, tell_host, new_asks) = {
         let mut told = holds(app).told.lock().unwrap();
         let server = online.then(|| (entries.clone(), show_names, asks.clone()));
-        let tell = (server.is_some() && told.server != server, told.host != host, told.asks != asking);
+        let tell = (server.is_some() && told.server != server, told.host != host, (told.asks != asking).then(|| asking.iter().filter(|ask| !told.asks.contains(ask)).cloned().collect()));
         *told = Told { server, host: host.clone(), asks: asking.clone() };
         tell
     };
@@ -436,8 +436,9 @@ fn tell(app: &AppHandle, table: &Table) {
     if tell_host {
         let _ = app.emit("toy-holds", host);
     }
-    if tell_asks {
+    if let Some(new) = new_asks {
         let _ = app.emit("toy-asks", asking);
+        crate::overlay::toy_asks_changed(app, new);
     }
 }
 
