@@ -9,6 +9,9 @@ use crate::wrist::ui::theme::{icon, FADER_HEIGHT, GAP, LINE_HEIGHT, LIST_GAP, RO
 use crate::wrist::ui::widgets;
 use crate::wrist::ui::{Cx, Place};
 
+const CHARGE_POINT: RangeInclusive<f32> = 70.0..=100.0;
+const CHARGE_STEP: f32 = 5.0;
+const CHARGE_HEIGHT: f32 = 62.0;
 const TABS: [&str; 4] = ["Wrist", "HUD", "Cards", "Toasts"];
 
 #[derive(Default)]
@@ -153,9 +156,16 @@ fn cards(ui: &mut Ui, cx: &mut Cx, hud: &mut HudSettings) -> Option<HudCard> {
 }
 
 fn toasts(ui: &mut Ui, cx: &mut Cx, notify: &mut NotifySettings) {
-    let targets = [("Auto", Target::Auto), ("XSOverlay", Target::Xsoverlay), ("OVR Toolkit", Target::Ovrtoolkit), ("Off", Target::Off)];
-    for ((label, target), rect) in targets.into_iter().zip(widgets::columns::<4>(ui, LINE_HEIGHT)) {
+    let targets = [("Auto", Target::Auto, 0.17), ("XSOverlay", Target::Xsoverlay, 0.24), ("OVR Toolkit", Target::Ovrtoolkit, 0.26), ("Off", Target::Off, 0.15)];
+    let mut line = widgets::take(ui, ui.available_width(), LINE_HEIGHT);
+    let width = line.width() - targets.len() as f32 * GAP;
+    for (label, target, share) in targets {
+        let rect = line.with_max_x(line.left() + width * share);
         pick(ui, cx, rect, label, &mut notify.to, target);
+        line.min.x = rect.right() + GAP;
+    }
+    if widgets::action(ui, cx, line, "Test", "", false, notify.to != Target::Off) {
+        cx.actions.push(ToApp::TestToast);
     }
     if notify.to == Target::Off {
         return;
@@ -169,11 +179,12 @@ fn toasts(ui: &mut Ui, cx: &mut Cx, notify: &mut NotifySettings) {
     let [stop, automations] = widgets::columns(ui, ROW_HEIGHT);
     switch(ui, cx, stop, "Stop everything", "\"Everything stopped\"", &mut notify.stop);
     switch(ui, cx, automations, "Automations", "\"Headpat ran\"", &mut notify.automations);
-    let [requests, test] = widgets::columns(ui, ROW_HEIGHT);
+    let [requests, headset] = widgets::columns(ui, CHARGE_HEIGHT);
     switch(ui, cx, requests, "Toy requests", "\"Kim wants a turn on Lush\"", &mut notify.requests);
-    if widgets::action(ui, cx, test, "Send a test toast", "", false, true) {
-        cx.actions.push(ToApp::TestToast);
-    }
+    let off = CHARGE_POINT.start() - CHARGE_STEP;
+    let mut point = notify.headset_charge.map_or(off, f32::from);
+    fader(ui, cx, headset, "Headset charge", &mut point, off..=*CHARGE_POINT.end(), CHARGE_STEP, |point| if point < *CHARGE_POINT.start() { "Off".to_owned() } else { format!("{point:.0} %") });
+    notify.headset_charge = (point > off).then_some(point as u8);
 }
 
 impl Overlay {

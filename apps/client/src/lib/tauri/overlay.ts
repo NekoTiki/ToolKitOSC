@@ -15,6 +15,7 @@ export interface OverlayNotify {
   stop: boolean
   automations: boolean
   requests: boolean
+  headsetCharge: number | null
 }
 
 export interface OverlayPanel {

@@ -182,6 +182,7 @@ fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
         }
         ToApp::Placed { at, wrist_at } => super::super::set_place(app, *at, *wrist_at),
         ToApp::Calibrated { fix, seen } => super::super::calibrated(app, *fix, *seen),
+        ToApp::HeadsetCharged { level } => super::super::headset_charged(app, *level),
         ToApp::Stop => crate::setup::stop::stop_now(app),
         ToApp::Resume => crate::setup::stop::resume(app),
         // A profile deleted since is ignored.
