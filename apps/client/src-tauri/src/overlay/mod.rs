@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::state::AppState;
 use crate::types::{OscArg, OscMessage};
-use crate::wrist::protocol::{Theme, ToyAsk};
+use crate::wrist::protocol::{SyncAsk, Theme, ToyAsk};
 use model::{NotifySettings, Target};
 use notify::{Kind, Toast};
 
@@ -141,6 +141,13 @@ pub fn toy_asks_changed(app: &AppHandle, new: Vec<ToyAsk>) {
     let how = if crate::addons::is_on(app, "voicecommands") { "Answer on your wrist, or say accept or refuse" } else { "Answer on your wrist or in the app" };
     for ask in new {
         push(app, |n| n.requests, Toast { kind: Kind::Request, what: ask.wants(), who: Some(ask.name), detail: how.into() });
+    }
+}
+
+pub fn sync_asks_changed(app: &AppHandle, new: Vec<SyncAsk>) {
+    panel::refresh(app);
+    for ask in new {
+        push(app, |n| n.requests, Toast { kind: Kind::Request, who: Some(ask.name), what: ask.wants, detail: "Answer on your wrist or in the app".into() });
     }
 }
 

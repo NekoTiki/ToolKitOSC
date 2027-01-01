@@ -105,6 +105,15 @@ impl State {
         member.and_then(|member| member.toys.iter().find(|toy| toy.id == end.toy)).map_or("toy", |toy| &toy.name)
     }
 
+    pub fn brief(&self, link: &Link) -> String {
+        let mine = link.my_end(&self.you).map_or("toy", |end| self.toy_name(end));
+        match (link.both, link.drives(&self.you)) {
+            (true, _) => format!("wants to link your {mine} both ways"),
+            (false, true) => format!("wants to drive your {mine}"),
+            (false, false) => format!("wants your {mine} to drive theirs")
+        }
+    }
+
     pub fn wants(&self, link: &Link) -> String {
         let (from, to) = (self.toy_name(&link.from), self.toy_name(&link.to));
         let mine = link.from.member == self.you;

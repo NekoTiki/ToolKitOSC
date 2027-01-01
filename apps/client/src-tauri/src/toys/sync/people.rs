@@ -120,6 +120,7 @@ pub(super) fn requests(inner: &Inner) -> impl Iterator<Item = Request> + '_ {
         name: invite.from.name.clone(),
         avatar: invite.from.avatar.clone(),
         wants: if busy { "Invites you to their toy sync group. You'd leave the one you're in" } else { "Invites you to their toy sync group" }.into(),
+        brief: "invites you to sync toys".into(),
         yes: "Join",
         no: "No",
         toy: None

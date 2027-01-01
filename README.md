@@ -260,6 +260,7 @@ The client release needs these set in the repository's Actions settings:
 | Command             | Description                             |
 | ------------------- | --------------------------------------- |
 | `npm run dev`       | Launch server + client with the dev CLI |
+| `npm run dev:sync`  | Fake people and toys for sync groups    |
 | `npm run lint`      | ESLint across the whole repo            |
 | `npm run format`    | Prettier across the whole repo          |
 | `npm run typecheck` | Type-check every workspace              |

@@ -300,7 +300,7 @@ fn needs_you(state: &protocol::State, now: u64) -> Vec<Spot> {
     let hud = &state.hud;
     let asks = state.voice.answer.as_ref().is_some_and(|answer| answer.waits_for_yes(now));
     let failing = state.addons.iter().any(|addon| matches!(addon.state, crate::addons::State::Warn | crate::addons::State::Error));
-    let cards = [(HudCard::VoiceCommands, asks), (HudCard::ControlledBy, !state.asking.is_empty() || !state.toy_asks.is_empty()), (HudCard::Warnings, failing)];
+    let cards = [(HudCard::VoiceCommands, asks), (HudCard::ControlledBy, !state.asking.is_empty() || !state.toy_asks.is_empty() || !state.sync_asks.is_empty()), (HudCard::Warnings, failing)];
     cards.into_iter().filter(|(card, wanted)| *wanted && hud.is_on(*card)).map(|(card, _)| hud.spot_of(card)).collect()
 }
 

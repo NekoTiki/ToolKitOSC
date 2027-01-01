@@ -181,6 +181,21 @@ mod tests {
     }
 
     #[test]
+    fn a_real_message_from_the_server_plays_the_linked_toy() {
+        let state: State = serde_json::from_str(
+            r#"{"you":"83","code":"bmww5vxz","creator":"82","leftMs":3597981,"maxMembers":10,"members":[
+                {"id":"82","name":"A","avatar":"","toys":[{"id":"t1","name":"Fake Lush","motors":["Vibrate"],"online":true}],"paused":false,"online":true},
+                {"id":"83","name":"B","avatar":"","toys":[{"id":"t2","name":"Fake Edge","motors":["Vibrate","Vibrate"],"online":true}],"paused":false,"online":true}],
+                "waiting":[],"links":[{"id":"b759b874","from":{"member":"82","toy":"t1"},"to":{"member":"83","toy":"t2"},"both":true,"by":"82","on":true}]}"#
+        )
+        .unwrap();
+        let toys: Levels = serde_json::from_str(r#"{"t1":{"motors":[0.6],"viewer":true}}"#).unwrap();
+        let now = Instant::now();
+        let driven = &incoming(&state, &state.links, &HashMap::from([("82".to_owned(), Heard { toys, at: now })]), now)["t2"];
+        assert_eq!((driven.motors.as_slice(), driven.viewers), ([0.6, 0.6].as_slice(), true));
+    }
+
+    #[test]
     fn nothing_plays_that_you_did_not_accept() {
         let state = state(vec![link("1", "kim", "me", true, true)]);
         let now = Instant::now();

@@ -129,7 +129,8 @@ impl Hud {
                     rows.extend(away.take(MAX_REMOTE_LINES).map(|folder| (ROW, 1.0, Row::RemoteAway(folder))));
                 }
                 HudCard::ControlledBy => rows.extend(state.asking.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(&ask.name, ask.wants().to_owned(), true)))
-                    .chain(state.toy_asks.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(&ask.name, ask.wants(), false))))),
+                    .chain(state.toy_asks.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(&ask.name, ask.wants(), false))))
+                    .chain(state.sync_asks.iter().take(MAX_REMOTE_LINES).map(|ask| (ROW, 1.0, Row::Asking(&ask.name, ask.wants.clone(), false))))),
                 HudCard::Leash => rows.extend(state.leash.is_some().then_some((ROW, 1.0, Row::Leash))),
                 HudCard::Toys => rows.extend((!toys.is_empty()).then_some((TOYS_ROW, 1.0, Row::Toys(&toys)))),
                 HudCard::VoiceCommands => {
@@ -607,6 +608,13 @@ mod tests {
         assert!(draw(&mut hud).is_empty());
         hud.state.toy_asks = vec![crate::wrist::protocol::ToyAsk { id: 1, name: "Kim".into(), avatar: String::new(), control: "Lush".into() }];
         assert!(!draw(&mut hud).is_empty());
+        hud.state.toy_asks.clear();
+        hud.state.sync_asks = vec![sync_ask("Kim")];
+        assert!(!draw(&mut hud).is_empty());
+    }
+
+    fn sync_ask(name: &str) -> crate::wrist::protocol::SyncAsk {
+        crate::wrist::protocol::SyncAsk { id: "link:1".into(), name: name.into(), wants: format!("wants to link your {name} both ways"), yes: "Link them".into(), no: "No".into() }
     }
 
     #[test]
@@ -684,6 +692,7 @@ mod tests {
             hud.state.hud.put(card, Spot::TopLeft);
             hud.state.asking = vec![Ask { peer_id: "1".into(), discord_id: "1".into(), name: name.into(), avatar: String::new(), app: true }];
             hud.state.toy_asks = vec![crate::wrist::protocol::ToyAsk { id: 1, name: name.into(), avatar: String::new(), control: name.into() }];
+            hud.state.sync_asks = vec![sync_ask(name)];
             hud.state.activity = vec![Entry { at: now_ms(), who: name.into(), what: "turned on Ears".into() }];
             hud.state.leash = Some(Pull { who: name.into(), stretch: 0.5, right: 0.0, forward: 1.0 });
             hud.state.toys = (1..=4).map(|i| ToyRow { name: format!("Lovense Gemini {i}"), level: 0.5, touched: false, battery: None }).collect();

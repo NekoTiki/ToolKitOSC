@@ -218,6 +218,11 @@ fn act(app: &AppHandle, action: ToApp, following: &mut Following) {
                 tracing::debug!("Panel: couldn't answer {id}: {err}");
             }
         }
+        ToApp::AnswerSync { id, yes } => {
+            if let Err(err) = crate::toys::sync::answer(app, id, *yes) {
+                tracing::debug!("Panel: couldn't answer {id}: {err}");
+            }
+        }
         ToApp::Answer { peer_id, answer } => {
             if let Err(err) = crate::server::answer_request(app, peer_id, *answer) {
                 tracing::debug!("Panel: couldn't answer {peer_id}: {err}");
