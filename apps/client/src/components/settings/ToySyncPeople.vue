@@ -13,7 +13,7 @@ const invite = async ({ id, name }: SyncPerson): Promise<void> => {
 </script>
 
 <template>
-  <div class="grid gap-2">
+  <div class="grid grid-cols-1 gap-2">
     <h3 class="text-sm font-medium text-highlighted">
       People you synced with
     </h3>

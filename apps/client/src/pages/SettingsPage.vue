@@ -54,7 +54,7 @@ const SECTIONS: Section[] = [
   { key: 'data', label: 'Data & logs', description: 'Activity log and bans', icon: 'i-lucide-database', component: DataSettings },
   { key: 'about', label: 'About & updates', description: 'Version and updates', icon: 'i-lucide-info', component: AboutSettings, wide: true, subpages: { credits: { label: 'Credits', component: CreditsSettings } } },
   { key: 'openshock', label: 'OpenShock', description: 'API key and shockers', icon: 'material-symbols:electric-bolt', component: OpenShockSettings, addon: 'openshock', columns: true },
-  { key: 'intiface', label: 'Intiface', description: 'Connection and toys', icon: 'mdi:vibrate', component: IntifaceSettings, addon: 'intiface', columns: true },
+  { key: 'intiface', label: 'Intiface', description: 'Connection and toys', icon: 'mdi:vibrate', component: IntifaceSettings, addon: 'intiface', wide: true },
   { key: 'microphones', label: 'Microphones', description: 'Mute for desktop, VR and headset apps · beta', icon: 'i-lucide-mic', component: MicrophonesSettings, addon: 'microphones', columns: true },
   { key: 'bhaptics', label: 'bHaptics', description: 'Player and your gear · beta', icon: 'i-lucide-shirt', component: BhapticsSettings, addon: 'bhaptics', columns: true },
   { key: 'owo', label: 'OWO', description: 'The OWO app and your suit · beta', icon: 'i-lucide-zap', component: OwoSettings, addon: 'owo', columns: true },
@@ -158,7 +158,7 @@ const statusDot = (addonId: string): string => {
     >
       <div
         class="grid grid-cols-1 gap-3.5"
-        :class="{ 'max-w-3xl': sectionOff || !section.wide, '@5xl:max-w-[97rem]': section.columns && !sectionOff }"
+        :class="{ 'max-w-3xl': sectionOff || !section.wide, '@5xl:max-w-388': section.columns && !sectionOff }"
       >
         <AddonOff
           v-if="sectionOff"
