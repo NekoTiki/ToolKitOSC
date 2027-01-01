@@ -53,6 +53,7 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   (e: 'command', command: CommandWithoutIds): void
   (e: 'free'): void
+  (e: 'ask'): void
   (e: 'make-pattern'): void
 }>()
 
@@ -74,7 +75,7 @@ const unavailableReason = computed(
   () => props.control.unavailableReason ?? UNAVAILABLE_REASON[props.control.type] ?? 'Not available right now'
 )
 
-const { holds } = useToyHolds()
+const { holds, asking } = useToyHolds()
 const hold = computed(() => holds.value[props.control.id])
 
 const now = ref(Date.now())
@@ -113,14 +114,22 @@ provide(
 
 // Locked/unavailable/offline tiles show a hatched scrim with the reason at the bottom, instead of
 // the old full black cover - the tile's name and state stay readable underneath.
-const blocker = computed<{ icon: string; label: string } | null>(() => {
+const blocker = computed<{ icon: string; label: string; held?: boolean } | null>(() => {
   if (props.offline) return { icon: 'i-lucide-wifi-off', label: 'Host offline' }
   if (props.blocked) return { icon: 'i-lucide-map-pin-off', label: props.blocked }
   if (props.locked) return { icon: 'i-lucide-lock', label: 'Locked' }
   if (props.unavailable) return { icon: 'i-lucide-shield-off', label: unavailableReason.value }
-  if (hold.value && !hold.value.canFree) return { icon: 'i-lucide-hand', label: toyHoldLabel(hold.value, now.value) }
+  if (hold.value && !hold.value.canFree) return { icon: 'i-lucide-hand', label: toyHoldLabel(hold.value, now.value), held: true }
 
   return null
+})
+
+const askLabel = computed(() => {
+  if (!blocker.value?.held || hold.value?.barred || !asking.value.allowed) return ''
+  if (asking.value.asked === props.control.id) return 'Asked the host'
+  if (asking.value.asked) return ''
+
+  return asking.value.refused ? 'Not this time' : 'Ask the host'
 })
 </script>
 
@@ -260,10 +269,23 @@ const blocker = computed<{ icon: string; label: string } | null>(() => {
 
     <div
       v-if="blocker"
-      class="absolute inset-0 z-20 flex cursor-not-allowed items-end rounded-panel bg-black/45 bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgb(255_255_255/0.05)_10px_20px)] p-(--tile-pad)"
+      class="absolute inset-0 z-20 flex cursor-not-allowed flex-col items-start justify-end gap-2 rounded-panel bg-black/45 bg-[repeating-linear-gradient(135deg,transparent_0_10px,rgb(255_255_255/0.05)_10px_20px)] p-(--tile-pad)"
       @click.stop
     >
-      <span class="flex min-w-0 items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-xs font-medium text-warning">
+      <button
+        v-if="askLabel"
+        type="button"
+        class="flex min-h-10 max-w-full items-center gap-1.5 rounded-full bg-primary px-2.5 text-[13px] font-semibold text-inverted enabled:cursor-pointer enabled:hover:bg-primary/85 disabled:bg-black/70 disabled:text-muted"
+        :disabled="askLabel !== 'Ask the host'"
+        @click="$emit('ask')"
+      >
+        <UIcon
+          name="i-lucide-bell-ring"
+          class="size-4 shrink-0"
+        />
+        <span class="truncate">{{ askLabel }}</span>
+      </button>
+      <span class="flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-xs font-medium text-warning">
         <UIcon
           :name="blocker.icon"
           class="size-3.5 shrink-0"

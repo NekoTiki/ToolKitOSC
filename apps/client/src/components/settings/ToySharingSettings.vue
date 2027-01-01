@@ -74,6 +74,12 @@ const patternSecs = computed({
         />
       </UFormField>
     </div>
+    <USwitch
+      v-if="toySharing.oneAtATime"
+      v-model="toySharing.asks"
+      label="Let viewers ask you for a toy in use"
+      description="Only you see who asks. Say yes and it's theirs; say no and they can ask again after a minute."
+    />
     <p
       v-if="toySharing.oneAtATime"
       class="text-[13px] text-muted"

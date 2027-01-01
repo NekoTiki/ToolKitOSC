@@ -1,8 +1,8 @@
-import type { HostToyHold, ToyHoldState } from '#shared/types/protocol'
+import type { HostToyHoldsMessage, ToyHoldsMessage, ToyHoldState } from '#shared/types/protocol'
 
-export type StoredHolds = { controls: Record<string, HostToyHold[]>; at: number }
+export type StoredHolds = HostToyHoldsMessage & { at: number }
 
-export const toyHoldsFor = (stored: StoredHolds | undefined, peerId: string, now = Date.now()): Record<string, ToyHoldState> => {
+export const toyHoldsFor = (stored: StoredHolds | undefined, peerId: string, now = Date.now()): ToyHoldsMessage => {
   const mine: Record<string, ToyHoldState> = {}
 
   for (const [controlId, holds] of Object.entries(stored?.controls ?? {})) {
@@ -23,5 +23,8 @@ export const toyHoldsFor = (stored: StoredHolds | undefined, peerId: string, now
     }
   }
 
-  return mine
+  const asked = stored?.asking?.find((ask) => ask.peerIds.includes(peerId))?.controlId
+  const refused = stored?.refused?.find((refusal) => refusal.peerIds.includes(peerId))
+
+  return { controls: mine, canAsk: stored?.canAsk === true, ...(asked && { asked }), ...(refused && { refusedMs: refused.leftMs }) }
 }

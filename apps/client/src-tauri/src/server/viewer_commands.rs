@@ -111,19 +111,7 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
         return;
     }
 
-    if let Some(ban) = crate::setup::viewers::banned(app, &viewer.ip, viewer.discord_id.as_deref()) {
-        super::send_message(app, "client-banned", json!({ "peerId": peer_id, "scope": ban.scope, "reason": ban.reason }));
-        return;
-    }
-    // The server keeps everyone else waiting; this holds if it didn't (an older server).
-    let not_let_in = policy.client_type == "approved" && !viewer.discord_id.as_deref().is_some_and(|id| crate::setup::viewers::is_approved(app, id));
-    let refused = if viewer.from_app { !remote_allowed(app, &policy.remote_access, &viewer) } else { !viewer::passes_client_check(&policy.client_type, &viewer) || not_let_in };
-    if refused {
-        super::send_message(
-            app,
-            "client-invalid",
-            json!({ "peerId": peer_id, "reason": "Client failed validation", "type": policy.client_type })
-        );
+    if !admitted(app, &policy, &viewer) {
         return;
     }
     let live = format!("{peer_id}:{control_id}");
@@ -133,9 +121,7 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
     }
     // Deliberately no delay before this: a dragged slider's position on the share page waits for
     // this round trip.
-    let max = if viewer.discord_id.is_some() { RATE_MAX_SIGNED_IN } else { RATE_MAX };
-    if rate_limited(peer_id, max) {
-        super::send_message(app, "rate-limited", json!({ "peerId": peer_id, "reason": "You are sending commands too quickly - slow down." }));
+    if too_fast(app, &viewer) {
         return;
     }
 
@@ -171,6 +157,58 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
     let mut reply = accepted;
     reply["peerId"] = json!(peer_id);
     super::send_message(app, "command-accepted", reply);
+}
+
+fn admitted(app: &AppHandle, policy: &super::policy::Policy, viewer: &viewer::Viewer) -> bool {
+    let peer_id = &viewer.peer_id;
+    if let Some(ban) = crate::setup::viewers::banned(app, &viewer.ip, viewer.discord_id.as_deref()) {
+        super::send_message(app, "client-banned", json!({ "peerId": peer_id, "scope": ban.scope, "reason": ban.reason }));
+        return false;
+    }
+    // The server keeps everyone else waiting; this holds if it didn't (an older server).
+    let not_let_in = policy.client_type == "approved" && !viewer.discord_id.as_deref().is_some_and(|id| crate::setup::viewers::is_approved(app, id));
+    let refused = if viewer.from_app { !remote_allowed(app, &policy.remote_access, viewer) } else { !viewer::passes_client_check(&policy.client_type, viewer) || not_let_in };
+    if refused {
+        super::send_message(
+            app,
+            "client-invalid",
+            json!({ "peerId": peer_id, "reason": "Client failed validation", "type": policy.client_type })
+        );
+    }
+    !refused
+}
+
+fn too_fast(app: &AppHandle, viewer: &viewer::Viewer) -> bool {
+    let max = if viewer.discord_id.is_some() { RATE_MAX_SIGNED_IN } else { RATE_MAX };
+    let limited = rate_limited(&viewer.peer_id, max);
+    if limited {
+        super::send_message(app, "rate-limited", json!({ "peerId": viewer.peer_id, "reason": "You are sending commands too quickly - slow down." }));
+    }
+    limited
+}
+
+pub fn ask_for_toy(app: &AppHandle, envelope: &Value) {
+    if crate::automations::is_paused(app) {
+        return;
+    }
+    let message = envelope.get("message").unwrap_or(&Value::Null);
+    let (Some(peer_id), Some(group_id), Some(control_id)) = (text(envelope, "from"), text(message, "groupId"), text(message, "controlId")) else {
+        return;
+    };
+    let Some((policy, client)) = super::policy_and_client(app, peer_id) else {
+        return;
+    };
+    let Some(viewer) = viewer::describe(&client) else {
+        return;
+    };
+    if !admitted(app, &policy, &viewer) || same_instance::check(app).is_some_and(|check| check.access(&viewer) != Access::Ok) || too_fast(app, &viewer) || crate::setup::is_group_hidden(app, group_id) {
+        return;
+    }
+    let groups = crate::setup::viewers::groups_of(app, &viewer.key);
+    let control = crate::setup::find_control(app, group_id, control_id).map(|control| limits::resolve_control_for_viewer(&control, &groups));
+    if let Some(control) = control.filter(|control| !crate::overlay::panel::pinned::is_locked(control)) {
+        holds::ask(app, &viewer, &control);
+    }
 }
 
 /// Remote access, checked again here in case the server didn't (an older one).

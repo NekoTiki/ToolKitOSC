@@ -44,7 +44,7 @@ export {
   NEUTRAL_COLOR_FAMILIES,
   SHADES
 } from './composables/useTheme'
-export type { ToyHold } from './composables/useToyHolds'
+export type { ToyAsking, ToyHold } from './composables/useToyHolds'
 export { toyHoldLabel, useToyHolds } from './composables/useToyHolds'
 export type { ToyLevels } from './composables/useToyLevels'
 export { useToyLevels } from './composables/useToyLevels'

@@ -170,6 +170,20 @@ export interface HostToyHold {
   barred?: boolean
 }
 
+export interface HostToyHoldsMessage {
+  controls: Record<string, HostToyHold[]>
+  canAsk?: boolean
+  asking?: { controlId: string; peerIds: string[] }[]
+  refused?: { peerIds: string[]; leftMs: number }[]
+}
+
+export interface ToyHoldsMessage {
+  controls: Record<string, ToyHoldState>
+  canAsk?: boolean
+  asked?: string
+  refusedMs?: number
+}
+
 export interface ToyHoldState {
   by: string | null
   leftMs?: number
@@ -430,7 +444,7 @@ export type HostToServerMessage =
   | WsEnvelope<'client-invalid', ClientInvalidMessage>
   | WsEnvelope<'client-banned', ClientBannedMessage>
   | WsEnvelope<'rate-limited', RateLimitedMessage>
-  | WsEnvelope<'toy-holds', { controls: Record<string, HostToyHold[]> }>
+  | WsEnvelope<'toy-holds', HostToyHoldsMessage>
   | WsEnvelope<'share-settings', ShareSettingsMessage>
   | WsEnvelope<'command-accepted', CommandAcceptedMessage>
   | WsEnvelope<'pause-state', PauseStateMessage>
@@ -446,6 +460,7 @@ export type ServerToHostMessage =
   | WsEnvelope<'auth-error', string>
   | WsEnvelope<'protocol-mismatch', ProtocolMismatchMessage>
   | (WsEnvelope<'command', ControlCommand> & { from: string })
+  | (WsEnvelope<'toy-ask', { groupId: string; controlId: string }> & { from: string })
   | (WsEnvelope<'update-username', { displayName: string }> & { from: string })
   | WsEnvelope<'client-list', ClientListEntry[]>
   | WsEnvelope<'ai-credits-update', AiCreditsUpdateMessage>
@@ -477,7 +492,7 @@ export type ServerToViewerMessage =
   | WsEnvelope<'client-banned', ClientBannedMessage>
   | WsEnvelope<'rate-limited', RateLimitedMessage>
   | WsEnvelope<'theme-update', ThemeUpdateMessage>
-  | WsEnvelope<'toy-holds', { controls: Record<string, ToyHoldState> }>
+  | WsEnvelope<'toy-holds', ToyHoldsMessage>
   | WsEnvelope<'welcome', string>
   | WsEnvelope<'presence', PresenceMessage>
   | WsEnvelope<'viewer-action', ViewerActionMessage>
@@ -500,6 +515,7 @@ export type ServerToViewerMessage =
 // Browser viewer -> server, over /ws/[roomId].
 export type ViewerToServerMessage =
   | WsEnvelope<'command', ControlCommand>
+  | WsEnvelope<'toy-ask', { groupId: string; controlId: string }>
   | WsEnvelope<'update-username', { displayName: string }>
   | WsEnvelope<'viewer-auth', ViewerAuthMessage>
 

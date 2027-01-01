@@ -208,7 +208,7 @@ export const sendToEveryoneInRoom = (roomId: RoomId, data: unknown) => {
 
 const toyHoldsMessage = (roomId: RoomId, sessionId: string) => ({
   type: 'toy-holds',
-  message: { controls: toyHoldsFor(hostToyHolds.get(roomId), sessionId) }
+  message: toyHoldsFor(hostToyHolds.get(roomId), sessionId)
 })
 
 export const sendToyHolds = (roomId: RoomId) => {
@@ -518,7 +518,7 @@ export default defineWebSocketHandler({
 
     const data = JSON.parse(message.text()) as ViewerToServerMessage
 
-    if (data.type === 'command' || data.type === 'update-username') {
+    if (data.type === 'command' || data.type === 'toy-ask' || data.type === 'update-username') {
       // Ingress-level rate limit: catches a flooding viewer before it ever reaches the host, on
       // top of (not instead of) the host's own per-executed-command limit (see apps/client's
       // useWebsocketHost.ts) - the host's limit only sees commands that got this far and passed
@@ -547,6 +547,8 @@ export default defineWebSocketHandler({
         // (apps/client/src-tauri/src/server/viewer_commands.rs), which clamps the value and answers
         // with command-accepted. Viewers and the stats only ever see what it accepted.
         if (typeof data.message?.groupId !== 'string' || typeof data.message?.controlId !== 'string' || typeof data.message?.type !== 'string') return
+      } else if (data.type === 'toy-ask') {
+        if (hostPaused.has(roomId) || typeof data.message?.groupId !== 'string' || typeof data.message?.controlId !== 'string') return
       } else {
         // Mirror the host's copy (see useWebsocketHost.ts), so the new name shows in everyone's list.
         const client = clientList.get(roomId)?.get(sessionId)

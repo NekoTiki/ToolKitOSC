@@ -30,6 +30,11 @@ pub fn remotes_command(app: AppHandle, id: String, command: Value) -> Result<(),
 }
 
 #[tauri::command]
+pub fn remotes_ask(app: AppHandle, id: String, group_id: String, control_id: String) -> Result<(), String> {
+    super::send(&app, &id, "toy-ask", serde_json::json!({ "groupId": group_id, "controlId": control_id }))
+}
+
+#[tauri::command]
 pub fn remotes_radial(app: AppHandle) -> RadialView {
     super::avatar::view(&app)
 }
