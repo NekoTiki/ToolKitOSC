@@ -87,6 +87,7 @@ pub struct AppState {
     /// What was last sent to each toy (see `toys`).
     pub toys: Toys,
     pub toy_holds: crate::toys::holds::Holds,
+    pub toy_sync: crate::toys::sync::ToySync,
     /// Patterns playing now (see `toys::patterns`).
     pub patterns: Patterns,
     /// The host's recorded patterns (see `toys::saved`).
@@ -135,6 +136,7 @@ impl Default for AppState {
             intiface: Intiface::default(),
             toys: Toys::default(),
             toy_holds: Default::default(),
+            toy_sync: crate::toys::sync::ToySync::default(),
             patterns: Patterns::default(),
             saved_patterns: Saved::default(),
             haptics: Haptics::default(),

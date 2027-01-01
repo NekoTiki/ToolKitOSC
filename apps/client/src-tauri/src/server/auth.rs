@@ -157,6 +157,7 @@ pub fn set_token(app: &AppHandle, url: &str, token: Option<String>) -> Result<()
     emit(app);
     super::refresh(app);
     crate::remotes::refresh(app);
+    crate::toys::sync::signed_out(app);
     Ok(())
 }
 

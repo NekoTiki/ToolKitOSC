@@ -20,6 +20,7 @@ import { owoApi } from './tauri/owo'
 import { remotesApi } from './tauri/remotes'
 import { serverApi } from './tauri/server'
 import { setupApi } from './tauri/setup'
+import { syncApi } from './tauri/sync'
 import { toysApi } from './tauri/toys'
 import { voiceCommandsApi } from './tauri/voicecommands'
 import { voicefxApi } from './tauri/voicefx'
@@ -43,6 +44,7 @@ export type * from './tauri/owo'
 export type * from './tauri/remotes'
 export type * from './tauri/server'
 export type * from './tauri/setup'
+export type * from './tauri/sync'
 export type * from './tauri/toys'
 export { THIS_PC } from './tauri/toys'
 export type * from './tauri/voicecommands'
@@ -60,6 +62,7 @@ export const api = {
   ...automationsApi,
   ...serverApi,
   ...openshockApi,
+  ...syncApi,
   ...toysApi,
   ...hapticsApi,
   ...leashApi,

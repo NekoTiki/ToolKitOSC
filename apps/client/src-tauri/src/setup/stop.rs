@@ -72,6 +72,7 @@ fn set_paused(app: &AppHandle, paused: bool) {
         tracing::error!("Couldn't save Stop everything: {err}");
     }
     crate::automations::set_paused(app, paused);
+    crate::toys::sync::paused_changed(app);
     let _ = app.emit("paused-changed", paused);
     send_to_server(app);
     crate::automations::event(app, &if paused { AppEvent::Stopped } else { AppEvent::Resumed });
