@@ -183,7 +183,12 @@ pub fn set_policy(app: &AppHandle, policy: policy::Policy) {
     if !sharing.one_at_a_time && before.is_some_and(|before| before != sharing) {
         crate::toys::holds::clear(app);
     }
+    crate::toys::holds::changed(app);
     same_instance::sync(app, false);
+}
+
+pub fn show_viewers(app: &AppHandle) -> bool {
+    server(app).inner.lock().unwrap().policy.as_ref().is_some_and(|policy| policy.show_viewers)
 }
 
 pub fn toy_sharing(app: &AppHandle) -> crate::toys::holds::Sharing {
@@ -210,7 +215,7 @@ pub fn viewer_counts(app: &AppHandle) -> (usize, usize) {
     (online.len(), online.iter().filter(|viewer| viewer.discord_id.is_some()).count())
 }
 
-fn online(app: &AppHandle) -> Vec<viewer::Online> {
+pub fn online(app: &AppHandle) -> Vec<viewer::Online> {
     let clients = server(app).inner.lock().unwrap().clients.clone();
     let mut online = viewer::online(&clients);
     if let Some(check) = same_instance::check(app) {
@@ -438,6 +443,7 @@ fn on_message(app: &AppHandle, id: u64, text: String) -> After {
     }
     if kind.as_deref() == Some("auth-success") {
         crate::setup::sync(app, true);
+        crate::toys::holds::tell_server_again(app);
         same_instance::sync(app, true);
         crate::addons::send_stats(app, true);
     }

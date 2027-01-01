@@ -11,6 +11,7 @@ export interface TileBadge {
   // A CSS color: the badge is a dot of that color instead of an icon (a viewer group's color).
   color?: string
   tone?: 'warning' | 'info' | 'muted'
+  action?: () => void
 }
 
 export const TILE_BADGES: InjectionKey<ComputedRef<TileBadge[]>> = Symbol('tile-badges')

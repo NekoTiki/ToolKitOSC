@@ -16,6 +16,7 @@ const OWO_MIN_COOLDOWN_MS: f64 = 2000.0;
 pub(super) struct Devices {
     pub(super) toys: HashMap<String, f64>,
     pub(super) levels: Value,
+    holds: Value,
     pub(super) patterns: HashMap<String, (String, Option<String>)>,
     pub(super) voice: Value,
     shocks: HashMap<String, u64>,
@@ -32,6 +33,10 @@ impl Devices {
         }
         if kind == "toy-levels-update" {
             self.levels = message.get("controls").cloned().unwrap_or(Value::Null);
+            return;
+        }
+        if kind == "toy-holds" {
+            self.holds = message.get("controls").cloned().unwrap_or(Value::Null);
             return;
         }
         let (Some(id), Some(value)) = (text(message, "controlId").map(str::to_owned), message.get("value")) else {
@@ -151,7 +156,7 @@ fn tile(room: &Room, group_id: &str, control: &Value, stopped: bool) -> Option<T
         control_id: text(control, "id")?.to_owned(),
         name: text(control, "name").unwrap_or_default().to_owned(),
         kind,
-        locked: stopped || pinned::is_locked(control),
+        locked: stopped || pinned::is_locked(control) || room.devices.holds.get(text(control, "id")?).is_some(),
         blocked: blocked(control),
         range: if text(control, "type") == Some("intiface-toy") {
             Some(toy_range(control)).filter(|range| *range != (0.0, 1.0)).map(Into::into)
@@ -294,6 +299,16 @@ mod tests {
     fn tile_of(control: &Value, args: Value, devices: &Devices) -> Tile {
         let args = args.as_object().cloned().unwrap();
         tile(&Room { shapes: &no_shapes, args: &args, devices }, "g", control, false).unwrap()
+    }
+
+    #[test]
+    fn a_toy_someone_else_uses_is_locked() {
+        let toy = json!({ "id": "a", "type": "intiface-toy" });
+        let mut devices = Devices::default();
+        devices.apply("toy-holds", &json!({ "controls": { "a": { "by": "Kim" } } }));
+        assert!(tile_of(&toy, json!({}), &devices).locked);
+        devices.apply("toy-holds", &json!({ "controls": {} }));
+        assert!(!tile_of(&toy, json!({}), &devices).locked);
     }
 
     #[test]

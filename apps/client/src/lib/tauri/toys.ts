@@ -102,6 +102,11 @@ export interface ToyTouched {
   actuatorIndex: number
 }
 
+export interface HostHold {
+  by: string
+  canFree: true
+}
+
 export interface ToyLevel extends ToyTouched {
   level: number
 }
@@ -179,6 +184,11 @@ export const toysApi = {
   toysLevels: (): Promise<ToyLevel[]> => invoke('toys_levels'),
   onToyLevels: (callback: (levels: ToyLevel[]) => void): void => {
     void listen<ToyLevel[]>('toy-levels', (event) => callback(event.payload))
+  },
+  toyHolds: (): Promise<Record<string, HostHold> | null> => invoke('toy_holds'),
+  toyHoldFree: (controlId: string): Promise<void> => invoke('toy_hold_free', { controlId }),
+  onToyHolds: (callback: (holds: Record<string, HostHold>) => void): void => {
+    void listen<Record<string, HostHold>>('toy-holds', (event) => callback(event.payload))
   },
   onToysState: (callback: (state: { touched: ToyTouched[] }) => void): void => {
     void listen<{ touched: ToyTouched[] }>('toys-state', (event) => callback(event.payload))

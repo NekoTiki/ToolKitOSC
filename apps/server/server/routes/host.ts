@@ -34,6 +34,7 @@ import {
   sendControlsToRoom,
   sendToClient,
   sendToEveryoneInRoom,
+  sendToyHolds,
   sendViewerAccess,
   sendWaitingToHost,
   showViewers,
@@ -48,6 +49,7 @@ import { roomsChanged } from '~~/server/utils/liveRooms'
 import { noteHosts } from '~~/server/utils/relayStats'
 import { currentNotice } from '~~/server/utils/serverNotice'
 import { noteAction, sendTopViewers, streamEnded, streamStarted } from '~~/server/utils/streamRecap'
+import type { StoredHolds } from '~~/server/utils/toyHolds'
 import { useWsIp } from '~~/server/utils/useWsIp'
 import { parseViewerAccess } from '~~/server/utils/viewerAccess'
 
@@ -83,6 +85,7 @@ export const hostShareSettings = new Map<RoomId, ShareSettingsMessage>()
 export const hostPaused = new Set<RoomId>()
 // The room's most recent accepted command, with the viewer always filled in - hidden per send while
 // the host hides viewers. Replayed to anyone who joins, so the bar isn't empty until the next one.
+export const hostToyHolds = new Map<RoomId, StoredHolds>()
 export const hostLastAction = new Map<RoomId, ViewerActionMessage>()
 // Which viewer groups the room's viewers are in (see ViewerGroupsMessage). Kept while the host is
 // away, like share settings, so viewers keep what their groups give them.
@@ -316,6 +319,9 @@ export default defineWebSocketHandler({
       sendToEveryoneInRoom(roomId!, message.text())
     } else if (data.type === 'toy-levels-update') {
       sendToEveryoneInRoom(roomId!, message.text())
+    } else if (data.type === 'toy-holds') {
+      hostToyHolds.set(roomId, { controls: data.message?.controls ?? {}, at: Date.now() })
+      sendToyHolds(roomId)
     } else if (data.type === 'intiface-pattern-value-update') {
       sendToEveryoneInRoom(roomId!, message.text())
     } else if (data.type === 'bhaptics-value-update') {
@@ -429,6 +435,7 @@ export default defineWebSocketHandler({
     // Share settings are kept: viewers who stay on the page while the host is away must not suddenly
     // see each other because the host's choice was forgotten.
     hostLastAction.delete(roomId)
+    hostToyHolds.delete(roomId)
     streamEnded(roomId)
     void getDb()
       .update(users)

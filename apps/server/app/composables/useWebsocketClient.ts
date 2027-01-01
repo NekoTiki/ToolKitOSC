@@ -1,5 +1,5 @@
 import type { ControlGroup, PresenceEntry, ServerNotice, ServerToViewerMessage, TopViewer, ViewerAccessMessage, ViewerActionMessage } from '@toolkitosc/shared-ui'
-import { useToyLevels } from '@toolkitosc/shared-ui'
+import { useToyHolds, useToyLevels } from '@toolkitosc/shared-ui'
 
 import { useBhapticsControl } from '~/composables/useBhapticsControl'
 import { useClientTheme } from '~/composables/useClientTheme'
@@ -26,6 +26,7 @@ export function useWebsocketClient(roomId: string) {
   const { setValue } = useOpenShockControl()
   const { setValue: setIntifaceValue } = useIntifaceControl()
   const { setLevels: setToyLevels } = useToyLevels()
+  const { setHolds: setToyHolds } = useToyHolds()
   const { setState: setBhapticsState } = useBhapticsControl()
   const { setState: setOwoState } = useOwoControl()
   const { setControls: setVoiceFxControls } = useVoiceFxControl()
@@ -83,13 +84,18 @@ export function useWebsocketClient(roomId: string) {
         }
       } else if (data.type === 'host-status') {
         hostStatus.value = data.message
-        if (data.message === 'offline') setToyLevels({})
+        if (data.message === 'offline') {
+          setToyLevels({})
+          setToyHolds({})
+        }
       } else if (data.type === 'open-shock-value-update') {
         setValue(data.message.controlId, data.message.value)
       } else if (data.type === 'intiface-value-update') {
         setIntifaceValue(data.message.controlId, data.message.value)
       } else if (data.type === 'toy-levels-update') {
         setToyLevels(data.message.controls ?? {})
+      } else if (data.type === 'toy-holds') {
+        setToyHolds(data.message.controls ?? {})
       } else if (data.type === 'intiface-pattern-value-update') {
         const { controlId, value, by, endsAt } = data.message
 

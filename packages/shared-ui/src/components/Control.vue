@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, provide } from 'vue'
+import { computed, onBeforeUnmount, provide, ref, watch } from 'vue'
 
+import { toyHoldLabel, useToyHolds } from '../composables/useToyHolds'
 import type { CommandWithoutIds, ControlLimits, ControlType, LastUser, ViewerGroupInfo } from '../types/controls'
 import { hasUnnamed } from '../utils/optionNames'
 import ControlBhaptics from './ControlBhaptics.vue'
@@ -49,8 +50,9 @@ type Props = {
 }
 
 const props = defineProps<Props>()
-defineEmits<{
+const emit = defineEmits<{
   (e: 'command', command: CommandWithoutIds): void
+  (e: 'free'): void
   (e: 'make-pattern'): void
 }>()
 
@@ -72,6 +74,24 @@ const unavailableReason = computed(
   () => props.control.unavailableReason ?? UNAVAILABLE_REASON[props.control.type] ?? 'Not available right now'
 )
 
+const { holds } = useToyHolds()
+const hold = computed(() => holds.value[props.control.id])
+
+const now = ref(Date.now())
+let clock: ReturnType<typeof setInterval> | undefined
+
+watch(
+  () => hold.value?.endsAt,
+  (endsAt) => {
+    clearInterval(clock)
+    now.value = Date.now()
+    if (endsAt) clock = setInterval(() => (now.value = Date.now()), 1000)
+  },
+  { immediate: true }
+)
+
+onBeforeUnmount(() => clearInterval(clock))
+
 provide(
   TILE_BADGES,
   computed<TileBadge[]>(() => [
@@ -85,6 +105,7 @@ provide(
     ...(props.showUnnamed && (props.control.type === 'enum' || props.control.type === 'step-enum') && hasUnnamed(props.control.options)
       ? [{ key: 'unnamed', icon: 'i-lucide-tag', label: 'Needs names: viewers only see the options that have one', tone: 'warning' as const }]
       : []),
+    ...(hold.value?.canFree ? [{ key: 'hold', icon: 'i-lucide-hand', label: `${hold.value.by} is using this. Press to free it for others`, tone: 'info' as const, action: () => emit('free') }] : []),
     ...(props.viaGroup ? [{ key: 'via-group', color: props.viaGroup.color, label: `You can use more of this as part of ${props.viaGroup.name}` }] : []),
     ...(props.lastUser ? [{ key: 'last-user', avatar: props.lastUser.avatar, label: `Last used by ${props.lastUser.displayName}` }] : [])
   ])
@@ -97,6 +118,7 @@ const blocker = computed<{ icon: string; label: string } | null>(() => {
   if (props.blocked) return { icon: 'i-lucide-map-pin-off', label: props.blocked }
   if (props.locked) return { icon: 'i-lucide-lock', label: 'Locked' }
   if (props.unavailable) return { icon: 'i-lucide-shield-off', label: unavailableReason.value }
+  if (hold.value && !hold.value.canFree) return { icon: 'i-lucide-hand', label: toyHoldLabel(hold.value, now.value) }
 
   return null
 })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IntifacePatternControl } from '@toolkitosc/shared-ui'
-import { DEFAULT_VIEWER_PATTERN_OPTIONS, formatCountdown, formatDuration, limitRange, PatternRecorderBase, useIntifacePatternControl, VIEWER_PATTERN_ID } from '@toolkitosc/shared-ui'
+import { DEFAULT_VIEWER_PATTERN_OPTIONS, formatCountdown, formatDuration, limitRange, PatternRecorderBase, toyHoldLabel, useIntifacePatternControl, useToyHolds, VIEWER_PATTERN_ID } from '@toolkitosc/shared-ui'
 
 // "Make a pattern" on the share page: a viewer records a pattern for a Toy Pattern control with the
 // slider, the toy follows them live, and letting go plays it in a loop for everyone. It isn't saved.
@@ -108,7 +108,11 @@ const stopsAfterText = computed(() => {
   return ms ? `for up to ${formatDuration(ms)}` : 'until someone stops it'
 })
 
+const { holds } = useToyHolds()
+const taken = computed(() => holds.value[props.control.id])
+
 const status = computed(() => {
+  if (taken.value) return { tone: 'warning', title: toyHoldLabel(taken.value, now.value.getTime()), sub: "You can record as soon as it's free" }
   if (state.value === 'recording') {
     return { tone: 'error', title: `Recording · ${fmt(recorder.value?.takeMs ?? 0)} of ${fmt(options.value.maxMs)}`, sub: 'The toy follows you right now' }
   }
@@ -194,6 +198,7 @@ const hint = computed(() => {
       class="flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5"
       :class="{
         'border-error/45 bg-error/12': status.tone === 'error',
+        'border-warning/40 bg-warning/10': status.tone === 'warning',
         'border-secondary/40 bg-secondary/10': status.tone === 'secondary',
         'border-primary/30 bg-primary/10': status.tone === 'primary'
       }"
@@ -213,6 +218,7 @@ const hint = computed(() => {
       v-model:samples="samples"
       :max-ms="options.maxMs"
       :max-value="top"
+      :readonly="!!taken"
       :limit-label="top < 100 ? `Above ${hostName}'s limit (${top}%)` : undefined"
       idle-title="Hold the slider and move it"
       idle-text="Click and drag, or point and hold the trigger in VR. The toy follows you live. Let go and what you did repeats."

@@ -9,6 +9,7 @@ import {
   useOpenShockControl,
   useOscMessages,
   useOwoControl,
+  useToyHolds,
   useToyLevels,
   useVoiceFxControl,
   withControlScope
@@ -31,7 +32,12 @@ const feedArgs = (remote: Remote): void =>
   })
 
 const upsert = (remote: Remote): void => {
-  if (!remote.hostOnline) withControlScope(scopeOf(remote.id), () => useToyLevels().setLevels({}))
+  if (!remote.hostOnline) {
+    withControlScope(scopeOf(remote.id), () => {
+      useToyLevels().setLevels({})
+      useToyHolds().setHolds({})
+    })
+  }
   const index = remotes.value.findIndex((r) => r.id === remote.id)
 
   if (index === -1) remotes.value = [...remotes.value, remote]
@@ -44,6 +50,7 @@ const applyMessage = (id: string, data: ServerToViewerMessage): void =>
     if (data.type === 'open-shock-value-update') useOpenShockControl().setValue(data.message.controlId, data.message.value)
     else if (data.type === 'intiface-value-update') useIntifaceControl().setValue(data.message.controlId, data.message.value)
     else if (data.type === 'toy-levels-update') useToyLevels().setLevels(data.message.controls ?? {})
+    else if (data.type === 'toy-holds') useToyHolds().setHolds(data.message.controls ?? {})
     else if (data.type === 'intiface-pattern-value-update') {
       const { controlId, value, by, endsAt } = data.message
 
