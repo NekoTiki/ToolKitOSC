@@ -2,7 +2,7 @@
 import type { AccessEntry } from '~/composables/useAdminUserAccess'
 import { accessEntryName } from '~/composables/useAdminUserAccess'
 import type { UserKind } from '~/types/adminStats'
-import { addonInfo, shareAccessInfo, USER_KINDS, userKind } from '~/types/adminStats'
+import { addonInfo, shareAccessInfo, userKind } from '~/types/adminStats'
 
 // Every account that has ever signed in, with its AI access at a glance. Managing one account
 // (credits, model choice, note, revoke) happens on its own page; granting access - including to
@@ -28,7 +28,15 @@ const KIND_FILTERS: Record<typeof kindFilter.value, { label: string; keeps: (kin
   all: { label: 'All', keeps: () => true }
 }
 
-const ofKind = computed(() => users.value.filter((user) => KIND_FILTERS[kindFilter.value].keeps(userKind(user))))
+const seenAt = (user: AccessEntry): number => {
+  const seen = { client: user.clientSeenAt, web: user.webSeenAt, all: user.lastSeenAt }[kindFilter.value]
+
+  return seen ? Date.parse(seen) : 0
+}
+
+const ofKind = computed(() =>
+  users.value.filter((user) => KIND_FILTERS[kindFilter.value].keeps(userKind(user))).sort((a, b) => seenAt(b) - seenAt(a))
+)
 
 const filteredUsers = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -245,7 +253,7 @@ const submitGrant = async (): Promise<void> => {
           v-for="user in filteredUsers"
           :key="user.discordId"
           :to="`/dashboard/user/${user.discordId}`"
-          class="grid min-h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-2.5 transition-colors hover:bg-(--aurora-glass) md:grid-cols-[auto_minmax(0,1fr)_2.25rem_1rem_7.5rem_9rem_7rem_8rem_auto]"
+          class="grid min-h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-2.5 transition-colors hover:bg-(--aurora-glass) md:grid-cols-[auto_minmax(0,1fr)_1rem_7.5rem_9.5rem_7rem_8rem_auto]"
         >
           <UAvatar
             :src="user.avatarUrl ?? undefined"
@@ -255,18 +263,6 @@ const submitGrant = async (): Promise<void> => {
           <span class="grid min-w-0">
             <b class="truncate font-medium text-highlighted">{{ accessEntryName(user) }}</b>
             <small class="truncate font-mono text-[11.5px] text-muted">{{ user.discordId }}</small>
-          </span>
-          <span
-            class="flex items-center gap-1 text-muted max-md:hidden"
-            :title="USER_KINDS[userKind(user)].name"
-            :aria-label="`Uses: ${USER_KINDS[userKind(user)].name}`"
-          >
-            <UIcon
-              v-for="icon in USER_KINDS[userKind(user)].icons"
-              :key="icon"
-              :name="icon"
-              class="size-4 shrink-0"
-            />
           </span>
           <UIcon
             v-if="user.clientSeenAt"
@@ -301,21 +297,52 @@ const submitGrant = async (): Promise<void> => {
               +{{ hiddenAddons(user).length }}
             </UBadge>
           </span>
-          <UBadge
-            v-if="user.onlineSince"
-            color="success"
-            variant="subtle"
-            icon="i-lucide-radio"
-            class="w-fit max-md:hidden"
-          >
-            Live now
-          </UBadge>
-          <NuxtTime
-            v-else
-            class="text-sm text-muted max-md:hidden"
-            :datetime="user.lastSeenAt"
-            relative
-          />
+          <span class="grid gap-1 text-sm text-muted max-md:hidden">
+            <span
+              v-if="user.onlineSince || user.clientSeenAt"
+              class="flex items-center gap-1.5"
+              title="Last seen in the client"
+            >
+              <UIcon
+                name="i-lucide-monitor"
+                class="size-4 shrink-0"
+                aria-label="Client"
+              />
+              <UBadge
+                v-if="user.onlineSince"
+                color="success"
+                variant="subtle"
+                icon="i-lucide-radio"
+              >
+                Live now
+              </UBadge>
+              <NuxtTime
+                v-else-if="user.clientSeenAt"
+                :datetime="user.clientSeenAt"
+                relative
+              />
+            </span>
+            <span
+              v-if="user.webSeenAt"
+              class="flex items-center gap-1.5"
+              title="Last seen on the website"
+            >
+              <UIcon
+                name="i-lucide-globe"
+                class="size-4 shrink-0"
+                aria-label="Website"
+              />
+              <NuxtTime
+                :datetime="user.webSeenAt"
+                relative
+              />
+            </span>
+            <NuxtTime
+              v-if="userKind(user) === 'none'"
+              :datetime="user.lastSeenAt"
+              relative
+            />
+          </span>
           <UBadge
             :color="user.hasAccess ? 'success' : 'neutral'"
             variant="subtle"

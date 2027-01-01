@@ -2,7 +2,7 @@
 import type { NavigationMenuItem } from '@nuxt/ui'
 
 import type { UserStatsResponse } from '~/types/adminStats'
-import { USER_KINDS, userKind } from '~/types/adminStats'
+import { userKind } from '~/types/adminStats'
 
 // One account: the header and the section links here, each section a subpage (user/[discordId]/*)
 // that gets the data fetched here as props.
@@ -77,15 +77,23 @@ const sections = computed<NavigationMenuItem[]>(() =>
           <p class="truncate font-mono text-xs text-muted">
             {{ discordId }}<template v-if="userStats">
               <template v-if="userStats.onlineSince">
-                · <span class="text-success">online for {{ onlineFor(userStats.onlineSince) }}</span>
+                · <span class="text-success">client online for {{ onlineFor(userStats.onlineSince) }}</span>
               </template>
-              <template v-else>
-                · last seen <NuxtTime
-                  :datetime="userStats.user.lastSeenAt"
+              <template v-else-if="userStats.user.clientSeenAt">
+                · client last seen <NuxtTime
+                  :datetime="userStats.user.clientSeenAt"
                   relative
                 />
               </template>
-              · {{ USER_KINDS[userKind(userStats.user)].name.toLowerCase() }}
+              <template v-if="userStats.user.webSeenAt">
+                · website last seen <NuxtTime
+                  :datetime="userStats.user.webSeenAt"
+                  relative
+                />
+              </template>
+              <template v-if="userKind(userStats.user) === 'none'">
+                · never connected
+              </template>
               <template v-if="userStats.user.appVersion">
                 · app {{ userStats.user.appVersion }}{{ userStats.user.os ? ` on ${userStats.user.os}` : '' }}
               </template>
