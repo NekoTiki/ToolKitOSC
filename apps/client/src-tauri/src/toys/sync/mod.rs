@@ -2,6 +2,7 @@ pub mod commands;
 mod levels;
 mod link;
 mod model;
+pub mod people;
 mod store;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -14,11 +15,11 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
 use tokio::time::{interval, Instant, MissedTickBehavior};
 
-use crate::relay::{LinkCommand, Next};
 use crate::intiface::protocol::Device;
+use crate::relay::{LinkCommand, Next};
 use crate::state::AppState;
 use levels::{Asked, Heard, Levels, ToyLevel};
-use model::{End, Link, Settings, State, Toy};
+use model::{End, Link, Person, Settings, State, Toy};
 
 const TICK: Duration = Duration::from_millis(50);
 const HEARTBEAT: Duration = Duration::from_secs(1);
@@ -64,6 +65,7 @@ struct Session {
     halted: bool,
     driven_at: HashMap<String, Instant>,
     locked: HashSet<(String, u32)>,
+    invite_next: Option<String>,
     tx: mpsc::UnboundedSender<LinkCommand>
 }
 
@@ -77,6 +79,7 @@ impl Session {
 struct Inner {
     settings: Option<Settings>,
     session: Option<Session>,
+    invites: Vec<people::Invite>,
     next_generation: u64,
     ended: Option<String>
 }
@@ -126,6 +129,8 @@ pub struct View {
     trust: bool,
     share_all: bool,
     toys: Vec<MyToy>,
+    people: Vec<Person>,
+    can_invite: bool,
     requests: Vec<Request>
 }
 
@@ -181,8 +186,11 @@ fn requests_of(session: &Session) -> Vec<Request> {
 pub fn view(app: &AppHandle) -> View {
     let settings = settings(app);
     let devices = crate::intiface::devices(app);
+    let server = people::server(app);
     with(app, |inner| {
         let session = inner.session.as_ref();
+        let state = session.and_then(|session| session.state.as_ref());
+        let here = |id: &str| state.is_some_and(|state| state.members.iter().any(|member| member.person.id == id));
         View {
             phase: session.map_or(Phase::Off, |session| session.phase),
             link: session.and_then(|session| Some(format!("{}/sync/{}", crate::server::auth::http_url(&session.server).trim_end_matches('/'), session.state.as_ref()?.code))),
@@ -200,7 +208,17 @@ pub fn view(app: &AppHandle) -> View {
                     MyToy { id: session.and_then(|session| session.ids.get(&key).cloned()), name: device.name.clone(), shared: settings.shares(&key), max: settings.max(&key), key }
                 })
                 .collect(),
-            requests: session.map(requests_of).unwrap_or_default()
+            people: settings
+                .people
+                .into_iter()
+                .filter(|known| server.as_deref().is_some_and(|server| people::same_server(&known.server, server)) && !here(&known.person.id))
+                .map(|known| known.person)
+                .collect(),
+            can_invite: match session {
+                Some(session) => session.phase == Phase::In && state.is_some_and(|state| state.creator == state.you),
+                None => true
+            },
+            requests: people::requests(inner).chain(session.into_iter().flat_map(requests_of)).collect()
         }
     })
 }
@@ -234,6 +252,7 @@ fn start(app: &AppHandle, server: String, entry: Entry) -> Result<(), String> {
             sent_levels: None,
             driven_at: HashMap::new(),
             locked: HashSet::new(),
+            invite_next: None,
             halted: false,
             tx
         });
@@ -285,6 +304,7 @@ pub fn send(app: &AppHandle, kind: &str, message: Value) -> Result<(), String> {
 pub fn answer(app: &AppHandle, id: &str, yes: bool) -> Result<(), String> {
     match id.split_once(':') {
         Some(("join", person)) => send(app, "let-in", json!({ "id": person, "yes": yes })),
+        Some(("invite", code)) => people::answer(app, code, yes),
         Some(("link", id)) => {
             with(app, |inner| {
                 let session = inner.session.as_mut().filter(|session| session.phase == Phase::In).ok_or(NOT_IN)?;
@@ -630,10 +650,16 @@ fn on_text(app: &AppHandle, generation: u64, text: &str) -> Next {
 }
 
 fn on_state(app: &AppHandle, generation: u64, state: State) {
+    if let Some(server) = with(app, |inner| inner.current(generation).map(|session| session.server.clone())) {
+        people::met(app, &server, &state);
+    }
     let entered = with(app, |inner| {
         let session = inner.current(generation)?;
         let entered = session.phase != Phase::In;
         session.phase = Phase::In;
+        if let Some(id) = session.invite_next.take() {
+            session.send("invite", json!({ "id": id }));
+        }
         session.ends_at = state.left_ms.map(|left| crate::setup::viewers::now_ms() + left);
         session.state = Some(state);
         Some(entered)

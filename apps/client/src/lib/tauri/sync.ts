@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { SyncState } from '@toolkitosc/shared-ui'
+import type { SyncPerson, SyncState } from '@toolkitosc/shared-ui'
 
 export type SyncPhase = 'off' | 'connecting' | 'waiting' | 'in' | 'lost'
 
@@ -39,6 +39,8 @@ export interface SyncView {
   trust: boolean
   shareAll: boolean
   toys: SyncMyToy[]
+  people: SyncPerson[]
+  canInvite: boolean
   requests: SyncRequest[]
 }
 
@@ -54,6 +56,8 @@ export const syncApi = {
   syncMax: (toy: string, level: number): Promise<void> => invoke('sync_max', { toy, level }),
   syncLink: (mine: string, member: string, toy: string, way: SyncWay): Promise<void> => invoke('sync_link', { mine, member, toy, way }),
   syncUnlink: (id: string): Promise<void> => invoke('sync_unlink', { id }),
+  syncInvite: (id: string, minutes: number | null): Promise<void> => invoke('sync_invite', { id, minutes }),
+  syncForget: (id: string): Promise<void> => invoke('sync_forget', { id }),
   syncResume: (): Promise<void> => invoke('sync_resume'),
   syncShareAll: (on: boolean): Promise<void> => invoke('sync_share_all', { on }),
   syncShare: (toy: string, on: boolean): Promise<void> => invoke('sync_share', { toy, on }),
