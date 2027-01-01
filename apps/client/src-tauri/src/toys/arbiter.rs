@@ -313,6 +313,7 @@ pub fn power(app: &AppHandle, server: &str, device: u32) -> f64 {
 pub fn stop_all(app: &AppHandle) {
     toys(app).arbiter.lock().unwrap().stop_all();
     toys(app).changed.notify_one();
+    super::holds::clear(app);
     intiface::send_all(app, vec![protocol::message("StopAllDevices", serde_json::json!({}))]);
 }
 

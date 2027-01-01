@@ -40,6 +40,13 @@ export interface ServerPolicy {
   showViewers: boolean
   remoteAccess: string
   sameInstance: boolean
+  toySharing: ToySharing
+}
+
+export interface ToySharing {
+  oneAtATime: boolean
+  idleSecs: number
+  patternSecs: number | null
 }
 
 export interface CommandExecuted {

@@ -11,6 +11,7 @@ import { useRemoteAccess } from '@renderer/composables/useRemoteAccess'
 import { hostVrchat, useSameInstance } from '@renderer/composables/useSameInstance'
 import { useShareSettings } from '@renderer/composables/useShareSettings'
 import { useTheme } from '@renderer/composables/useTheme'
+import { useToySharing } from '@renderer/composables/useToySharing'
 import { serverWsUrl } from '@renderer/composables/useWebsocketSettings'
 import type { ServerPolicy, ServerStatus } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
@@ -121,6 +122,7 @@ export function useWebsocketHost(): {
   const { clientType } = useClientType()
   const { remoteAccess } = useRemoteAccess()
   const { sameInstance } = useSameInstance()
+  const { toySharing } = useToySharing()
   const { shareSettings, showViewers } = useShareSettings()
   const { announceAction } = useChatbox()
   const { selectedPrimary, selectedSecondary } = useTheme()
@@ -166,7 +168,8 @@ export function useWebsocketHost(): {
     clientType: clientType.value,
     showViewers: showViewers.value,
     remoteAccess: remoteAccess.value,
-    sameInstance: sameInstance.value
+    sameInstance: sameInstance.value,
+    toySharing: toySharing.value
   }))
 
   watch(policy, (value) => void api.serverSetPolicy(JSON.parse(JSON.stringify(value))), { deep: true, immediate: true })

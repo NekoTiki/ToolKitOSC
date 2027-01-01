@@ -101,6 +101,7 @@ pub fn run(app: &AppHandle, target: &Target, act: Act, ends_cleanly: bool, confi
         if !crate::intiface::connected(app) {
             return refused("Not done: Intiface isn't connected");
         }
+        crate::toys::holds::claim_as_host(app, &control, &command);
         crate::controls::run(app, &control, &command, None);
         return Answer::Done(what);
     }
