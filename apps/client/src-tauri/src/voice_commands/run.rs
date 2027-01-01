@@ -350,6 +350,20 @@ pub fn run(app: &AppHandle, avatar: &Avatar, command: &Heard, taken: &mut Vec<Ta
         report(app, Outcome::Done, "Stopped everything. Resume from the app".into());
         return false;
     }
+    if matches!(command.act, Act::Accept | Act::Refuse) {
+        let yes = command.act == Act::Accept;
+        let (outcome, text) = if yes && !command.ends_cleanly {
+            (Outcome::Refused, "Not done: say only \"accept\"".to_owned())
+        } else {
+            match crate::toys::holds::answer_first(app, yes) {
+                Some(ask) if yes => (Outcome::Done, format!("{} can use {}", ask.name, ask.control)),
+                Some(ask) => (Outcome::Done, format!("{} has to wait", ask.name)),
+                None => (Outcome::Refused, "Not done: nobody is asking for a toy".to_owned())
+            }
+        };
+        report(app, outcome, text);
+        return false;
+    }
     let (used, worn): (Vec<usize>, Vec<usize>) = command.controls.iter().partition(|&&at| avatar.targets[at].control.kind.is_device());
     let mut stopped = None;
     if command.act == Act::Off {

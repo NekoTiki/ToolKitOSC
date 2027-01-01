@@ -138,8 +138,9 @@ pub fn viewers_joined(app: &AppHandle, names: Vec<String>, watching: usize) {
 
 pub fn toy_asks_changed(app: &AppHandle, new: Vec<ToyAsk>) {
     panel::refresh(app);
+    let how = if crate::addons::is_on(app, "voicecommands") { "Answer on your wrist, or say accept or refuse" } else { "Answer on your wrist or in the app" };
     for ask in new {
-        push(app, |n| n.requests, Toast { kind: Kind::Request, what: ask.wants(), who: Some(ask.name), detail: "Answer on your wrist or in the app".into() });
+        push(app, |n| n.requests, Toast { kind: Kind::Request, what: ask.wants(), who: Some(ask.name), detail: how.into() });
     }
 }
 

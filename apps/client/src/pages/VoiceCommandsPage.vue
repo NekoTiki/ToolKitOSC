@@ -8,6 +8,7 @@ import VoiceDevices from '@renderer/components/VoiceDevices.vue'
 import VoiceUndressing from '@renderer/components/VoiceUndressing.vue'
 import { useAddons } from '@renderer/composables/useAddons'
 import { useControls } from '@renderer/composables/useControls'
+import { useToySharing } from '@renderer/composables/useToySharing'
 import { useVoiceCommands } from '@renderer/composables/useVoiceCommands'
 import type { VoiceCommandsHeard, VoiceCommandsSettings, VoiceCommandsSound, VoiceCommandsSoundPack } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
@@ -115,6 +116,7 @@ const PARAMETERS = [
 ]
 
 const { isOn } = useAddons()
+const { toySharing } = useToySharing()
 const FEEDBACK = [
   { key: 'messages' as const, label: 'Message in VR', text: 'What it did, or why it didn\'t. Through XSOverlay or OVR Toolkit, unless the HUD already shows it.' },
   { key: 'listeningParameter' as const, label: 'Tell your avatar', text: 'Sends TKOSC/VoiceCommands/Listening while it hears a command.' }
@@ -616,6 +618,15 @@ const tries = computed(() => examples(controls.value, settings.value?.language ?
           >
             <p class="text-[13px] text-muted">
               Same as the red Stop button, and it never asks for a “yes”. Your voice can't resume: do that in the app. Keep the button, its hotkey or <code class="font-mono text-[12.5px] text-toned">TKOSC/Panic</code> within reach too, as a microphone can miss you.
+            </p>
+          </FormSection>
+          <FormSection
+            v-if="isOn('intiface') && toySharing.oneAtATime && toySharing.asks"
+            title="When someone asks for a toy"
+            :description="settings.language === 'french' ? 'Say “accepte” or “refuse”.' : 'Say “accept” or “refuse”.'"
+          >
+            <p class="text-[13px] text-muted">
+              Answers whoever asked first. Say nothing after “accept”, or it doesn't count.
             </p>
           </FormSection>
           <EmptyState
