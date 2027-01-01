@@ -168,6 +168,7 @@ export interface HostToyHold {
   peerIds: string[]
   leftMs?: number
   barred?: boolean
+  sync?: boolean
 }
 
 export interface HostToyHoldsMessage {
@@ -188,6 +189,7 @@ export interface ToyHoldState {
   by: string | null
   leftMs?: number
   barred?: boolean
+  sync?: boolean
 }
 
 // Broadcasts the pattern id (or 'off') currently playing for an 'intiface-pattern' control, purely

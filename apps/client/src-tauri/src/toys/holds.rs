@@ -43,7 +43,8 @@ impl Default for Sharing {
 pub enum Who {
     Host,
     Viewer(String),
-    Assistant(String)
+    Assistant(String),
+    Sync
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -139,8 +140,7 @@ impl Table {
     fn take(&mut self, who: &Who, name: &str, control_id: &str, toys: &[Toy], used: Use, now: Instant) -> bool {
         let taken = |toy: &Toy| self.held.get(toy).is_some_and(|hold| hold.who != *who);
         let barred = toys.iter().any(|toy| self.barred.contains_key(&(toy.clone(), who.clone())));
-        let quiet = matches!(used, Use::Off | Use::Resting(_));
-        if *who != Who::Host && (toys.iter().any(taken) || (barred && !quiet)) {
+        if *who != Who::Host && (toys.iter().any(taken) || (barred && !quiet(used))) {
             return false;
         }
         if barred {
@@ -177,6 +177,15 @@ impl Table {
             }
         }
     }
+}
+
+fn quiet(used: Use) -> bool {
+    matches!(used, Use::Off | Use::Resting(_))
+}
+
+fn synced(app: &AppHandle, toys: &[Toy]) -> bool {
+    let locked = super::sync::locked(app);
+    toys.iter().any(|toy| locked.contains(toy))
 }
 
 fn in_the_way(held: &HashMap<Toy, Hold>, key: &str, toys: &[Toy]) -> bool {
@@ -254,13 +263,16 @@ fn use_of(control: &Value, command: &Value, sharing: &Sharing) -> Option<Use> {
 
 pub fn claim(app: &AppHandle, who: &Who, name: &str, control: &Value, command: &Value) -> bool {
     let sharing = crate::server::toy_sharing(app);
-    if !sharing.one_at_a_time {
-        return true;
-    }
     let Some(used) = use_of(control, command, &sharing) else {
         return true;
     };
     let toys = toys_of(app, control);
+    if *who != Who::Host && !quiet(used) && synced(app, &toys) {
+        return false;
+    }
+    if !sharing.one_at_a_time {
+        return true;
+    }
     let control_id = control.get("id").and_then(Value::as_str).unwrap_or_default();
     let now = Instant::now();
     let taken = {
@@ -319,6 +331,9 @@ pub fn ask(app: &AppHandle, viewer: &Viewer, control: &Value) {
         return;
     };
     let toys = toys_of(app, control);
+    if synced(app, &toys) {
+        return;
+    }
     let name = control.get("name").and_then(Value::as_str).unwrap_or_default();
     let now = Instant::now();
     {
@@ -357,13 +372,14 @@ fn controls(groups: &[Value]) -> impl Iterator<Item = (bool, &str, &Value)> {
     })
 }
 
-fn entries(table: &Table, controls: &[(bool, &str, Vec<Toy>)], peers: &HashMap<String, Vec<String>>) -> Vec<Entry> {
+fn entries(table: &Table, synced: &HashSet<Toy>, controls: &[(bool, &str, Vec<Toy>)], peers: &HashMap<String, Vec<String>>) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
     for (hidden, control_id, toys) in controls {
         for toy in toys {
             let held = table.held.get(toy).map(|hold| (&hold.who, hold.name.as_str(), hold.until.filter(|_| hold.pattern.is_some()), false));
             let barred = table.barred.iter().filter(|((barred, _), _)| barred == toy).map(|((_, who), until)| (who, "", Some(*until), true));
-            for (who, name, until, barred) in held.into_iter().chain(barred) {
+            let sync = synced.contains(toy).then_some((&Who::Sync, "Toy sync", None, false));
+            for (who, name, until, barred) in held.into_iter().chain(barred).chain(sync) {
                 let peer_ids = match who {
                     Who::Viewer(key) => peers.get(key).cloned().unwrap_or_default(),
                     _ => Vec::new()
@@ -382,14 +398,20 @@ fn entries(table: &Table, controls: &[(bool, &str, Vec<Toy>)], peers: &HashMap<S
 fn for_server(entries: &[Entry], show_names: bool, asks: &Asks, now: Instant) -> Value {
     let left = |until: Instant| until.saturating_duration_since(now).as_millis() as u64;
     let mut controls: Map<String, Value> = Map::new();
-    for entry in entries.iter().filter(|entry| !entry.hidden) {
+    let synced: HashSet<&str> = entries.iter().filter(|entry| entry.who == Who::Sync).map(|entry| entry.control_id.as_str()).collect();
+    let shown = |entry: &&Entry| !entry.hidden && (entry.who == Who::Sync || !synced.contains(entry.control_id.as_str()));
+    for entry in entries.iter().filter(shown) {
         let by = match &entry.who {
             Who::Host => Some("The host"),
+            Who::Sync => Some(entry.name.as_str()),
             _ => Some(entry.name.as_str()).filter(|_| show_names && !entry.barred)
         };
         let mut hold = json!({ "by": by, "peerIds": entry.peer_ids });
         if let Some(until) = entry.until {
             hold["leftMs"] = json!(left(until));
+        }
+        if entry.who == Who::Sync {
+            hold["sync"] = json!(true);
         }
         if entry.barred {
             hold["barred"] = json!(true);
@@ -408,14 +430,15 @@ fn for_server(entries: &[Entry], show_names: bool, asks: &Asks, now: Instant) ->
 
 fn for_host(entries: &[Entry]) -> Value {
     let mut names: HashMap<&str, Vec<&str>> = HashMap::new();
-    for entry in entries.iter().filter(|entry| !entry.barred && entry.who != Who::Host) {
+    for entry in entries.iter().filter(|entry| !entry.barred && !matches!(entry.who, Who::Host | Who::Sync)) {
         names.entry(&entry.control_id).or_default().push(&entry.name);
     }
     names.into_iter().map(|(id, names)| (id.to_owned(), json!({ "by": names.join(", "), "canFree": true }))).collect::<Map<_, _>>().into()
 }
 
 fn tell(app: &AppHandle, table: &Table) {
-    let groups = if table.held.is_empty() && table.barred.is_empty() { Vec::new() } else { crate::setup::snapshot(app).groups };
+    let synced = super::sync::locked(app);
+    let groups = if synced.is_empty() && table.held.is_empty() && table.barred.is_empty() { Vec::new() } else { crate::setup::snapshot(app).groups };
     let on_toys: Vec<_> = controls(&groups).map(|(hidden, id, control)| (hidden, id, toys_of(app, control))).filter(|(_, _, toys)| !toys.is_empty()).collect();
     let peers: HashMap<_, _> = crate::server::online(app).into_iter().map(|viewer| (viewer.key, viewer.peer_ids)).collect();
     let peers_of = |key: &String| peers.get(key).cloned().unwrap_or_default();
@@ -423,7 +446,7 @@ fn tell(app: &AppHandle, table: &Table) {
     refused.sort();
     let asks = Asks { allowed: crate::server::toy_sharing(app).asks, open: table.asks.iter().map(|asking| (asking.control_id.clone(), peers_of(&asking.key))).collect(), refused };
     let asking: Vec<ToyAsk> = table.asks.iter().map(|asking| asking.ask.clone()).collect();
-    let entries = entries(table, &on_toys, &peers);
+    let entries = entries(table, &synced, &on_toys, &peers);
     let show_names = crate::server::show_viewers(app);
     let host = for_host(&entries);
     let online = crate::server::authed(app);
@@ -658,7 +681,7 @@ mod tests {
         table.barred.insert((lush()[0].clone(), viewer("alex")), clock.at(15));
         let controls = [(false, "slider", lush()), (false, "both", both()), (false, "other", vec![("pc".into(), 1)]), (true, "secret", lush())];
         let peers = HashMap::from([("kim".to_owned(), vec!["k1".to_owned(), "k2".to_owned()]), ("alex".to_owned(), vec!["a".to_owned()])]);
-        let entries = entries(&table, &controls, &peers);
+        let entries = entries(&table, &HashSet::new(), &controls, &peers);
         let held = |by: Value| json!([{ "by": by, "peerIds": ["k1", "k2"], "leftMs": 120_000 }, { "by": null, "peerIds": ["a"], "leftMs": 15_000, "barred": true }]);
         let asks = Asks { allowed: true, open: vec![("both".to_owned(), vec!["b".to_owned()])], refused: vec![(vec!["a".to_owned()], clock.at(60))] };
         let told = for_server(&entries, true, &asks, clock.at(0));
@@ -667,6 +690,17 @@ mod tests {
         assert_eq!(told["refused"], json!([{ "peerIds": ["a"], "leftMs": 60_000 }]));
         assert_eq!(for_server(&entries, false, &asks, clock.at(0))["controls"], json!({ "slider": held(Value::Null), "both": held(Value::Null) }));
         assert_eq!(for_host(&entries)["secret"], json!({ "by": "Kim", "canFree": true }));
+    }
+
+    #[test]
+    fn a_synced_toy_reads_toy_sync_and_the_host_still_sees_who_waits_underneath() {
+        let (mut table, clock) = start();
+        table.take(&viewer("kim"), "Kim", "c", &lush(), Use::Pattern(None), clock.at(0));
+        let peers = HashMap::from([("kim".to_owned(), vec!["k1".to_owned()])]);
+        let entries = entries(&table, &lush().into_iter().collect(), &[(false, "slider", lush()), (false, "other", vec![("pc".into(), 1)])], &peers);
+        let told = for_server(&entries, false, &Asks::default(), clock.at(0));
+        assert_eq!(told["controls"], json!({ "slider": [{ "by": "Toy sync", "peerIds": [], "sync": true }] }));
+        assert_eq!(for_host(&entries), json!({ "slider": { "by": "Kim", "canFree": true } }));
     }
 
     #[test]

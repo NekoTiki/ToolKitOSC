@@ -38,5 +38,11 @@ describe('toyHoldsFor', () => {
     expect(toyHoldsFor(asking, 'k1', 1000)).not.toHaveProperty('asked')
   })
 
+  it('says when a sync group plays the toy', () => {
+    const synced = { ...stored, controls: { slider: [{ by: 'Toy sync', peerIds: [], sync: true }] } }
+
+    expect(toyHoldsFor(synced, 'k1', 1000).controls).toEqual({ slider: { by: 'Toy sync', sync: true } })
+  })
+
   it('is empty without holds', () => expect(toyHoldsFor(undefined, 'x')).toEqual({ controls: {}, canAsk: false }))
 })

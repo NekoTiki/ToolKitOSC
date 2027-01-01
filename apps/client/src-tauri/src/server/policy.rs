@@ -32,6 +32,10 @@ fn controls(groups: &[Value]) -> impl Iterator<Item = &Value> {
     groups.iter().filter_map(|group| group.get("controls")?.as_array()).flatten()
 }
 
+fn started_by(app: &AppHandle, control: &Value) -> Option<crate::controls::ByViewer> {
+    crate::toys::viewer_asks(app, &crate::controls::actuators(control)).then(Default::default)
+}
+
 /// A profile turned on, or its limits changed while on: running toys are brought within the new
 /// limits. A toy above its new max drops to it, and a pattern that's now blocked stops (a viewer's
 /// own pattern too: it was clamped to the old limits). Only ever lowers, so it can't start
@@ -45,7 +49,7 @@ pub fn clamp_running(app: &AppHandle, previous: Option<&[Value]>, groups: &[Valu
         if control.get("type").and_then(Value::as_str) == Some("intiface-toy") {
             let max = super::limits::toy_max(control);
             if crate::controls::toy_level(id) > max {
-                crate::controls::run(app, control, &json!({ "type": "intiface-toy", "value": max }), None);
+                crate::controls::run(app, control, &json!({ "type": "intiface-toy", "value": max }), started_by(app, control));
             }
         }
         let Some(limits) = widest_limits(control) else {
@@ -62,7 +66,7 @@ pub fn clamp_running(app: &AppHandle, previous: Option<&[Value]>, groups: &[Valu
             Some("intiface-toy") => {
                 let (_, max) = super::limits::limit_range(Some(&limits));
                 if crate::controls::toy_level(id) > max {
-                    crate::controls::run(app, control, &json!({ "type": "intiface-toy", "value": max }), None);
+                    crate::controls::run(app, control, &json!({ "type": "intiface-toy", "value": max }), started_by(app, control));
                 }
             }
             Some("intiface-pattern") => {

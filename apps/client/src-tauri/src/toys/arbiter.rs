@@ -5,7 +5,7 @@
 //! haptics come first: while touch drives an actuator (above the threshold, and for a grace period
 //! after), what everyone else asks for is kept but held back. When touch lets go, the actuator gets
 //! whatever they ask for now, so a pattern picks up where its clock has got to.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -59,15 +59,22 @@ struct TouchSlot {
     owns: bool
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Asked {
+    level: f64,
+    viewer: bool
+}
+
 /// Each actuator's state, without the sending, so it can be tested.
 #[derive(Debug, Default)]
 pub(super) struct Arbiter {
     /// What controls, patterns and automations last asked for.
-    requested: HashMap<Key, f64>,
+    requested: HashMap<Key, Asked>,
     /// The actuators haptics has sources for.
     touch: HashMap<Key, TouchSlot>,
     local: HashMap<Key, f64>,
     synced: HashMap<Key, f64>,
+    held: HashSet<Key>,
     sent: HashMap<Key, f64>,
     output: HashMap<Key, f64>,
     types: HashMap<Key, String>
@@ -93,16 +100,24 @@ impl Arbiter {
         Some((key, level))
     }
 
+    fn asked(&self, key: &Key) -> f64 {
+        self.requested.get(key).filter(|asked| !(asked.viewer && self.held.contains(key))).map_or(0.0, |asked| asked.level)
+    }
+
     fn owned(&self, key: &Key) -> bool {
         self.touch.get(key).is_some_and(|slot| slot.owns)
     }
 
     /// A control, pattern or automation asks for `level`. Held back while touch owns it.
-    pub(super) fn request(&mut self, actuator: &ActuatorRef, level: f64) -> Option<Send> {
+    pub(super) fn request(&mut self, actuator: &ActuatorRef, level: f64, viewer: bool) -> Option<Send> {
         let key = actuator.key();
         self.types.insert(key.clone(), actuator.actuator_type.clone());
-        self.requested.insert(key.clone(), level);
-        if self.owned(&key) { None } else { self.out(key, level) }
+        self.requested.insert(key.clone(), Asked { level, viewer });
+        if self.owned(&key) {
+            return None;
+        }
+        let level = self.asked(&key);
+        self.out(key, level)
     }
 
     /// Haptics' levels this tick, for every actuator it has sources for. One left out isn't
@@ -113,7 +128,7 @@ impl Arbiter {
         let gone: Vec<Key> = self.touch.keys().filter(|key| !touches.iter().any(|t| t.actuator.key() == **key)).cloned().collect();
         for key in gone {
             if self.touch.remove(&key).is_some_and(|slot| slot.owns) {
-                let level = self.requested.get(&key).copied().unwrap_or(0.0);
+                let level = self.asked(&key);
                 sends.extend(self.out(key, level));
             }
         }
@@ -136,28 +151,43 @@ impl Arbiter {
             if owns {
                 sends.extend(self.out(key, level));
             } else if was_owned {
-                let level = self.requested.get(&key).copied().unwrap_or(0.0);
+                let level = self.asked(&key);
                 sends.extend(self.out(key, level));
             }
         }
         sends
     }
 
-    pub(super) fn sync(&mut self, levels: &[Touch]) -> Vec<Send> {
-        let mut keys: Vec<Key> = std::mem::take(&mut self.synced).into_keys().collect();
+    pub(super) fn sync(&mut self, levels: &[Touch], held: HashSet<Key>) -> Vec<Send> {
+        let mut keys: HashSet<Key> = std::mem::take(&mut self.synced).into_keys().collect();
+        keys.extend(self.held.symmetric_difference(&held).filter(|key| self.requested.contains_key(*key)).cloned());
+        self.held = held;
         for synced in levels {
             let key = synced.actuator.key();
             self.types.insert(key.clone(), synced.actuator.actuator_type.clone());
             self.synced.insert(key.clone(), synced.level.clamp(0.0, 1.0));
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
+            keys.insert(key);
         }
-        keys.into_iter().filter_map(|key| self.settle(key)).collect()
+        keys.into_iter()
+            .filter_map(|key| {
+                if self.requested.contains_key(&key) && !self.owned(&key) {
+                    self.local.insert(key.clone(), self.asked(&key));
+                }
+                self.settle(key)
+            })
+            .collect()
     }
 
     pub(super) fn own(&self, actuator: &ActuatorRef) -> f64 {
         self.local.get(&actuator.key()).copied().unwrap_or(0.0)
+    }
+
+    pub(super) fn viewer_asks(&self, actuator: &ActuatorRef) -> bool {
+        self.requested.get(&actuator.key()).is_some_and(|asked| asked.viewer && asked.level > 0.0)
+    }
+
+    fn viewer_plays(&self, actuator: &ActuatorRef) -> bool {
+        self.viewer_asks(actuator) && !self.owned(&actuator.key())
     }
 
     /// Stop everything: nothing is asked for any more, and touch lets go.
@@ -166,6 +196,7 @@ impl Arbiter {
         self.touch.clear();
         self.local.clear();
         self.synced.clear();
+        self.held.clear();
         self.sent.clear();
         self.output.clear();
     }
@@ -289,7 +320,7 @@ fn send(app: &AppHandle, arbiter: &Arbiter, sends: Vec<Send>) {
 
 /// Asks for these actuators at `level` (0–1). Nothing happens unless Intiface is connected. A toy
 /// that isn't there is skipped: Intiface would refuse the whole command for it.
-pub fn set(app: &AppHandle, actuators: &[ActuatorRef], level: f64) {
+pub fn set(app: &AppHandle, actuators: &[ActuatorRef], level: f64, viewer: bool) {
     if !intiface::connected(app) {
         return;
     }
@@ -298,7 +329,7 @@ pub fn set(app: &AppHandle, actuators: &[ActuatorRef], level: f64) {
     let sends = actuators
         .iter()
         .filter(|actuator| intiface::has_device(app, &actuator.server, actuator.device_index))
-        .filter_map(|actuator| arbiter.request(actuator, level))
+        .filter_map(|actuator| arbiter.request(actuator, level, viewer))
         .collect();
     send(app, &arbiter, sends);
 }
@@ -314,16 +345,22 @@ pub fn set_touch(app: &AppHandle, touches: Vec<Touch>, priority: Priority) {
     send(app, &arbiter, sends);
 }
 
-pub(super) fn set_synced(app: &AppHandle, levels: Vec<Touch>) {
+pub(super) fn set_synced(app: &AppHandle, levels: Vec<Touch>, held: &[ActuatorRef]) {
     let levels: Vec<Touch> = levels.into_iter().filter(|synced| intiface::has_device(app, &synced.actuator.server, synced.actuator.device_index)).collect();
     let mut arbiter = toys(app).arbiter.lock().unwrap();
-    let sends = arbiter.sync(&levels);
+    let sends = arbiter.sync(&levels, held.iter().map(ActuatorRef::key).collect());
     send(app, &arbiter, sends);
 }
 
-pub(super) fn own_levels(app: &AppHandle, actuators: &[ActuatorRef]) -> Vec<f64> {
+pub(super) fn own_levels(app: &AppHandle, actuators: &[ActuatorRef]) -> (Vec<f64>, bool) {
     let arbiter = toys(app).arbiter.lock().unwrap();
-    actuators.iter().map(|actuator| (arbiter.own(actuator) * 100.0).round() / 100.0).collect()
+    let viewer = actuators.iter().filter(|actuator| arbiter.own(actuator) > 0.0).all(|actuator| arbiter.viewer_plays(actuator));
+    (actuators.iter().map(|actuator| (arbiter.own(actuator) * 100.0).round() / 100.0).collect(), viewer)
+}
+
+pub fn viewer_asks(app: &AppHandle, actuators: &[ActuatorRef]) -> bool {
+    let arbiter = toys(app).arbiter.lock().unwrap();
+    actuators.iter().any(|actuator| arbiter.viewer_asks(actuator))
 }
 
 /// An actuator touch drives right now, for the tiles.
@@ -352,10 +389,10 @@ pub fn power(app: &AppHandle, server: &str, device: u32) -> f64 {
 
 /// Stops every connected toy, not only the ones a control drives.
 pub fn stop_all(app: &AppHandle) {
+    super::sync::halt(app);
     toys(app).arbiter.lock().unwrap().stop_all();
     toys(app).changed.notify_one();
     super::holds::clear(app);
-    super::sync::halt(app);
     intiface::send_all(app, vec![protocol::message("StopAllDevices", serde_json::json!({}))]);
 }
 
@@ -380,9 +417,9 @@ mod tests {
     #[test]
     fn last_writer_wins_without_touch() {
         let mut arbiter = Arbiter::default();
-        assert_eq!(arbiter.request(&lush(), 0.4), Some(((intiface::THIS_PC.into(), 0, 0), 0.4)));
-        assert_eq!(arbiter.request(&lush(), 0.4), None, "unchanged");
-        assert_eq!(arbiter.request(&lush(), 0.6), Some(((intiface::THIS_PC.into(), 0, 0), 0.6)));
+        assert_eq!(arbiter.request(&lush(), 0.4, false), Some(((intiface::THIS_PC.into(), 0, 0), 0.4)));
+        assert_eq!(arbiter.request(&lush(), 0.4, false), None, "unchanged");
+        assert_eq!(arbiter.request(&lush(), 0.6, false), Some(((intiface::THIS_PC.into(), 0, 0), 0.6)));
     }
 
     #[test]
@@ -392,25 +429,25 @@ mod tests {
         let at = |ms: u64| start + Duration::from_millis(ms);
 
         // A pattern runs; touch is set up but nobody touches.
-        arbiter.request(&lush(), 0.5);
+        arbiter.request(&lush(), 0.5, false);
         assert_eq!(arbiter.touch(&touch(0.0), PRIORITY, at(0)), vec![]);
-        assert_eq!(arbiter.request(&lush(), 0.6), Some(((intiface::THIS_PC.into(), 0, 0), 0.6)));
+        assert_eq!(arbiter.request(&lush(), 0.6, false), Some(((intiface::THIS_PC.into(), 0, 0), 0.6)));
 
         // Touch starts: the toy follows it, the pattern is held back.
         assert_eq!(arbiter.touch(&touch(0.3), PRIORITY, at(2000)), vec![((intiface::THIS_PC.into(), 0, 0), 0.3)]);
         assert_eq!(arbiter.touched(), vec![(intiface::THIS_PC.to_owned(), 0, 0)]);
-        assert_eq!(arbiter.request(&lush(), 0.7), None);
+        assert_eq!(arbiter.request(&lush(), 0.7, false), None);
 
         // Touch stops: it keeps the toy at 0 for the grace.
         assert_eq!(arbiter.touch(&touch(0.3), PRIORITY, at(4950)), vec![]);
         assert_eq!(arbiter.touch(&touch(0.0), PRIORITY, at(5000)), vec![((intiface::THIS_PC.into(), 0, 0), 0.0)]);
-        assert_eq!(arbiter.request(&lush(), 0.8), None);
+        assert_eq!(arbiter.request(&lush(), 0.8, false), None);
         assert_eq!(arbiter.touch(&touch(0.0), PRIORITY, at(6400)), vec![]);
 
         // Grace over: the toy rejoins the pattern where it is now.
         assert_eq!(arbiter.touch(&touch(0.0), PRIORITY, at(6550)), vec![((intiface::THIS_PC.into(), 0, 0), 0.8)]);
         assert!(arbiter.touched().is_empty());
-        assert_eq!(arbiter.request(&lush(), 0.9), Some(((intiface::THIS_PC.into(), 0, 0), 0.9)));
+        assert_eq!(arbiter.request(&lush(), 0.9, false), Some(((intiface::THIS_PC.into(), 0, 0), 0.9)));
     }
 
     #[test]
@@ -432,7 +469,7 @@ mod tests {
     fn toys_without_sources_are_never_touched() {
         let mut arbiter = Arbiter::default();
         arbiter.touch(&touch(0.5), PRIORITY, Instant::now());
-        assert_eq!(arbiter.request(&edge(), 0.25), Some(((intiface::THIS_PC.into(), 1, 0), 0.25)));
+        assert_eq!(arbiter.request(&edge(), 0.25, false), Some(((intiface::THIS_PC.into(), 1, 0), 0.25)));
     }
 
     #[test]
@@ -440,14 +477,14 @@ mod tests {
         let mut arbiter = Arbiter::default();
         let phone = ActuatorRef { server: "phone".into(), ..lush() };
         arbiter.touch(&touch(0.5), PRIORITY, Instant::now());
-        assert_eq!(arbiter.request(&phone, 0.25), Some((("phone".into(), 0, 0), 0.25)), "touch on this PC's toy 0 doesn't hold the phone's");
-        assert_eq!(arbiter.request(&lush(), 0.25), None);
+        assert_eq!(arbiter.request(&phone, 0.25, false), Some((("phone".into(), 0, 0), 0.25)), "touch on this PC's toy 0 doesn't hold the phone's");
+        assert_eq!(arbiter.request(&lush(), 0.25, false), None);
     }
 
     #[test]
     fn removing_sources_hands_the_toy_back() {
         let mut arbiter = Arbiter::default();
-        arbiter.request(&lush(), 0.3);
+        arbiter.request(&lush(), 0.3, false);
         arbiter.touch(&touch(0.6), PRIORITY, Instant::now());
         assert_eq!(arbiter.touch(&[], PRIORITY, Instant::now()), vec![((intiface::THIS_PC.into(), 0, 0), 0.3)]);
     }
@@ -456,11 +493,11 @@ mod tests {
     fn power_is_what_a_toy_gets_not_what_was_asked() {
         let mut arbiter = Arbiter::default();
         let second = ActuatorRef { actuator_index: 1, ..lush() };
-        arbiter.request(&lush(), 0.3);
-        arbiter.request(&second, 0.5);
+        arbiter.request(&lush(), 0.3, false);
+        arbiter.request(&second, 0.5, false);
         assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.5);
         arbiter.touch(&[Touch { actuator: lush(), level: 0.9 }, Touch { actuator: second.clone(), level: 0.9 }], PRIORITY, Instant::now());
-        arbiter.request(&second, 0.1);
+        arbiter.request(&second, 0.1, false);
         assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.9);
         arbiter.forget_sent();
         assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.9);
@@ -472,24 +509,52 @@ mod tests {
     fn the_sync_mixes_in_and_is_never_passed_on() {
         let mut arbiter = Arbiter::default();
         let key = || (intiface::THIS_PC.to_owned(), 0, 0);
-        assert_eq!(arbiter.sync(&touch(0.6)), vec![(key(), 0.6)]);
+        assert_eq!(arbiter.sync(&touch(0.6), HashSet::new()), vec![(key(), 0.6)]);
         assert_eq!(arbiter.own(&lush()), 0.0, "not sent back to whoever it came from");
-        assert_eq!(arbiter.request(&lush(), 0.4), None, "the sync is stronger");
+        assert_eq!(arbiter.request(&lush(), 0.4, false), None, "the sync is stronger");
         assert_eq!(arbiter.own(&lush()), 0.4);
-        assert_eq!(arbiter.request(&lush(), 0.8), Some((key(), 0.8)));
-        assert_eq!(arbiter.sync(&touch(0.5)), vec![]);
-        assert_eq!(arbiter.request(&lush(), 0.0), Some((key(), 0.5)));
-        assert_eq!(arbiter.sync(&[]), vec![(key(), 0.0)]);
+        assert_eq!(arbiter.request(&lush(), 0.8, false), Some((key(), 0.8)));
+        assert_eq!(arbiter.sync(&touch(0.5), HashSet::new()), vec![]);
+        assert_eq!(arbiter.request(&lush(), 0.0, false), Some((key(), 0.5)));
+        assert_eq!(arbiter.sync(&[], HashSet::new()), vec![(key(), 0.0)]);
+    }
+
+    #[test]
+    fn a_viewer_is_held_back_while_the_sync_plays_and_comes_back_after() {
+        let mut arbiter = Arbiter::default();
+        let key = || (intiface::THIS_PC.to_owned(), 0, 0);
+        let held = || HashSet::from([key()]);
+        arbiter.request(&lush(), 0.9, true);
+        assert_eq!(arbiter.sync(&touch(0.3), held()), vec![(key(), 0.3)]);
+        assert_eq!(arbiter.own(&lush()), 0.0, "not sent to the others either");
+        assert_eq!(arbiter.request(&lush(), 0.7, true), None, "their pattern goes on underneath");
+        assert_eq!(arbiter.sync(&[], held()), vec![(key(), 0.0)], "still held for a moment");
+        assert_eq!(arbiter.sync(&[], HashSet::new()), vec![(key(), 0.7)]);
+
+        arbiter.sync(&touch(0.3), held());
+        assert_eq!(arbiter.request(&lush(), 0.5, false), Some((key(), 0.5)), "the host is never held back");
+    }
+
+    #[test]
+    fn touch_goes_on_over_a_held_back_viewer() {
+        let mut arbiter = Arbiter::default();
+        let held = HashSet::from([(intiface::THIS_PC.to_owned(), 0, 0)]);
+        arbiter.request(&lush(), 0.9, true);
+        arbiter.touch(&touch(0.6), PRIORITY, Instant::now());
+        arbiter.sync(&touch(0.3), held);
+        assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.6);
+        arbiter.touch(&[], PRIORITY, Instant::now());
+        assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.3);
     }
 
     #[test]
     fn two_toys_linked_both_ways_go_back_to_zero() {
         let (mut mine, mut theirs) = (Arbiter::default(), Arbiter::default());
-        mine.request(&lush(), 0.7);
+        mine.request(&lush(), 0.7, false);
         for level in [0.7, 0.0] {
-            mine.request(&lush(), level);
-            theirs.sync(&touch(mine.own(&lush())));
-            mine.sync(&touch(theirs.own(&lush())));
+            mine.request(&lush(), level, false);
+            theirs.sync(&touch(mine.own(&lush())), HashSet::new());
+            mine.sync(&touch(theirs.own(&lush())), HashSet::new());
             assert_eq!((mine.power(intiface::THIS_PC, 0), theirs.power(intiface::THIS_PC, 0)), (level, level));
         }
     }
@@ -497,21 +562,21 @@ mod tests {
     #[test]
     fn a_synced_toy_that_came_back_plays_again() {
         let mut arbiter = Arbiter::default();
-        arbiter.sync(&touch(0.5));
-        assert_eq!(arbiter.sync(&touch(0.5)), vec![]);
+        arbiter.sync(&touch(0.5), HashSet::new());
+        assert_eq!(arbiter.sync(&touch(0.5), HashSet::new()), vec![]);
         arbiter.forget_sent();
-        assert_eq!(arbiter.sync(&touch(0.5)).len(), 1);
+        assert_eq!(arbiter.sync(&touch(0.5), HashSet::new()).len(), 1);
     }
 
     #[test]
     fn levels_follow_what_is_sent_until_the_toy_is_gone() {
         let mut arbiter = Arbiter::default();
-        arbiter.request(&edge(), 0.0);
-        arbiter.request(&lush(), 0.333);
+        arbiter.request(&edge(), 0.0, false);
+        arbiter.request(&lush(), 0.333, false);
         let lush_at = |level| vec![Level { server: intiface::THIS_PC.into(), device_index: 0, actuator_index: 0, level }];
         assert_eq!(arbiter.levels(), lush_at(0.33), "whole percents, idle motors left out");
         arbiter.touch(&touch(0.8), PRIORITY, Instant::now());
-        arbiter.request(&lush(), 0.1);
+        arbiter.request(&lush(), 0.1, false);
         assert_eq!(arbiter.levels(), lush_at(0.8));
         arbiter.forget_sent();
         arbiter.forget_gone(|_, device| device == 0);
@@ -526,9 +591,9 @@ mod tests {
         let second = ActuatorRef { actuator_index: 1, ..lush() };
         let control = [lush(), second.clone(), edge()];
         assert_eq!(arbiter.only_toy(&control, |_, device| device == 0), Some(0.0));
-        arbiter.request(&lush(), 0.3);
-        arbiter.request(&second, 0.5);
-        arbiter.request(&edge(), 0.9);
+        arbiter.request(&lush(), 0.3, false);
+        arbiter.request(&second, 0.5, false);
+        arbiter.request(&edge(), 0.9, false);
         assert_eq!(arbiter.only_toy(&control, |_, device| device == 0), Some(0.5));
         assert_eq!(arbiter.only_toy(&control, |_, _| true), None);
         assert_eq!(arbiter.only_toy(&control, |_, _| false), None);
@@ -537,11 +602,11 @@ mod tests {
     #[test]
     fn stop_everything_clears_touch_and_requests() {
         let mut arbiter = Arbiter::default();
-        arbiter.request(&lush(), 0.3);
+        arbiter.request(&lush(), 0.3, false);
         arbiter.touch(&touch(0.6), PRIORITY, Instant::now());
         arbiter.stop_all();
         assert!(arbiter.touched().is_empty());
         assert_eq!(arbiter.touch(&[], PRIORITY, Instant::now()), vec![]);
-        assert_eq!(arbiter.request(&lush(), 0.0), Some(((intiface::THIS_PC.into(), 0, 0), 0.0)));
+        assert_eq!(arbiter.request(&lush(), 0.0, false), Some(((intiface::THIS_PC.into(), 0, 0), 0.0)));
     }
 }

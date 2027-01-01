@@ -24,6 +24,7 @@ use tauri::{AppHandle, Emitter};
 use super::limits::{self, VIEWER_LIVE_ID, VIEWER_PATTERN_ID};
 use super::same_instance::{self, Access};
 use super::viewer;
+use crate::controls::ByViewer;
 use crate::toys::holds;
 
 /// The same fixed window as the relay's: 20 commands a second, 50 when signed in. Only clears a
@@ -144,7 +145,7 @@ pub fn handle(app: &AppHandle, envelope: &Value) {
             } else {
                 LIVE.lock().unwrap().insert(live);
             }
-            crate::controls::run(app, control, command, viewer_name);
+            crate::controls::run(app, control, command, Some(ByViewer { name: viewer_name }));
         }
         return;
     }
@@ -278,7 +279,7 @@ fn execute(
     let control_id = text(message, "controlId").unwrap_or_default();
     let kind = command.and_then(|c| text(c, "type"));
     let outcome = match (control, command) {
-        (Some(control), Some(command)) => crate::controls::run(app, control, command, viewer_name),
+        (Some(control), Some(command)) => crate::controls::run(app, control, command, Some(ByViewer { name: viewer_name })),
         _ => Default::default()
     };
     if outcome.live {

@@ -44,7 +44,7 @@ fn actuators(app: &AppHandle, toys: &[ToyMotor]) -> Vec<ActuatorRef> {
 /// land after this level.
 fn set(app: &AppHandle, actuators: &[ActuatorRef], level: f64) {
     patterns::release(app, actuators, None);
-    toys::set(app, actuators, level);
+    toys::set(app, actuators, level, false);
 }
 
 fn pulse(app: &AppHandle, actuators: Vec<ActuatorRef>, ms: u32) -> JoinHandle<()> {
@@ -116,7 +116,7 @@ pub fn run(app: &AppHandle, run: &AppRun) -> bool {
                 Phase::Run | Phase::Start => {
                     let source = patterns::Source { id: pattern_id.clone(), samples: None };
                     let stop_after = (!while_held).then_some(u64::from(*ms));
-                    if patterns::play(app, &key, source, actuators, stop_after, None).is_none() {
+                    if patterns::play(app, &key, source, actuators, stop_after, None, false).is_none() {
                         super::note_skip(app, run.automation_id.clone(), "Skipped Play pattern: that pattern was deleted".into());
                     }
                 }

@@ -200,7 +200,7 @@ pub fn release(app: &AppHandle, actuators: &[ActuatorRef], except: Option<&str>)
 /// Stops a control's pattern and zeroes its toys.
 pub fn off(app: &AppHandle, control_id: &str, actuators: &[ActuatorRef]) {
     stop(app, control_id);
-    super::set(app, actuators, 0.0);
+    super::set(app, actuators, 0.0, false);
     emit_value(app, control_id, OFF_ID, None);
 }
 
@@ -212,7 +212,8 @@ pub fn play(
     source: Source,
     actuators: Vec<ActuatorRef>,
     stop_after_ms: Option<u64>,
-    by: Option<String>
+    by: Option<String>,
+    viewer: bool
 ) -> Option<u64> {
     if source.id == OFF_ID && source.samples.is_none() {
         off(app, control_id, &actuators);
@@ -247,7 +248,7 @@ pub fn play(
                 off(&task_app, &task_control, &task_actuators);
                 return;
             }
-            super::set(&task_app, &task_actuators, wave.value(elapsed.as_secs_f64() * 1000.0));
+            super::set(&task_app, &task_actuators, wave.value(elapsed.as_secs_f64() * 1000.0), viewer);
         }
     });
 
