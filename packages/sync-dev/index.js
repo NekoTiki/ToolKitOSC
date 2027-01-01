@@ -6,6 +6,7 @@ import { parseEnv } from 'node:util'
 import { WebSocketServer } from 'ws'
 
 import { Person, startTicking } from './person.js'
+import { fakeToys, startFakeToys, TOYS_PORT } from './toys.js'
 
 const PORT = 4777
 const NAMES = ['Alex', 'Sam', 'Kim', 'Robin', 'Charlie', 'Noa', 'Eden', 'Lou', 'Sacha', 'Max', 'Jo', 'Andrea']
@@ -33,6 +34,7 @@ if (!secret) {
 
 const page = new URL('./index.html', import.meta.url)
 const people = []
+const toys = startFakeToys()
 
 const web = http.createServer((request, response) => {
   if (request.url !== '/') return response.writeHead(404).end()
@@ -43,7 +45,7 @@ const origins = [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]
 const pages = new WebSocketServer({ server: web, verifyClient: ({ origin }) => origins.includes(origin) })
 
 const show = () => {
-  const text = JSON.stringify({ server, people: people.map((person) => person.view()) })
+  const text = JSON.stringify({ server, toys: { port: TOYS_PORT, connected: toys.connected(), list: fakeToys }, people: people.map((person) => person.view()) })
 
   for (const client of pages.clients) client.send(text)
 }
@@ -60,6 +62,7 @@ pages.on('connection', (client) => {
     const person = people.find((entry) => entry.id === id)
 
     if (action === 'add') addPerson()
+    else if (action === 'toggle-toy') toys.toggle(value)
     else if (action === 'forget' && person) {
       person.close()
       people.splice(people.indexOf(person), 1)

@@ -4,11 +4,19 @@ import type { SyncState } from '@toolkitosc/shared-ui'
 
 export type SyncPhase = 'off' | 'connecting' | 'waiting' | 'in' | 'lost'
 
+export type SyncWay = 'both' | 'out' | 'in'
+
+export interface SyncRefusal {
+  reason: 'link' | 'wait' | 'limit'
+  name: string | null
+}
+
 export interface SyncMyToy {
   key: string
   id: string | null
   name: string
   shared: boolean
+  max: number
 }
 
 export interface SyncRequest {
@@ -18,6 +26,7 @@ export interface SyncRequest {
   wants: string
   yes: string
   no: string
+  toy: string | null
 }
 
 export interface SyncView {
@@ -26,6 +35,8 @@ export interface SyncView {
   ended: string | null
   endsAt: number | null
   state: SyncState | null
+  halted: boolean
+  trust: boolean
   shareAll: boolean
   toys: SyncMyToy[]
   requests: SyncRequest[]
@@ -39,9 +50,17 @@ export const syncApi = {
   syncExtend: (minutes: number | null): Promise<void> => invoke('sync_extend', { minutes }),
   syncRemove: (id: string): Promise<void> => invoke('sync_remove', { id }),
   syncAnswer: (id: string, yes: boolean): Promise<void> => invoke('sync_answer', { id, yes }),
+  syncTrust: (on: boolean): Promise<void> => invoke('sync_trust', { on }),
+  syncMax: (toy: string, level: number): Promise<void> => invoke('sync_max', { toy, level }),
+  syncLink: (mine: string, member: string, toy: string, way: SyncWay): Promise<void> => invoke('sync_link', { mine, member, toy, way }),
+  syncUnlink: (id: string): Promise<void> => invoke('sync_unlink', { id }),
+  syncResume: (): Promise<void> => invoke('sync_resume'),
   syncShareAll: (on: boolean): Promise<void> => invoke('sync_share_all', { on }),
   syncShare: (toy: string, on: boolean): Promise<void> => invoke('sync_share', { toy, on }),
   onToySync: (callback: (view: SyncView) => void): void => {
     void listen<SyncView>('toy-sync', (event) => callback(event.payload))
+  },
+  onToySyncRefused: (callback: (refusal: SyncRefusal) => void): void => {
+    void listen<SyncRefusal>('toy-sync-refused', (event) => callback(event.payload))
   }
 }

@@ -2,7 +2,11 @@
 import SyncRequest from '@renderer/components/notifications/SyncRequest.vue'
 import type { StatusInfo } from '@renderer/components/settings/StatusLine.vue'
 import StatusLine from '@renderer/components/settings/StatusLine.vue'
+import ToySyncLinks from '@renderer/components/settings/ToySyncLinks.vue'
+import ToySyncMax from '@renderer/components/settings/ToySyncMax.vue'
+import ChoiceCard from '@renderer/components/ui/ChoiceCard.vue'
 import FormSection from '@renderer/components/ui/FormSection.vue'
+import { useStopEverything } from '@renderer/composables/useStopEverything'
 import { toySync, tryToySync } from '@renderer/composables/useToySync'
 import { api } from '@renderer/lib/tauri-bridge'
 import { timeLeft } from '@renderer/utils/syncTime'
@@ -10,6 +14,7 @@ import { useNow } from '@vueuse/core'
 import { computed, ref } from 'vue'
 
 const toast = useToast()
+const { paused: appPaused } = useStopEverything()
 const now = useNow({ interval: 1000 })
 
 const TIMES = [
@@ -185,6 +190,16 @@ const extend = (value: unknown): void => {
           />
         </div>
 
+        <UAlert
+          v-if="toySync?.halted || appPaused"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-circle-pause"
+          title="Your links are paused"
+          :description="appPaused ? 'Stop everything is on. They start again when you resume.' : 'You stopped your toys. The others keep playing between themselves.'"
+          :actions="appPaused ? [] : [{ label: 'Resume', icon: 'i-lucide-play', onClick: () => void tryToySync(api.syncResume()) }]"
+        />
+
         <SyncRequest
           v-for="request in toySync?.requests"
           :key="request.id"
@@ -236,8 +251,35 @@ const extend = (value: unknown): void => {
             </UButton>
           </div>
         </div>
+
+        <ToySyncLinks
+          :group="group"
+          :toys="toySync?.toys ?? []"
+        />
       </template>
     </template>
+
+    <div class="grid gap-2.5">
+      <h3 class="text-sm font-medium text-highlighted">
+        When someone links one of your toys
+      </h3>
+      <div class="grid gap-2.5 sm:grid-cols-2">
+        <ChoiceCard
+          title="Ask me first"
+          description="Nothing plays until you say yes, for each link."
+          icon="i-lucide-hand"
+          :selected="!toySync?.trust"
+          @click="tryToySync(api.syncTrust(false))"
+        />
+        <ChoiceCard
+          title="Trust the group"
+          description="Anyone in the group can link your toys right away."
+          icon="i-lucide-handshake"
+          :selected="toySync?.trust"
+          @click="tryToySync(api.syncTrust(true))"
+        />
+      </div>
+    </div>
 
     <div class="grid gap-2.5">
       <h3 class="text-sm font-medium text-highlighted">
@@ -249,20 +291,28 @@ const extend = (value: unknown): void => {
         description="Off: pick the toys the others can see and link."
         @update:model-value="tryToySync(api.syncShareAll(!!$event))"
       />
-      <template v-if="toySync && !toySync.shareAll">
-        <div
-          v-for="toy in toySync.toys"
-          :key="toy.key"
-          class="flex min-h-11 items-center gap-3 rounded-field well px-3"
-        >
-          <USwitch
-            :model-value="toy.shared"
-            :label="toy.name"
-            class="min-w-0 flex-1"
-            @update:model-value="tryToySync(api.syncShare(toy.key, !!$event))"
-          />
-        </div>
-      </template>
+      <div
+        v-for="toy in toySync?.toys"
+        :key="toy.key"
+        class="grid gap-2 rounded-field well px-3 py-2.5"
+      >
+        <b
+          v-if="toySync?.shareAll"
+          class="truncate text-[14.5px] font-semibold text-highlighted"
+        >{{ toy.name }}</b>
+        <USwitch
+          v-else
+          :model-value="toy.shared"
+          :label="toy.name"
+          @update:model-value="tryToySync(api.syncShare(toy.key, !!$event))"
+        />
+        <ToySyncMax
+          v-if="toy.shared"
+          :toy="toy.key"
+          :name="toy.name"
+          :max="toy.max"
+        />
+      </div>
       <p
         v-if="!toySync?.toys.length"
         class="text-[13px] text-muted"

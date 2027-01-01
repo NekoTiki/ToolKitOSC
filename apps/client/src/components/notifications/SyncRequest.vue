@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import ToySyncMax from '@renderer/components/settings/ToySyncMax.vue'
+import { toySync } from '@renderer/composables/useToySync'
 import type { SyncRequest } from '@renderer/lib/tauri-bridge'
+import { computed } from 'vue'
 
-defineProps<{ request: SyncRequest }>()
+const { request } = defineProps<{ request: SyncRequest }>()
 
 const emit = defineEmits<{ answer: [yes: boolean] }>()
+
+const toy = computed(() => toySync.value?.toys.find(({ key }) => key === request.toy))
 </script>
 
 <template>
@@ -26,6 +31,12 @@ const emit = defineEmits<{ answer: [yes: boolean] }>()
         class="size-5 shrink-0 text-primary"
       />
     </div>
+    <ToySyncMax
+      v-if="toy"
+      :toy="toy.key"
+      :name="toy.name"
+      :max="toy.max"
+    />
     <div class="flex gap-2">
       <UButton
         icon="i-lucide-check"

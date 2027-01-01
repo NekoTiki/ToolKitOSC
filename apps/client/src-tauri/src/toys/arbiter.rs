@@ -66,6 +66,8 @@ pub(super) struct Arbiter {
     requested: HashMap<Key, f64>,
     /// The actuators haptics has sources for.
     touch: HashMap<Key, TouchSlot>,
+    local: HashMap<Key, f64>,
+    synced: HashMap<Key, f64>,
     sent: HashMap<Key, f64>,
     output: HashMap<Key, f64>,
     types: HashMap<Key, String>
@@ -76,6 +78,13 @@ type Send = (Key, f64);
 
 impl Arbiter {
     fn out(&mut self, key: Key, level: f64) -> Option<Send> {
+        self.local.insert(key.clone(), level);
+        self.settle(key)
+    }
+
+    fn settle(&mut self, key: Key) -> Option<Send> {
+        let of = |levels: &HashMap<Key, f64>| levels.get(&key).copied().unwrap_or(0.0);
+        let level = of(&self.local).max(of(&self.synced));
         if self.sent.get(&key) == Some(&level) {
             return None;
         }
@@ -134,10 +143,29 @@ impl Arbiter {
         sends
     }
 
+    pub(super) fn sync(&mut self, levels: &[Touch]) -> Vec<Send> {
+        let mut keys: Vec<Key> = std::mem::take(&mut self.synced).into_keys().collect();
+        for synced in levels {
+            let key = synced.actuator.key();
+            self.types.insert(key.clone(), synced.actuator.actuator_type.clone());
+            self.synced.insert(key.clone(), synced.level.clamp(0.0, 1.0));
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        keys.into_iter().filter_map(|key| self.settle(key)).collect()
+    }
+
+    pub(super) fn own(&self, actuator: &ActuatorRef) -> f64 {
+        self.local.get(&actuator.key()).copied().unwrap_or(0.0)
+    }
+
     /// Stop everything: nothing is asked for any more, and touch lets go.
     pub(super) fn stop_all(&mut self) {
         self.requested.clear();
         self.touch.clear();
+        self.local.clear();
+        self.synced.clear();
         self.sent.clear();
         self.output.clear();
     }
@@ -148,6 +176,7 @@ impl Arbiter {
 
     fn forget_gone(&mut self, online: impl Fn(&str, u32) -> bool) {
         self.output.retain(|(server, device, _), _| online(server, *device));
+        self.local.retain(|(server, device, _), _| online(server, *device));
     }
 
     /// The actuators touch drives right now.
@@ -285,6 +314,18 @@ pub fn set_touch(app: &AppHandle, touches: Vec<Touch>, priority: Priority) {
     send(app, &arbiter, sends);
 }
 
+pub(super) fn set_synced(app: &AppHandle, levels: Vec<Touch>) {
+    let levels: Vec<Touch> = levels.into_iter().filter(|synced| intiface::has_device(app, &synced.actuator.server, synced.actuator.device_index)).collect();
+    let mut arbiter = toys(app).arbiter.lock().unwrap();
+    let sends = arbiter.sync(&levels);
+    send(app, &arbiter, sends);
+}
+
+pub(super) fn own_levels(app: &AppHandle, actuators: &[ActuatorRef]) -> Vec<f64> {
+    let arbiter = toys(app).arbiter.lock().unwrap();
+    actuators.iter().map(|actuator| (arbiter.own(actuator) * 100.0).round() / 100.0).collect()
+}
+
 /// An actuator touch drives right now, for the tiles.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -314,6 +355,7 @@ pub fn stop_all(app: &AppHandle) {
     toys(app).arbiter.lock().unwrap().stop_all();
     toys(app).changed.notify_one();
     super::holds::clear(app);
+    super::sync::halt(app);
     intiface::send_all(app, vec![protocol::message("StopAllDevices", serde_json::json!({}))]);
 }
 
@@ -424,6 +466,41 @@ mod tests {
         assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.9);
         arbiter.stop_all();
         assert_eq!(arbiter.power(intiface::THIS_PC, 0), 0.0);
+    }
+
+    #[test]
+    fn the_sync_mixes_in_and_is_never_passed_on() {
+        let mut arbiter = Arbiter::default();
+        let key = || (intiface::THIS_PC.to_owned(), 0, 0);
+        assert_eq!(arbiter.sync(&touch(0.6)), vec![(key(), 0.6)]);
+        assert_eq!(arbiter.own(&lush()), 0.0, "not sent back to whoever it came from");
+        assert_eq!(arbiter.request(&lush(), 0.4), None, "the sync is stronger");
+        assert_eq!(arbiter.own(&lush()), 0.4);
+        assert_eq!(arbiter.request(&lush(), 0.8), Some((key(), 0.8)));
+        assert_eq!(arbiter.sync(&touch(0.5)), vec![]);
+        assert_eq!(arbiter.request(&lush(), 0.0), Some((key(), 0.5)));
+        assert_eq!(arbiter.sync(&[]), vec![(key(), 0.0)]);
+    }
+
+    #[test]
+    fn two_toys_linked_both_ways_go_back_to_zero() {
+        let (mut mine, mut theirs) = (Arbiter::default(), Arbiter::default());
+        mine.request(&lush(), 0.7);
+        for level in [0.7, 0.0] {
+            mine.request(&lush(), level);
+            theirs.sync(&touch(mine.own(&lush())));
+            mine.sync(&touch(theirs.own(&lush())));
+            assert_eq!((mine.power(intiface::THIS_PC, 0), theirs.power(intiface::THIS_PC, 0)), (level, level));
+        }
+    }
+
+    #[test]
+    fn a_synced_toy_that_came_back_plays_again() {
+        let mut arbiter = Arbiter::default();
+        arbiter.sync(&touch(0.5));
+        assert_eq!(arbiter.sync(&touch(0.5)), vec![]);
+        arbiter.forget_sent();
+        assert_eq!(arbiter.sync(&touch(0.5)).len(), 1);
     }
 
     #[test]

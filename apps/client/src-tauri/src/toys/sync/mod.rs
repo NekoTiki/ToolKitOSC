@@ -1,20 +1,27 @@
 pub mod commands;
+mod levels;
 mod link;
 mod model;
 mod store;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
+use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc;
+use tokio::time::{interval, Instant, MissedTickBehavior};
 
 use crate::relay::{LinkCommand, Next};
+use crate::intiface::protocol::Device;
 use crate::state::AppState;
-use model::{Settings, State, Toy};
+use levels::{Asked, Heard, Levels, ToyLevel};
+use model::{End, Link, Settings, State, Toy};
 
+const TICK: Duration = Duration::from_millis(50);
+const HEARTBEAT: Duration = Duration::from_secs(1);
 const NOT_IN: &str = "You're not in a sync group";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -25,6 +32,14 @@ pub enum Phase {
     Waiting,
     In,
     Lost
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Way {
+    Both,
+    Out,
+    In
 }
 
 enum Entry {
@@ -42,6 +57,11 @@ struct Session {
     ends_at: Option<u64>,
     ids: BTreeMap<String, String>,
     sent: Option<Vec<Toy>>,
+    asked: Vec<Asked>,
+    accepted: Vec<Link>,
+    heard_levels: HashMap<String, Heard>,
+    sent_levels: Option<(Levels, Instant)>,
+    halted: bool,
     tx: mpsc::UnboundedSender<LinkCommand>
 }
 
@@ -76,7 +96,8 @@ pub struct MyToy {
     key: String,
     id: Option<String>,
     name: String,
-    shared: bool
+    shared: bool,
+    max: f64
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -87,7 +108,8 @@ pub struct Request {
     pub avatar: Option<String>,
     pub wants: String,
     pub yes: &'static str,
-    pub no: &'static str
+    pub no: &'static str,
+    pub toy: Option<String>
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -98,6 +120,8 @@ pub struct View {
     ended: Option<String>,
     ends_at: Option<u64>,
     state: Option<State>,
+    halted: bool,
+    trust: bool,
     share_all: bool,
     toys: Vec<MyToy>,
     requests: Vec<Request>
@@ -123,6 +147,19 @@ fn requests_of(session: &Session) -> Vec<Request> {
     let Some(state) = session.state.as_ref().filter(|_| session.phase == Phase::In) else {
         return Vec::new();
     };
+    let key_of = |toy: &str| session.ids.iter().find(|(_, id)| *id == toy).map(|(key, _)| key.clone());
+    let links = state.links.iter().filter(|link| !link.on && link.by != state.you && !session.accepted.iter().any(|known| known.id == link.id)).filter_map(|link| {
+        let person = &state.members.iter().find(|member| member.person.id == link.by)?.person;
+        Some(Request {
+            id: format!("link:{}", link.id),
+            name: person.name.clone(),
+            avatar: person.avatar.clone(),
+            wants: state.wants(link),
+            yes: "Link them",
+            no: "No",
+            toy: link.my_end(&state.you).filter(|_| link.drives(&state.you)).and_then(|end| key_of(&end.toy))
+        })
+    });
     state
         .waiting
         .iter()
@@ -132,8 +169,10 @@ fn requests_of(session: &Session) -> Vec<Request> {
             avatar: person.avatar.clone(),
             wants: "Wants to join your toy sync group".into(),
             yes: "Let in",
-            no: "No"
+            no: "No",
+            toy: None
         })
+        .chain(links)
         .collect()
 }
 
@@ -148,13 +187,15 @@ pub fn view(app: &AppHandle) -> View {
             ended: inner.ended.clone(),
             ends_at: session.and_then(|session| session.ends_at),
             state: session.and_then(|session| session.state.clone()),
+            halted: session.is_some_and(|session| session.halted),
+            trust: settings.trust,
             share_all: settings.share_all,
             toys: devices
                 .iter()
                 .filter(|device| !device.actuators.is_empty())
                 .map(|device| {
                     let key = model::key(device);
-                    MyToy { id: session.and_then(|session| session.ids.get(&key).cloned()), name: device.name.clone(), shared: settings.shares(&key), key }
+                    MyToy { id: session.and_then(|session| session.ids.get(&key).cloned()), name: device.name.clone(), shared: settings.shares(&key), max: settings.max(&key), key }
                 })
                 .collect(),
             requests: session.map(requests_of).unwrap_or_default()
@@ -170,13 +211,31 @@ fn start(app: &AppHandle, server: String, entry: Entry) -> Result<(), String> {
     crate::addons::require(app, "intiface")?;
     let token = crate::server::auth::token(app, &server).ok_or("Sign in with Discord on that server first")?;
     leave(app);
-    with(app, |inner| {
+    let generation = with(app, |inner| {
         inner.next_generation += 1;
         inner.ended = None;
         let generation = inner.next_generation;
         let tx = link::spawn(app.clone(), generation, format!("{}/sync", server.trim_end_matches('/')), token);
-        inner.session = Some(Session { generation, server, entry, phase: Phase::Connecting, heard: false, state: None, ends_at: None, ids: BTreeMap::new(), sent: None, tx });
+        inner.session = Some(Session {
+            generation,
+            server,
+            entry,
+            phase: Phase::Connecting,
+            heard: false,
+            state: None,
+            ends_at: None,
+            ids: BTreeMap::new(),
+            sent: None,
+            asked: Vec::new(),
+            accepted: Vec::new(),
+            heard_levels: HashMap::new(),
+            sent_levels: None,
+            halted: false,
+            tx
+        });
+        generation
     });
+    tauri::async_runtime::spawn(play(app.clone(), generation));
     changed(app);
     Ok(())
 }
@@ -222,8 +281,70 @@ pub fn send(app: &AppHandle, kind: &str, message: Value) -> Result<(), String> {
 pub fn answer(app: &AppHandle, id: &str, yes: bool) -> Result<(), String> {
     match id.split_once(':') {
         Some(("join", person)) => send(app, "let-in", json!({ "id": person, "yes": yes })),
+        Some(("link", id)) => {
+            with(app, |inner| {
+                let session = inner.session.as_mut().filter(|session| session.phase == Phase::In).ok_or(NOT_IN)?;
+                let link = session.state.as_ref().and_then(|state| state.links.iter().find(|link| link.id == id && !link.on && link.by != state.you)).cloned();
+                let link = link.ok_or("They're not asking any more")?;
+                if yes {
+                    session.accepted.push(link);
+                }
+                session.send("link-answer", json!({ "id": id, "yes": yes }));
+                Ok::<(), String>(())
+            })?;
+            changed(app);
+            Ok(())
+        }
         _ => Err("They're not asking any more".into())
     }
+}
+
+pub fn link(app: &AppHandle, mine: &str, member: String, toy: String, way: Way) -> Result<(), String> {
+    with(app, |inner| {
+        let session = inner.session.as_mut().filter(|session| session.phase == Phase::In).ok_or(NOT_IN)?;
+        let you = session.state.as_ref().ok_or(NOT_IN)?.you.clone();
+        let mine = End { member: you, toy: session.ids.get(mine).cloned().ok_or("That toy isn't in the group")? };
+        let theirs = End { member, toy };
+        let (from, to) = if way == Way::In { (theirs, mine) } else { (mine, theirs) };
+        let both = way == Way::Both;
+        session.send("link", json!({ "from": from, "to": to, "both": both }));
+        session.asked.push(Asked { from, to, both });
+        Ok(())
+    })
+}
+
+pub fn set_trust(app: &AppHandle, on: bool) -> Result<(), String> {
+    change_settings(app, |settings| settings.trust = on)?;
+    settle_links(app);
+    changed(app);
+    Ok(())
+}
+
+pub fn set_max(app: &AppHandle, toy: String, level: f64) -> Result<(), String> {
+    change_settings(app, |settings| {
+        settings.max.insert(toy, level.clamp(0.0, 1.0));
+    })?;
+    changed(app);
+    Ok(())
+}
+
+fn settle_links(app: &AppHandle) {
+    let trust = settings(app).trust;
+    with(app, |inner| {
+        let Some(session) = inner.session.as_mut().filter(|session| session.phase == Phase::In) else {
+            return;
+        };
+        let Some(state) = &session.state else {
+            return;
+        };
+        let settled = levels::settle(state, &mut session.asked, &mut session.accepted, trust);
+        for id in settled.accept {
+            session.send("link-answer", json!({ "id": id, "yes": true }));
+        }
+        for id in settled.drop {
+            session.send("unlink", json!({ "id": id }));
+        }
+    });
 }
 
 pub fn share_all(app: &AppHandle, on: bool) -> Result<(), String> {
@@ -266,7 +387,119 @@ pub fn toys_changed(app: &AppHandle) {
 }
 
 pub fn paused_changed(app: &AppHandle) {
-    let _ = send(app, "paused", json!(crate::automations::is_paused(app)));
+    if !crate::automations::is_paused(app) {
+        with(app, |inner| {
+            if let Some(session) = &mut inner.session {
+                session.halted = false;
+            }
+        });
+    }
+    tell_paused(app);
+}
+
+pub fn halt(app: &AppHandle) {
+    let halted = with(app, |inner| inner.session.as_mut().map(|session| std::mem::replace(&mut session.halted, true)));
+    if halted == Some(false) {
+        tell_paused(app);
+    }
+}
+
+pub fn resume(app: &AppHandle) -> Result<(), String> {
+    if crate::automations::is_paused(app) {
+        return Err("Stop everything is on: resume that first".into());
+    }
+    paused_changed(app);
+    Ok(())
+}
+
+fn tell_paused(app: &AppHandle) {
+    let paused = crate::automations::is_paused(app);
+    with(app, |inner| {
+        if let Some(session) = inner.session.as_ref().filter(|session| session.phase == Phase::In) {
+            session.send("paused", json!(paused || session.halted));
+        }
+    });
+    changed(app);
+}
+
+fn actuators(device: &Device) -> Vec<super::ActuatorRef> {
+    device
+        .actuators
+        .iter()
+        .map(|actuator| super::ActuatorRef {
+            server: device.server.clone(),
+            device_index: device.index,
+            actuator_index: actuator.index,
+            actuator_type: actuator.actuator_type.clone()
+        })
+        .collect()
+}
+
+async fn play(app: AppHandle, generation: u64) {
+    let mut ticker = interval(TICK);
+    ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    loop {
+        ticker.tick().await;
+        if !step(&app, generation) {
+            super::arbiter::set_synced(&app, Vec::new());
+            return;
+        }
+    }
+}
+
+fn step(app: &AppHandle, generation: u64) -> bool {
+    let settings = settings(app);
+    let paused = crate::automations::is_paused(app);
+    let devices = crate::intiface::devices(app);
+    let now = Instant::now();
+
+    let Some((synced, sources)) = with(app, |inner| {
+        let session = inner.current(generation)?;
+        let Some(state) = session.state.as_ref().filter(|_| session.phase == Phase::In && !session.halted && !paused) else {
+            return Some((Vec::new(), Vec::new()));
+        };
+        let incoming = levels::incoming(state, &session.accepted, &session.heard_levels, now);
+        let outgoing = levels::outgoing(state, &session.accepted);
+        let mut synced = Vec::new();
+        let mut sources = Vec::new();
+        for device in &devices {
+            let key = model::key(device);
+            let Some(id) = session.ids.get(&key) else {
+                continue;
+            };
+            let max = settings.max(&key);
+            let motors = incoming.get(id).into_iter().flatten();
+            synced.extend(actuators(device).into_iter().zip(motors).map(|(actuator, level)| super::Touch { actuator, level: level.min(max) }));
+            if outgoing.contains(id) {
+                sources.push((id.clone(), actuators(device)));
+            }
+        }
+        Some((synced, sources))
+    }) else {
+        return false;
+    };
+
+    super::arbiter::set_synced(app, synced);
+    let own: Levels = sources
+        .into_iter()
+        .map(|(id, actuators)| (id, ToyLevel { motors: super::arbiter::own_levels(app, &actuators) }))
+        .filter(|(_, level)| level.motors.iter().any(|motor| *motor > 0.0))
+        .collect();
+
+    with(app, |inner| {
+        let Some(session) = inner.current(generation).filter(|session| session.phase == Phase::In) else {
+            return;
+        };
+        let due = match &session.sent_levels {
+            Some((sent, at)) => *sent != own || (!own.is_empty() && now.duration_since(*at) >= HEARTBEAT),
+            None => true
+        };
+        if due {
+            session.send("levels", json!(own));
+            session.sent_levels = Some((own, now));
+        }
+    });
+    true
 }
 
 fn hello(app: &AppHandle, generation: u64, token: &str) -> String {
@@ -290,6 +523,7 @@ fn connecting(app: &AppHandle, generation: u64) {
         if let Some(session) = inner.current(generation) {
             session.phase = Phase::Connecting;
             session.sent = None;
+            session.sent_levels = None;
         }
     });
     changed(app);
@@ -299,6 +533,7 @@ fn lost(app: &AppHandle, generation: u64) -> Next {
     let next = with(app, |inner| match inner.current(generation) {
         Some(session) if session.heard => {
             session.phase = Phase::Lost;
+            session.heard_levels.clear();
             Next::Continue
         }
         Some(_) => {
@@ -345,6 +580,20 @@ fn on_text(app: &AppHandle, generation: u64, text: &str) -> Next {
             });
             changed(app);
         }
+        "sync-levels" => {
+            let Some(from) = message.get("from").and_then(Value::as_str) else {
+                return Next::Continue;
+            };
+            let toys = serde_json::from_value(message["toys"].clone()).unwrap_or_default();
+            with(app, |inner| {
+                if let Some(session) = inner.current(generation) {
+                    session.heard_levels.insert(from.to_owned(), Heard { toys, at: Instant::now() });
+                }
+            });
+        }
+        "sync-refused" => {
+            let _ = app.emit("toy-sync-refused", message);
+        }
         "sync-ended" => return end(app, generation, message.as_str().unwrap_or_default().to_owned()),
         "auth-error" => return end(app, generation, "signed-out".into()),
         _ => {}
@@ -361,6 +610,7 @@ fn on_state(app: &AppHandle, generation: u64, state: State) {
         session.state = Some(state);
         Some(entered)
     });
+    settle_links(app);
     match entered {
         Some(true) => {
             paused_changed(app);
