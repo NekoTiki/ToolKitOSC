@@ -30,6 +30,12 @@ const value = computed(() => {
   return (online?.length === 1 ? online[0]! : (controlValue.value.get(props.controlId) ?? 0)) * 100
 })
 
+const lanes = computed(() => {
+  const online = levels.value[props.controlId]
+
+  return online && online.length > 1 ? online.map((level) => level * 100) : undefined
+})
+
 const range = computed(() => {
   const { min, max } = limitRange(props.limits)
   const top = Math.min(max, props.maxIntensity ?? 1)
@@ -46,6 +52,7 @@ const range = computed(() => {
     :debounce-ms="debounceMs"
     :min="range.min"
     :max="range.max"
+    :lanes="lanes"
     @update:model-value="emit('update:value', $event / 100)"
   />
 </template>
