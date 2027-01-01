@@ -23,6 +23,33 @@ const emit = defineEmits<{
 // Live values go out at most this often: 10 a second stays well under the relay's rate limit.
 const LIVE_MS = 100
 
+const DEFAULT_WIDTH_VW = 50
+const MAX_WIDTH_VW = 75
+const WIDTH_STEP_PX = 32
+
+const width = useLocalStorage('patternPanelWidth', DEFAULT_WIDTH_VW)
+const panel = useTemplateRef<HTMLElement>('panel')
+const resizer = useTemplateRef<HTMLElement>('resizer')
+let grabbedAt = 0
+
+const setWidth = (px: number): void => {
+  width.value = Math.min(MAX_WIDTH_VW, Math.max(0, (px / window.innerWidth) * 100))
+}
+
+const resizeBy = (px: number): void => setWidth(panel.value!.offsetWidth + px)
+
+const onResizeStart = (event: PointerEvent): void => {
+  if (event.button !== 0) return
+
+  event.preventDefault()
+  grabbedAt = panel.value!.offsetWidth + event.clientX
+  resizer.value!.setPointerCapture(event.pointerId)
+}
+
+const onResizeMove = (event: PointerEvent): void => {
+  if (resizer.value!.hasPointerCapture(event.pointerId)) setWidth(grabbedAt - event.clientX)
+}
+
 const recorder = useTemplateRef<InstanceType<typeof PatternRecorderBase>>('recorder')
 const samples = ref<number[]>([])
 const note = ref('')
@@ -108,9 +135,32 @@ const hint = computed(() => {
 
 <template>
   <aside
+    ref="panel"
     aria-label="Make a pattern"
-    class="flex min-h-0 flex-col gap-3 bg-(--ui-bg) p-4 lg:rounded-2xl lg:border lg:border-default lg:p-4.5 lg:shadow-[-18px_0_40px_rgba(0,0,0,.45)]"
+    :style="{ '--panel-width': `${width}vw` }"
+    class="flex min-h-0 flex-col gap-3 bg-(--ui-bg) p-4 lg:w-[clamp(27rem,var(--panel-width),min(75vw,100%-2rem))] lg:rounded-2xl lg:border lg:border-default lg:p-4.5 lg:shadow-[-18px_0_40px_rgba(0,0,0,.45)]"
   >
+    <div
+      ref="resizer"
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      aria-label="Panel width"
+      aria-valuemin="0"
+      :aria-valuemax="MAX_WIDTH_VW"
+      :aria-valuenow="Math.round(width)"
+      :aria-valuetext="`${Math.round(width)}% of the screen`"
+      title="Drag to resize. Double-click for the default size."
+      class="group absolute inset-y-0 left-0 z-10 grid w-3.5 cursor-col-resize touch-none place-items-center outline-none max-lg:hidden"
+      @pointerdown="onResizeStart"
+      @pointermove="onResizeMove"
+      @dblclick="width = DEFAULT_WIDTH_VW"
+      @keydown.left.prevent="resizeBy(WIDTH_STEP_PX)"
+      @keydown.right.prevent="resizeBy(-WIDTH_STEP_PX)"
+    >
+      <span class="h-14 w-1 rounded-full bg-(--ui-text-muted)/60 transition-colors group-hover:bg-primary group-focus-visible:bg-primary group-active:bg-primary" />
+    </div>
+
     <div class="flex items-center gap-2.5">
       <UButton
         icon="i-lucide-chevron-left"
