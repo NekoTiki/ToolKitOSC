@@ -102,6 +102,10 @@ export interface ToyTouched {
   actuatorIndex: number
 }
 
+export interface ToyLevel extends ToyTouched {
+  level: number
+}
+
 export interface PatternValueEvent {
   controlId: string
   value: string
@@ -172,6 +176,10 @@ export const toysApi = {
   },
   // The actuators avatar touch drives right now. Empty while haptics are off.
   toysTouched: (): Promise<ToyTouched[]> => invoke('toys_touched'),
+  toysLevels: (): Promise<ToyLevel[]> => invoke('toys_levels'),
+  onToyLevels: (callback: (levels: ToyLevel[]) => void): void => {
+    void listen<ToyLevel[]>('toy-levels', (event) => callback(event.payload))
+  },
   onToysState: (callback: (state: { touched: ToyTouched[] }) => void): void => {
     void listen<{ touched: ToyTouched[] }>('toys-state', (event) => callback(event.payload))
   },

@@ -5,7 +5,7 @@ pub mod patterns;
 pub mod saved;
 pub mod commands;
 
-pub use arbiter::{power, set, set_touch, stop_all, touched, ActuatorRef, Priority, Touch, Touched, Toys};
+pub use arbiter::{levels, only_toy, power, set, set_touch, stop_all, touched, ActuatorRef, Priority, Touch, Touched, Toys, watch_levels, Level};
 
 use tauri::AppHandle;
 

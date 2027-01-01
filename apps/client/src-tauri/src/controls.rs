@@ -48,7 +48,7 @@ fn index(value: Option<&Value>) -> Option<usize> {
     (value.fract() == 0.0 && value >= 0.0).then_some(value as usize)
 }
 
-fn actuators(control: &Value) -> Vec<ActuatorRef> {
+pub fn actuators(control: &Value) -> Vec<ActuatorRef> {
     control.get("actuators").cloned().and_then(|a| serde_json::from_value(a).ok()).unwrap_or_default()
 }
 
