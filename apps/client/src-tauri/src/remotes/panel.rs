@@ -15,6 +15,7 @@ const OWO_MIN_COOLDOWN_MS: f64 = 2000.0;
 #[derive(Debug, Clone, Default)]
 pub(super) struct Devices {
     pub(super) toys: HashMap<String, f64>,
+    pub(super) levels: Value,
     pub(super) patterns: HashMap<String, (String, Option<String>)>,
     pub(super) voice: Value,
     shocks: HashMap<String, u64>,
@@ -27,6 +28,10 @@ impl Devices {
     pub(super) fn apply(&mut self, kind: &str, message: &Value) {
         if kind == "voicefx-value-update" {
             self.voice = message.get("controls").cloned().unwrap_or(Value::Null);
+            return;
+        }
+        if kind == "toy-levels-update" {
+            self.levels = message.get("controls").cloned().unwrap_or(Value::Null);
             return;
         }
         let (Some(id), Some(value)) = (text(message, "controlId").map(str::to_owned), message.get("value")) else {
@@ -74,7 +79,8 @@ impl Live for Room<'_> {
     }
 
     fn toy(&self, id: &str, _control: &Value) -> f64 {
-        self.devices.toys.get(id).copied().unwrap_or(0.0)
+        let only = self.devices.levels.get(id).and_then(Value::as_array).filter(|toys| toys.len() == 1).and_then(|toys| toys[0].as_f64());
+        only.unwrap_or_else(|| self.devices.toys.get(id).copied().unwrap_or(0.0))
     }
 
     fn pattern(&self, id: &str) -> Playing {
@@ -360,6 +366,22 @@ mod tests {
         assert_eq!(shown(&devices), ("Kim's pattern".into(), false));
         devices.apply("intiface-pattern-value-update", &update(OFF_ID));
         assert_eq!(shown(&devices), ("Off".into(), false));
+    }
+
+    #[test]
+    fn a_toy_follows_its_real_level_only_when_its_alone() {
+        let mut devices = Devices::default();
+        let toy = json!({ "id": "toy", "type": "intiface-toy" });
+        let level = |devices: &Devices| match tile_of(&toy, json!({}), devices).kind { TileKind::Level { value } => value, other => panic!("{other:?}") };
+        devices.apply("intiface-value-update", &json!({ "controlId": "toy", "value": 0.4 }));
+        assert_eq!(level(&devices), 0.4);
+        devices.apply("toy-levels-update", &json!({ "controls": { "toy": [0.7] } }));
+        assert_eq!(level(&devices), 0.7);
+        assert_eq!(devices.toys.get("toy"), Some(&0.4), "the avatar remote keeps the last value set");
+        devices.apply("toy-levels-update", &json!({ "controls": { "toy": [0.7, 0.2] } }));
+        assert_eq!(level(&devices), 0.4);
+        devices.apply("toy-levels-update", &json!({ "controls": {} }));
+        assert_eq!(level(&devices), 0.4);
     }
 
     #[test]

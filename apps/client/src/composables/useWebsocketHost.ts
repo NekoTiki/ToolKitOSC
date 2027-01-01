@@ -16,7 +16,7 @@ import type { ServerPolicy, ServerStatus } from '@renderer/lib/tauri-bridge'
 import { api } from '@renderer/lib/tauri-bridge'
 import { assistantName } from '@renderer/utils/viewers'
 import type { ControlTypes, RoomStatsMessage, ServerNotice, WaitingViewer } from '@toolkitosc/shared-ui'
-import { PROTOCOL_VERSION, useBhapticsControl, useIntifaceControl, useIntifacePatternControl, useOpenShockControl, useOwoControl, useVoiceFxControl } from '@toolkitosc/shared-ui'
+import { PROTOCOL_VERSION, useBhapticsControl, useIntifaceControl, useIntifacePatternControl, useOpenShockControl, useOwoControl, useToyLevels, useVoiceFxControl } from '@toolkitosc/shared-ui'
 import type { WebSocketStatus } from '@vueuse/core'
 import type { ComputedRef } from 'vue'
 import { computed, onScopeDispose, ref, watch } from 'vue'
@@ -114,6 +114,7 @@ export function useWebsocketHost(): {
   const { lastUpdate } = useOpenShockControl()
   const { lastUpdate: intifaceLastUpdate } = useIntifaceControl()
   const { lastUpdate: intifacePatternLastUpdate } = useIntifacePatternControl()
+  const { levels: toyLevels } = useToyLevels()
   const { state: bhapticsState } = useBhapticsControl()
   const { state: owoState } = useOwoControl()
   const { controls: voiceFxControls } = useVoiceFxControl()
@@ -323,6 +324,16 @@ export function useWebsocketHost(): {
     },
     { flush: 'sync' }
   )
+
+  const sharedToyLevels = computed(() => {
+    const shown = new Set(visibleControls.value.flatMap((group) => group.controls.map((control) => control.id)))
+
+    return JSON.stringify(Object.fromEntries(Object.entries(toyLevels.value).filter(([id]) => shown.has(id))))
+  })
+
+  watch([sharedToyLevels, status, () => onlineViewers.value.flatMap((viewer) => viewer.peerIds).length], ([controls, state]) => {
+    if (state === 'OPEN') sendMessage('toy-levels-update', { controls: JSON.parse(controls) })
+  })
 
   // Rust sends it only when it changes, at most every 100 ms (see bhaptics/mod.rs).
   watch(bhapticsState, (state) => sendMessage('bhaptics-value-update', state))

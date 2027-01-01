@@ -310,7 +310,12 @@ fn apply(live: &mut Live, value: &Value) -> Outcome {
             None => outcome.changed = false
         },
         "theme-update" => live.theme = message,
-        "host-status" => live.host_online = message.as_str() == Some("online"),
+        "host-status" => {
+            live.host_online = message.as_str() == Some("online");
+            if !live.host_online {
+                live.devices.levels = Value::Null;
+            }
+        }
         "host-paused" => live.paused = message.as_bool().unwrap_or(false),
         "viewer-access" => live.access = message,
         "remote-off" => outcome.after = After::Stop(Status::Refused),
